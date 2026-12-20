@@ -143,13 +143,35 @@ pub fn address(input: &str) -> Result<Url> {
     Ok(url)
 }
 
+/// Migrate the previous desktop identity only when the new entry is
+/// definitely absent. A locked keyring or a newer login wins. Confirm the
+/// copy before removing the old credential. The caller holds KEYRING.
+fn read_saved(current: &keyring::Entry, previous: Option<&keyring::Entry>) -> Option<String> {
+    match current.get_password() {
+        Ok(saved) => Some(saved),
+        Err(keyring::Error::NoEntry) => {
+            let previous = previous?;
+            let secret = previous.get_password().ok()?;
+            current.set_password(&secret).ok()?;
+            if current.get_password().ok().as_ref() != Some(&secret) {
+                return None;
+            }
+            if previous.get_password().ok().as_ref() == Some(&secret) {
+                let _ = previous.delete_credential();
+            }
+            Some(secret)
+        }
+        Err(_) => None,
+    }
+}
+
 impl Client {
     pub fn new(input: &str, device: String) -> Result<Self> {
         let base = address(input)?;
         let http = Http::builder()
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .user_agent(concat!("Korn/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("{}/{}", crate::NAME, env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(20))
             .pool_idle_timeout(Duration::from_secs(60))
@@ -202,7 +224,15 @@ impl Client {
     /// The keyring lookup is scoped to the exact saved server, including any
     /// reverse proxy prefix. Never send a saved credential to a discovered URL.
     fn entry(&self) -> Result<keyring::Entry> {
-        keyring::Entry::new(crate::ID, self.base()).map_err(|_| Error::Connection)
+        keyring::Entry::new(&format!("{}.silo", crate::ID), self.base())
+            .map_err(|_| Error::Connection)
+    }
+
+    fn saved_secret(&self) -> Option<String> {
+        let _guard = KEYRING.lock().unwrap();
+        let entry = self.entry().ok()?;
+        let previous = keyring::Entry::new("dev.zekurio.Korn", self.base()).ok();
+        read_saved(&entry, previous.as_ref())
     }
 
     pub fn remember(&self) -> bool {
@@ -217,7 +247,7 @@ impl Client {
     }
 
     pub fn restore(&self) -> Result<Option<Self>> {
-        let Some(secret) = self.entry().ok().and_then(|e| e.get_password().ok()) else {
+        let Some(secret) = self.saved_secret() else {
             return Ok(None);
         };
         let credentials = match self.refresh(&secret) {
@@ -355,9 +385,9 @@ impl Client {
                 .request(method.clone(), url.clone())
                 .header("X-Silo-Device-Id", &self.site.device)
                 .header("X-Silo-Device-Platform", std::env::consts::OS)
-                .header("X-Silo-Device-Name", "Korn")
+                .header("X-Silo-Device-Name", crate::NAME)
                 .header("X-Device-ID", &self.site.device)
-                .header("X-Client-Name", "Korn")
+                .header("X-Client-Name", crate::NAME)
                 .header("X-Client-Version", env!("CARGO_PKG_VERSION"));
             if let Some(token) = bearer {
                 req = req.bearer_auth(token);
@@ -495,6 +525,36 @@ fn check(response: Response) -> Result<Response> {
 mod tests {
     use super::*;
     use crate::silo::test_server::Server;
+
+    fn mock_entry() -> keyring::Entry {
+        keyring::Entry::new_with_credential(Box::new(keyring::mock::MockCredential::default()))
+    }
+
+    #[test]
+    fn first_restore_moves_the_credential_without_replacing_a_newer_login() {
+        let old = mock_entry();
+        let new = mock_entry();
+        old.set_password("previous").unwrap();
+        assert_eq!(read_saved(&new, Some(&old)).as_deref(), Some("previous"));
+        assert!(matches!(old.get_password(), Err(keyring::Error::NoEntry)));
+        old.set_password("stale").unwrap();
+        new.set_password("rotated").unwrap();
+        assert_eq!(read_saved(&new, Some(&old)).as_deref(), Some("rotated"));
+        assert_eq!(old.get_password().unwrap(), "stale");
+    }
+
+    #[test]
+    fn a_keyring_error_does_not_consume_the_previous_login() {
+        let old = mock_entry();
+        let new = mock_entry();
+        old.set_password("previous").unwrap();
+        new.get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap()
+            .set_error(keyring::Error::BadEncoding(vec![]));
+        assert!(read_saved(&new, Some(&old)).is_none());
+        assert_eq!(old.get_password().unwrap(), "previous");
+    }
 
     fn account(server: &Server) -> Client {
         Client::new(&server.url(), "device".into())

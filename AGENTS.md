@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Developer and agent guide for `korn`, a Rust 2024 desktop client for the [Silo](https://siloserver.org) media server. [Rune](https://github.com/anomalyco/rune) draws the window and libmpv decodes and plays the media.
+Developer and agent guide for Lumen, a Rust 2024 desktop media client. The first supported server is [Silo](https://siloserver.org). [Rune](https://github.com/anomalyco/rune) draws the window and libmpv decodes and plays the media.
 
-Korn connects to a Silo server, browses a profile's catalogue and plays films and episodes. `--demo` runs the same views offline with sample data. See [What works](#what-works).
+Lumen connects to a Silo server, browses a profile's catalogue and plays films and episodes. `--demo` runs the same views offline with sample data. See [What works](#what-works).
 
 ## Invariants
 
 - `#![deny(unsafe_code)]` is set at the crate root ([src/main.rs](src/main.rs)). Only [src/mpv.rs](src/mpv.rs) opts out. Every `unsafe` block there carries a `SAFETY` comment, and the module exposes a safe API to the rest of the crate.
-- Korn talks to Silo through the native API under `/api/v2`, playback first.
-- The server decides how media plays. Korn reports what the device can do and follows the returned plan. See [Silo](#silo).
+- Lumen talks to Silo through the native API under `/api/v2`, playback first.
+- The server decides how media plays. Lumen reports what the device can do and follows the returned plan. See [Silo](#silo).
 - Keep network and decoder work off the Rune thread. Reset profile-scoped work when changing profiles. Never log credentials, PINs, verification links or signed media URLs.
 
 ## Environment and build
@@ -40,11 +40,12 @@ Build conventions:
 
 | File | Responsibility |
 | --- | --- |
-| [src/main.rs](src/main.rs) | Entry point, the app ID `dev.zekurio.Korn`, the window and title bar, the fixed debug scenes and the headless `rune::Runtime` tests. |
+| [src/main.rs](src/main.rs) | Entry point, the app ID `dev.zekurio.Lumen`, the window and title bar, the fixed debug scenes and the headless `rune::Runtime` tests. |
 | [src/app.rs](src/app.rs) | `State` holds the appearance, the server, the session, the catalogue and the route with its history. `poll` and `on_key` run between frames. |
 | [src/app/](src/app/) | [connection.rs](src/app/connection.rs) persists non-secret preferences. [jobs.rs](src/app/jobs.rs) returns worker results to Rune. [online.rs](src/app/online.rs) loads pages, searches, handles catalogue changes and manages retries. |
+| [src/backend.rs](src/backend.rs) | The saved server type, discovery, sign-in options, virtual libraries and catalogue actions. Views use this module. The Silo implementation owns the wire protocol. |
 | [src/silo.rs](src/silo.rs) | Native API client. [http.rs](src/silo/http.rs) handles requests, refresh and keyring access. [auth.rs](src/silo/auth.rs) handles server discovery, device and password sign-in and profile PINs. |
-| [src/silo/catalog.rs](src/silo/catalog.rs) | Catalogue projections, details, episodes, playback metadata and writes. [artwork.rs](src/silo/artwork.rs) loads images into a bounded per-profile cache. [notifications.rs](src/silo/notifications.rs) backs the inbox. |
+| [src/silo/catalog.rs](src/silo/catalog.rs) | Catalogue projections, details, episodes, playback metadata and writes. [home.rs](src/silo/catalog/home.rs) reads the profile’s layout and fills the remaining rows after the first page. [artwork.rs](src/silo/artwork.rs) loads images into a bounded per-profile cache. [notifications.rs](src/silo/notifications.rs) backs the inbox. |
 | [src/silo/playback.rs](src/silo/playback.rs) | Start, replan, report progress and stop. [capabilities.rs](src/silo/playback/capabilities.rs) describes the device. [plan.rs](src/silo/playback/plan.rs) checks decisions and maps player time to source time. |
 | [src/silo/trickplay.rs](src/silo/trickplay.rs) | Signed preview sheets and thumbnail coordinates. [subtitles.rs](src/silo/subtitles.rs) queries configured subtitle providers and saves a viewer's selection. |
 | [src/player.rs](src/player.rs) | [transport.rs](src/player/transport.rs) owns a Silo session and [decoder.rs](src/player/decoder.rs) drives libmpv. [live.rs](src/ui/screens/watch/live.rs) joins the controls to both workers. |
@@ -52,29 +53,29 @@ Build conventions:
 | [src/model.rs](src/model.rs) | Plain data shaped after Silo's `/api/v2` responses. [catalog.rs](src/model/catalog.rs) answers what a page asks, [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
 | [src/theme.rs](src/theme.rs) | Turns a theme's four seeds into every colour role in OKLCH, for dark and light. Holds the presets and the `tok` tokens for spacing, radius, sizes and motion. [file.rs](src/theme/file.rs) reads theme files and saves the Appearance settings. |
 | [src/ui.rs](src/ui.rs) | The window's view. It resolves the theme once a frame and hands it to the page the route names. |
-| [src/ui/shell.rs](src/ui/shell.rs) | The header, which is the navigation and the title bar in one 48 point row, with search and the page's overlays. |
+| [src/ui/shell.rs](src/ui/shell.rs) | The header, which is the navigation and the title bar in one 56 point row, with search and the page's overlays. |
 | [src/ui/kit.rs](src/ui/kit.rs) | The components: buttons, badges, progress, controls, overlays, tiles and the player bars. |
 | [src/ui/screens.rs](src/ui/screens.rs) | One module per page: `start`, `signin`, `home`, `library`, `detail`, `watch` and `settings`. `gallery` holds the debug pages that show the kit. |
 | [src/ui/font.rs](src/ui/font.rs), [icons.rs](src/ui/icons.rs) | The type roles and the icon set. |
 | [src/ui/picture.rs](src/ui/picture.rs), [art.rs](src/ui/art.rs) | Remote artwork, seeded fallback pictures, scrims and film grain. |
-| [assets/](assets) | Sofia Sans in three widths and the app icon. The binary embeds the fonts and the 256 pixel icon. |
+| [assets/](assets) | Sofia Sans in three widths, the welcome seascape and the app icon. The binary embeds the fonts, the artwork and the 256 pixel icon. |
 
 `design/` holds the design boards the interface follows. `design/kit.css` is the spec the components cite. Git ignores the folder, so a fresh clone does not have it.
 
 ## What works
 
-- **Connection.** Choose **Connect to a server** or launch `korn --server https://media.example.org`. Silo supplies branding and sign-in options. Password and browser device approval lead to profile selection and PIN verification. Korn saves refresh tokens through Secret Service on Linux. If the keyring is unavailable, the login lasts for the current run.
-- **Local state.** `connection.toml` next to `appearance.toml` holds the last server, device ID, sign-out flag and playback preferences. Never put secrets in these files.
-- **Catalogue.** Home, libraries, search, seasons, episodes, notifications and artwork use the signed-in profile. List membership, watched state and playback progress are written to Silo.
+- **Connection.** Enter the address on the opening screen and press **Connect**, or launch `lumen --server https://media.example.org`. Silo supplies branding and sign-in options. Password and browser device approval lead to profile selection and PIN verification. Lumen saves refresh tokens through Secret Service on Linux. If the keyring is unavailable, the login lasts for the current run.
+- **Local state.** `connection.toml` next to `appearance.toml` holds the last server and backend, device ID, sign-out flag and playback preferences. Never put secrets in these files. The first desktop launch imports preferences from the previous configuration folder. Keep the keyring lookup scoped to the adapter and the exact saved server address.
+- **Catalogue.** Home, libraries, search, seasons, episodes, cast and crew, similar titles, notifications and artwork use the signed-in profile. The main surface of a poster or Continue Watching card opens details. Playback has a separate target. List membership, watched state and playback progress are written to Silo.
 - **Playback.** libmpv plays direct, remuxed and transcoded video. Track and quality changes and seeks outside the plan's window go back to Silo. Report source positions including the timeline offset. The seek bar shows previews when Silo provides them. The software output is SDR, capped at 1920×1080. HDR and Dolby Vision output and picture-in-picture are not implemented.
 - **Subtitles.** Only show provider search when Silo reports it available. Downloads are non-retryable, including on an authentication challenge. Resolve stored tracks by `stored_subtitle_id` in the active plan before passing their current indices to Silo.
-- **Offline.** `korn --demo` uses [fixtures.rs](src/model/fixtures.rs) and the [sample clock](src/ui/screens/watch/standin.rs). Demo catalogue changes stay in memory.
+- **Offline.** `lumen --demo` uses [fixtures.rs](src/model/fixtures.rs) and the [sample clock](src/ui/screens/watch/standin.rs). Demo catalogue changes stay in memory.
 
 ## Themes
 
 A theme is four seeds: the accent, the hue the greys lean towards, how much of that hue they carry, and how dark the window is. `theme::derive` turns them into every role. The default theme, Server, takes the server's accent colour and falls back to Weizen without one.
 
-- Theme files are TOML in `$XDG_CONFIG_HOME/korn/themes`, or `~/.config/korn/themes`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format. Korn looks at the folder once a second and applies a changed file at once.
+- Theme files are TOML in `$XDG_CONFIG_HOME/lumen/themes`, or `~/.config/lumen/themes`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format. Lumen looks at the folder once a second and applies a changed file at once.
 - The Appearance settings save to `appearance.toml` next to that folder.
 - Views take colours from the `Theme` they are handed and sizes from `theme::tok`. Do not write a colour or a radius into a view.
 
@@ -94,7 +95,7 @@ nix flake check
 
 The two release checks stand in for `nix build`, which compiles and tests in release mode and takes several minutes. `nix flake check` only evaluates the package. Scenes, galleries and their helpers sit behind `#[cfg(any(debug_assertions, test))]`. A plain `cfg(debug_assertions)` on something a test uses compiles in every debug check and then breaks `nix build`.
 
-`cargo test` starts real libmpv cores, serves test media on loopback and drives the pages through a headless `rune::Runtime`. It needs no display, credentials or external server. It does not rebuild `target/debug/korn`, so run `cargo build` before a headless render.
+`cargo test` starts real libmpv cores, serves test media on loopback and drives the pages through a headless `rune::Runtime`. It needs no display, credentials or external server. It does not rebuild `target/debug/lumen`, so run `cargo build` before a headless render.
 
 To change state in a test, use `rt.update`. A direct write to `rt.state` does not rebuild the view.
 
@@ -104,14 +105,14 @@ To change state in a test, use `rt.update`. A direct write to `rt.state` does no
 
 ```sh
 pairing_dir=$(mktemp -d)
-KORN_TEST_SERVER=https://media.example.org KORN_PAIRING_FILE="$pairing_dir/approval" \
+LUMEN_TEST_SERVER=https://media.example.org LUMEN_PAIRING_FILE="$pairing_dir/approval" \
   cargo test --locked -j 1 browser_playback -- --ignored --nocapture
 rmdir "$pairing_dir"
 ```
 
 While the test runs, open the verification link in the new private file, compare the code and approve in the browser. The test removes the file, uses an unlocked profile, loads the catalogue and art, decodes a short muted sample, stops and signs out. It requests client-side progress persistence to leave the server's resume point alone.
 
-Run the other checks **only on a disposable instance**. They create and delete a PIN profile, change watchlists, favourites and watched state, and save progress. Supply `KORN_TEST_SERVER`, `KORN_TEST_USER` and `KORN_TEST_PASSWORD` through the test environment.
+Run the other checks **only on a disposable instance**. They create and delete a PIN profile, change watchlists, favourites and watched state, and save progress. Supply `LUMEN_TEST_SERVER`, `LUMEN_TEST_USER` and `LUMEN_TEST_PASSWORD` through the test environment.
 
 ```sh
 cargo test --locked -j 1 silo::smoke:: -- --ignored --skip browser_playback --test-threads=1
@@ -123,26 +124,26 @@ The test account needs password login, device pairing, an unlocked primary profi
 
 A debug build renders without opening a window when it gets any Rune tooling flag. The run uses the real renderer and layout engine on a virtual clock. Set `VK_DRIVER_FILES` to use Mesa's software Vulkan, which works over SSH and in CI.
 
-The release package from `nix build` leaves Rune's `tooling` feature off. It ignores these flags and opens the window, so use `target/debug/korn` for renders.
+The release package from `nix build` leaves Rune's `tooling` feature off. It ignores these flags and opens the window, so use `target/debug/lumen` for renders.
 
 ```sh
 cargo build --locked -j 1
 export VK_DRIVER_FILES="$LAVAPIPE_ICD"
-target/debug/korn --snap /tmp/korn.png --tree /tmp/korn.json
-target/debug/korn --scene home --snap /tmp/home.png
-target/debug/korn --scene library --size 640x360 --snap /tmp/small.png
-KORN_THEME=Kornblume KORN_MODE=light target/debug/korn --scene detail --snap /tmp/blue.png
-target/debug/korn --list-scenes
+target/debug/lumen --snap /tmp/lumen.png --tree /tmp/lumen.json
+target/debug/lumen --scene home --snap /tmp/home.png
+target/debug/lumen --scene library --size 640x360 --snap /tmp/small.png
+LUMEN_THEME=Kornblume LUMEN_MODE=light target/debug/lumen --scene detail --snap /tmp/blue.png
+target/debug/lumen --list-scenes
 ```
 
-A headless run starts from a fresh state and never reads the user's settings. Debug builds read `KORN_THEME`, a theme name, and `KORN_MODE`, which is `dark`, `light` or `system`, so any scene renders in any theme.
+A headless run starts from a fresh state and never reads the user's settings. Debug builds read `LUMEN_THEME`, a theme name, and `LUMEN_MODE`, which is `dark`, `light` or `system`, so any scene renders in any theme.
 
 `--snap` writes a PNG at 2× scale. `--tree` writes the element tree with layout rectangles, styles and the accessibility tree. `--script FILE.json` replays taps and keys against element keys, and `--strip` or `--video` capture the frames in between. Rune's [README](https://github.com/anomalyco/rune/blob/dev/crates/rune/README.md#agent-tooling) lists every flag.
 
 [tests/render.sh](tests/render.sh) renders the window and every scene at 1280×720 and at the minimum size, 640×360, and fails when a picture comes out empty. It takes about five minutes on the software renderer. Pass a directory to keep the PNGs.
 
 ```sh
-tests/render.sh /tmp/korn-render
+tests/render.sh /tmp/lumen-render
 ```
 
 Debug builds register scenes in two places. [src/main.rs](src/main.rs) holds the fixed ones:

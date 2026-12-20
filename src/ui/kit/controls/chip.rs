@@ -4,7 +4,7 @@ use rune::{Color, El, Icon, icon, row, text};
 
 use crate::theme::{
     Theme,
-    tok::{motion, radius},
+    tok::{motion, radius, size},
 };
 use crate::ui::{font, kit};
 
@@ -66,7 +66,7 @@ impl<'a> Chip<'a> {
         // Off, the chip lights up under the pointer. On, it keeps its tint.
         let hover_ink = if self.on { ink } else { t.fg };
         let glyph = |i: &'static Icon| {
-            icon(i, 14.0)
+            icon(i, 16.)
                 .color(glyph_ink)
                 .group_color(if self.on { glyph_ink } else { t.fg_2 })
                 .a11y_hidden()
@@ -76,7 +76,7 @@ impl<'a> Chip<'a> {
             None => self.label.to_owned(),
         };
         let mut el = row()
-            .h(28.0)
+            .h(size::CONTROL)
             .pl(12.0)
             // The trailing icon pulls 2 points into the padding.
             .pr(if self.trailing.is_some() { 10.0 } else { 12.0 })
@@ -92,7 +92,9 @@ impl<'a> Chip<'a> {
         }
         el = el.child(
             text(self.label)
-                .font(ui(13.0, 500.0))
+                .max_w(164.)
+                .truncate()
+                .font(ui(14., 500.))
                 .color(ink)
                 .group_color(hover_ink)
                 .a11y_hidden(),
@@ -100,7 +102,7 @@ impl<'a> Chip<'a> {
         if let Some(n) = self.count {
             el = el.child(
                 text(n.to_string())
-                    .font(font::num(ui(13.0, 500.0)))
+                    .font(font::num(ui(14., 500.)))
                     .color(if self.on { ink } else { t.fg_3 })
                     .ml(6.0)
                     .a11y_hidden(),

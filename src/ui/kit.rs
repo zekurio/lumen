@@ -1,4 +1,4 @@
-//! korn's components. `design/kit.css` is the spec and `design/dist/kit.html` shows it.
+//! Lumen's components. `design/kit.css` is the spec and `design/dist/kit.html` shows it.
 //!
 //! Conventions every component follows:
 //!

@@ -1,12 +1,12 @@
 //! Type roles. One family in three widths: Sofia Sans for text, Condensed for headings, Extra
-//! Condensed for display and credits. All three are variable on weight, 100 to 900.
+//! Condensed for display titles. All three are variable on weight, 100 to 900.
 //!
 //! Set a role with `text("Tidewater").font(font::DISPLAY_L)`. Titles step down a size when they
 //! don't fit. They never truncate.
 
 use rune::{Family, TextStyle};
 
-/// The font files korn ships. `AppSpec::fonts` takes this.
+/// The font files Lumen ships. `AppSpec::fonts` takes this.
 pub static FILES: &[&[u8]] = &[
     include_bytes!("../../assets/fonts/SofiaSans[wght].ttf"),
     include_bytes!("../../assets/fonts/SofiaSansCondensed[wght].ttf"),

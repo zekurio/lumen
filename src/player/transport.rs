@@ -2,8 +2,8 @@
 //! frame delivery or libmpv event handling.
 
 use super::{Artwork, Client, Error, Info, Input, Item, Prepared, Request, Result, Work};
+use crate::backend::playback::{Replan, Session, Start};
 use crate::model::format::language;
-use crate::silo::playback::{Replan, Session, Start};
 use std::sync::mpsc::{Receiver, Sender};
 
 struct Transport {
@@ -92,14 +92,13 @@ impl Transport {
         if duration > 0. {
             item.versions[0].duration_seconds = (duration.round() as u32).max(1);
         }
-        item.versions[0].subtitle_tracks =
-            plan.subtitle.inventory.iter().map(|s| s.track()).collect();
         let info = Info {
             method: plan.method()?,
             quality: self.session.quality.clone(),
             active: plan.active_quality.clone(),
             qualities: plan.available_qualities.clone(),
             audio: plan.audio(),
+            subtitle_tracks: plan.subtitle.inventory.iter().map(|s| s.track()).collect(),
             subtitle: plan.subtitle_index(),
             duration,
             timeline: plan.timeline,

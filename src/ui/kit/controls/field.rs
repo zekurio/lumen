@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, El, Tx, icon, row, text_input};
+use rune::{Align, Color, El, Tx, icon, row, text_input};
 
 use crate::app::State;
 use crate::theme::{Theme, tok::radius};
@@ -72,15 +72,14 @@ impl<'a> TextField<'a> {
         }
     }
 
-    /// The search field of the header: round, 232 by 30, a search icon, "Search or jump to"
-    /// and the `Ctrl K` key cap.
+    /// Search with a magnifier and a shortcut hint in the window header.
     pub fn search(key: &'a str, edit: &'a rune::TextEdit, access: EditAccess) -> Self {
         TextField {
             kind: Kind::Search,
-            placeholder: "Search or jump to",
+            placeholder: "Search",
             shortcut: Some("Ctrl K"),
-            width: Some(232.0),
-            height: 30.0,
+            width: Some(264.0),
+            height: 36.0,
             ..TextField::new(key, "Search", edit, access)
         }
     }
@@ -160,17 +159,27 @@ impl<'a> TextField<'a> {
         };
         let edge = if focused { t.accent_text } else { edge };
         let mut style = rune::TextStyle {
-            line_height: 18.0,
-            ..ui(14.0, 400.0)
+            line_height: 20.0,
+            ..ui(if self.height >= 36. { 16. } else { 14. }, 400.0)
         };
         if self.numeric {
             style = font::num(style);
         }
+        let search = self.kind == Kind::Search;
         let access = self.access;
         let mut input = text_input(self.edit, style)
             .key(format!("{}-input", self.key))
             .single_line()
-            .placeholder(self.placeholder, hint)
+            .h(self.height)
+            .align_y(Align::Center)
+            .placeholder(
+                if search && self.edit.focused {
+                    ""
+                } else {
+                    self.placeholder
+                },
+                hint,
+            )
             .caret(ink, t.accent.alpha(0.32))
             .label(self.label)
             .color(ink)
@@ -189,7 +198,10 @@ impl<'a> TextField<'a> {
                 input = input.on_submit(move |s: &mut State, tx: &mut Tx| f(s, tx));
             }
         }
-        let search = self.kind == Kind::Search;
+        if search {
+            // Centre the visible cap height of Sofia Sans on the magnifier.
+            input = input.pt(2.);
+        }
         let mut frame = row()
             .key(self.key)
             .h(self.height)
@@ -208,14 +220,14 @@ impl<'a> TextField<'a> {
         }
         if search {
             frame = frame.child(
-                icon(&icons::SEARCH, 16.0)
+                icon(&icons::SEARCH, 20.0)
                     .color(if self.on_art { t.on_ink_2 } else { ink })
                     .a11y_hidden(),
             );
         }
         frame = frame.child(input);
         if let Some(keys) = self.shortcut {
-            frame = frame.child(Kbd::new(keys).on_art(self.on_art).build(t));
+            frame = frame.child(Kbd::new(keys).on_art(self.on_art).build(t).pt(2.));
         }
         if !self.disabled {
             frame = frame.on_focus_within_change(move |s: &mut State, on: bool, _tx: &mut Tx| {

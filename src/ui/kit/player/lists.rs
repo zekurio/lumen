@@ -308,7 +308,19 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
         "Fullscreen"
     };
     el = el.child(separator(t));
-    if p.plan.is_none() {
+    if p.plan.is_some() {
+        el = el.child(
+            command(
+                t,
+                &icons::SETTINGS,
+                "Video quality",
+                "",
+                on,
+                Action::Open(Some(Panel::Quality)),
+            )
+            .key("more-quality"),
+        );
+    } else {
         el = el.child(command(
             t,
             &icons::PIP,
@@ -339,6 +351,17 @@ pub fn panel_content(t: &Theme, p: &Playback, c: &Chrome, panel: Panel, on: &OnA
         Panel::Quality => {
             let mut rows = list("Video quality").child(heading(t, "Video quality"));
             if let Some(plan) = &p.plan {
+                rows = rows
+                    .child(
+                        text(plan.summary.clone())
+                            .key("quality-summary")
+                            .font(font::STRONG)
+                            .color(t.fg)
+                            .px(10.)
+                            .pb(6.)
+                            .wrap(),
+                    )
+                    .child(separator(t));
                 for (i, label) in plan.qualities.iter().enumerate() {
                     rows = rows.child(
                         choice(t, label, "", i == plan.selected, on, Action::PickQuality(i))

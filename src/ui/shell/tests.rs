@@ -72,22 +72,30 @@ fn pressing_a_library_opens_it() {
 }
 
 #[test]
-fn the_places_fold_at_960_and_1280() {
-    let wide = runtime(1920.0);
-    assert_eq!(names(&wide), 8, "Home and eight names at 1920");
-    assert!(shown(&wide, places::MORE));
+fn the_header_only_folds_places_that_do_not_fit() {
+    let places = [
+        ("Filme", false),
+        ("Serien", false),
+        ("Anime", false),
+        ("Watchlist", false),
+        ("Favourites", false),
+    ];
+    assert_eq!(places::shown(1268., &places, true, 420.), Some(5));
+    let wide = runtime(1920.);
+    assert_eq!(names(&wide), wide.state.catalog.libraries().len());
+    assert!(!shown(&wide, places::MORE));
 
-    let at_1280 = runtime(1280.0);
-    let n = names(&at_1280);
-    assert!(n > 4 && n <= 8, "{n} names at 1280");
-    assert!(shown(&at_1280, places::MORE));
-
-    for width in [1279.0, 1100.0, 960.0] {
+    let mut previous = 0;
+    for width in [960., 1100., 1268., 1279., 1280., 1380.] {
         let rt = runtime(width);
-        assert_eq!(names(&rt), 4, "four names at {width}");
-        assert!(shown(&rt, places::MORE), "More at {width}");
-        assert!(shown(&rt, search::FIELD), "the field at {width}");
+        let count = names(&rt);
+        assert!(count >= previous, "{count} names at {width}");
+        let hidden = rt.state.catalog.libraries().len() - count;
+        assert_ne!(hidden, 1, "an unnecessary menu at {width}");
+        assert_eq!(shown(&rt, places::MORE), hidden > 0);
+        assert!(shown(&rt, search::FIELD));
         assert!(!shown(&rt, places::PLACES));
+        previous = count;
     }
 
     let narrow = runtime(959.0);
@@ -160,6 +168,7 @@ fn typing_and_enter_opens_the_first_result() {
     let first = rt.state.catalog.search("tide")[0].id.clone();
     key(&mut rt, Key::Enter);
     assert_eq!(rt.state.route, Route::Detail(first));
+    assert_ne!(focused(&rt).as_deref(), Some(search::INPUT));
     assert!(rt.state.search.text.is_empty());
     assert!(!shown(&rt, search::JUMP));
 }
@@ -200,6 +209,7 @@ fn a_press_on_a_result_opens_it() {
     let second = rt.state.catalog.search("the")[1].id.clone();
     click(&mut rt, &format!("{}-1", search::JUMP));
     assert_eq!(rt.state.route, Route::Detail(second));
+    assert_ne!(focused(&rt).as_deref(), Some(search::INPUT));
 }
 
 #[test]

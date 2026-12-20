@@ -8,7 +8,7 @@ use crate::theme::Theme;
 pub struct Picture {
     /// What the placeholder is drawn from. Usually the title.
     pub seed: String,
-    pub remote: Option<crate::silo::Image>,
+    pub remote: Option<crate::backend::Image>,
     /// A title set into the picture, as a poster carries one.
     pub title: Option<String>,
     /// One of the six placeholder scenes, 0 to 5. `None` picks one from the seed.

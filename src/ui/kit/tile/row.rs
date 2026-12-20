@@ -42,6 +42,7 @@ pub struct ListRow {
     hovered: bool,
     compact: bool,
     actions: Vec<El>,
+    poster_play: Option<El>,
 }
 
 /// The still's width on the detail page.
@@ -65,12 +66,20 @@ impl ListRow {
             hovered: false,
             compact: false,
             actions: Vec::new(),
+            poster_play: None,
         }
     }
 
     /// The episode number, set in the heading face before the still.
     pub fn number(mut self, n: impl ToString) -> Self {
         self.number = Some(n.to_string());
+        self
+    }
+
+    /// A separate play target for a library poster. Episode stills already
+    /// start playback when pressed anywhere on the row.
+    pub fn poster_play(mut self, play: El) -> Self {
+        self.poster_play = Some(play);
         self
     }
 
@@ -161,7 +170,7 @@ impl ListRow {
         parts.join(", ")
     }
 
-    pub fn build(self, t: &Theme) -> El {
+    pub fn build(mut self, t: &Theme) -> El {
         let label = self.spoken();
         let upcoming = matches!(self.lead, Lead::Upcoming);
         let lit = self.hovered || self.current;
@@ -230,7 +239,11 @@ impl ListRow {
                     Lead::Poster(_) => (still_h * 2.0 / 3.0, still_h),
                     _ => (still_w, still_h),
                 };
-                el_row = el_row.child(self.thumb(t, p, w, h, lit));
+                let play = match self.lead {
+                    Lead::Poster(_) => self.poster_play.take(),
+                    _ => Some(super::play_button(t, true)),
+                };
+                el_row = el_row.child(self.thumb(t, p, w, h, lit, play));
             }
             Lead::Upcoming => {
                 el_row = el_row.child(
@@ -246,16 +259,17 @@ impl ListRow {
             Lead::None => {}
         }
 
-        let title_style = if self.compact {
+        let library = matches!(self.lead, Lead::Poster(_));
+        let title_style = if library {
+            rune::TextStyle::new(17., 650.).family(font::TEXT).lh(22.)
+        } else if self.compact {
             font::STRONG
         } else {
             rune::TextStyle::new(15.0, 650.0)
                 .family(font::TEXT)
                 .lh(15.0 * 1.3)
         };
-        let sub_style = rune::TextStyle::new(13.0, 400.0)
-            .family(font::TEXT)
-            .lh(13.0 * 1.35);
+        let sub_style = if library { font::BODY } else { font::SMALL };
         let mut txt = col().grow(1.0).shrink().min_w(0.0).a11y_hidden().child(
             text(self.title.clone())
                 .font(title_style)
@@ -323,7 +337,7 @@ impl ListRow {
         el_row
     }
 
-    fn thumb(&self, t: &Theme, p: &Picture, w: f32, h: f32, lit: bool) -> El {
+    fn thumb(&self, t: &Theme, p: &Picture, w: f32, h: f32, lit: bool, play: Option<El>) -> El {
         let mut frame = el()
             .size(w, h)
             .radius(radius::R2)
@@ -350,14 +364,10 @@ impl ListRow {
                     .child(kit::progress(t, fraction).a11y_hidden()),
             );
         }
-        let play = row()
-            .absolute((w - 36.0) / 2.0, (h - 36.0) / 2.0)
-            .size(36.0, 36.0)
-            .center()
-            .radius(radius::FULL)
-            .fill(t.accent)
-            .shadow(2.0, 8.0, rune::Color::BLACK.alpha(0.35))
-            .child(icon(&icons::PLAY, 14.0).color(t.on_accent).ml(2.0));
+        let Some(play) = play else {
+            return frame;
+        };
+        let play = row().size(w, h).center().absolute(0., 0.).child(play);
         frame.child(if lit {
             play
         } else {

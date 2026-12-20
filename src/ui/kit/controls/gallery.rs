@@ -647,7 +647,7 @@ fn settings_rows(s: &State, t: &Theme) -> El {
                         .gap(12.0)
                         .items_center()
                         .child(Well::new(t.accent, "Accent").build(t))
-                        .child(text("From Silo").font(ui(14.0, 500.0)).color(t.fg_2))
+                        .child(text("From server").font(ui(14.0, 500.0)).color(t.fg_2))
                         .child(el().grow(1.0))
                         .child(
                             TextField::new(

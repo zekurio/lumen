@@ -1,8 +1,14 @@
-//! Avatars: a profile's initials on a round colour.
+//! Silo profile photos with initials while loading or when no photo is available.
 
-use rune::{Color, El, row, text};
+use rune::{Color, El, Pixels, SurfaceFit, el, row, text};
 
-use crate::theme::{Lch, Theme, tok::radius};
+use crate::backend::Artwork;
+use crate::model::Profile;
+
+use crate::theme::{
+    Lch, Theme,
+    tok::{radius, size},
+};
 use crate::ui::font;
 
 /// Where an avatar sits, which sets its colours.
@@ -17,10 +23,11 @@ pub enum AvatarLook {
     OnArt,
 }
 
-/// A round initial. 28 points by default, the size the kit has.
+/// A circular avatar for a profile, with an accessible name.
 #[must_use]
 pub struct Avatar<'a> {
-    initials: &'a str,
+    initials: String,
+    pixels: Option<Pixels>,
     name: &'a str,
     look: AvatarLook,
     size: f32,
@@ -28,12 +35,28 @@ pub struct Avatar<'a> {
 
 impl<'a> Avatar<'a> {
     /// `initials` is what the circle shows, `name` what a screen reader says.
-    pub fn new(initials: &'a str, name: &'a str) -> Self {
+    pub fn new(initials: &str, name: &'a str) -> Self {
         Avatar {
-            initials,
+            initials: initials.to_owned(),
+            pixels: None,
             name,
             look: AvatarLook::Plain,
-            size: 28.0,
+            size: size::AVATAR,
+        }
+    }
+
+    pub fn profile(profile: &'a Profile, art: Option<&Artwork>) -> Self {
+        let pixels = profile
+            .avatar_url
+            .as_deref()
+            .zip(art)
+            .and_then(|(url, cache)| cache.image(url).pixels());
+        Avatar {
+            initials: profile.initials(),
+            pixels,
+            name: &profile.name,
+            look: AvatarLook::Plain,
+            size: size::AVATAR,
         }
     }
 
@@ -46,24 +69,40 @@ impl<'a> Avatar<'a> {
         let (fill, ink) = match self.look {
             AvatarLook::Plain => (t.surface_3, t.fg),
             AvatarLook::Header => (mix_oklch(t.accent, 0.3, t.surface_3), t.fg),
-            AvatarLook::OnArt => (Color::WHITE.alpha(0.18), t.on_ink),
+            AvatarLook::OnArt => (mix_oklch(t.accent, 0.5, t.ink), t.on_ink),
         };
-        let type_size = (self.size * 12.0 / 28.0).round();
-        let style = rune::TextStyle {
-            size: type_size,
-            weight: 700.0,
-            line_height: type_size,
-            tracking: 0.0,
-            ..font::HEAD_S
-        };
-        row()
-            .size(self.size, self.size)
+        let side = self.size;
+        let mut circle = row()
+            .size(side, side)
             .center()
             .radius(radius::FULL)
             .fill(fill)
             .role("img")
-            .label(self.name)
-            .child(text(self.initials).font(style).color(ink).a11y_hidden())
+            .label(self.name);
+        if self.pixels.as_ref().is_none_or(|p| p.size().0 == 0) {
+            circle = circle.child(
+                text(self.initials)
+                    .font(font::STRONG)
+                    .color(ink)
+                    .a11y_hidden(),
+            );
+        }
+        if let Some(photo) = self.pixels {
+            let edge = if self.look == AvatarLook::OnArt {
+                t.on_ink.alpha(0.28)
+            } else {
+                t.line
+            };
+            circle = circle.child(
+                el().absolute(0., 0.)
+                    .size(side, side)
+                    .pixels_fit(&photo, SurfaceFit::Fill)
+                    .radius(radius::FULL)
+                    .border(1., edge)
+                    .a11y_hidden(),
+            );
+        }
+        circle
     }
 }
 

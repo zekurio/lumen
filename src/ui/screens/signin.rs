@@ -3,14 +3,13 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx};
+use rune::{Key, KeyEvent, TextEdit, Tx};
 
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
 use crate::app::{Pairing, Route, Session, State};
+use crate::backend::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
 use crate::model::{Catalog, Profile};
-use crate::silo::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
-use crate::theme::Theme;
 use crate::ui::kit::overlay::Toast;
 
 mod view;
@@ -33,7 +32,7 @@ pub struct Screen {
     pub busy: bool,
     browser_only: bool,
     provider: Option<String>,
-    background: Option<(Artwork, silo::Image)>,
+    pub(super) background: Option<(Artwork, backend::Image)>,
     pending: Option<Pending>,
     profiles: Vec<Profile>,
     locked: Option<Profile>,
@@ -72,11 +71,10 @@ fn sample_pairing() -> Pairing {
     }
 }
 
-pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    view::page(s, t, cx)
-}
+pub(super) use view::{form, problem_note};
 
 pub fn connect(s: &mut State, address: String) {
+    let backend = s.connection.backend;
     let device = s.connection.device.clone();
     let saved_server = if s.connection.persistent() && !s.connection.signed_out {
         s.connection.server.clone()
@@ -86,8 +84,7 @@ pub fn connect(s: &mut State, address: String) {
     s.screens.signin.busy = true;
     s.jobs.run(
         move || {
-            let client = Client::new(&address, device)?;
-            let sign_in = client.discover()?;
+            let (client, sign_in) = backend.connect(&address, device)?;
             let saved = if saved_server.as_deref() == Some(client.base()) {
                 client.restore()
             } else {
@@ -99,8 +96,12 @@ pub fn connect(s: &mut State, address: String) {
             let page = &mut s.screens.signin;
             page.busy = false;
             match result {
-                Err(error) => page.fail(error),
+                Err(error) => {
+                    page.fail(error);
+                    tx.focus("signin-address-input", false);
+                }
                 Ok((client, found, saved)) => {
+                    s.route = Route::SignIn;
                     page.browser_only = !found.password;
                     page.provider = found.provider;
                     page.background = found.background.filter(|u| !u.is_empty()).map(|url| {
@@ -232,6 +233,9 @@ fn load_profiles(s: &mut State, save: bool) {
                 }
                 Ok(list) => {
                     page.profiles = list;
+                    if page.profiles.len() > 1 {
+                        s.artwork = s.client.as_ref().map(Artwork::new);
+                    }
                     if let [profile] = page.profiles.as_slice() {
                         let id = profile.id.clone();
                         select(s, &id);
@@ -288,6 +292,7 @@ pub fn select(s: &mut State, id: &str) {
     s.screens.signin.pin = TextEdit::default();
     s.screens.signin.problem = None;
     if profile.has_pin {
+        s.artwork = Some(Artwork::new(&client));
         s.screens.signin.locked = Some(profile);
         s.client = Some(client);
     } else {
@@ -385,19 +390,46 @@ pub fn cancel_code(s: &mut State) {
 }
 
 pub fn leave(s: &mut State) {
+    // Changing a mistyped host should take one edit. Select the previous
+    // address so pasting a different one works without clearing it first.
+    let mut address = std::mem::take(&mut s.screens.signin.address);
+    address.set_selection(0, address.text.len());
     s.leave_server();
+    s.screens.signin.address = address;
 }
 
-pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
+/// Drop an outstanding discovery result without forgetting a saved server,
+/// revoking its session, or losing the address being edited.
+pub fn cancel_connect(s: &mut State, tx: &mut Tx) {
+    s.jobs.reset();
+    s.screens.signin.busy = false;
+    s.screens.signin.problem = None;
+    s.route = Route::Start;
+    tx.focus("signin-address-input", false);
+}
+
+pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.key != Key::Escape && !(key.key == Key::Left && key.mods.alt) {
         return false;
     }
-    if matches!(s.session, Session::Pairing(_)) {
+    if s.server.is_none() {
+        if !s.screens.signin.busy {
+            return false;
+        }
+        cancel_connect(s, tx);
+    } else if matches!(s.session, Session::Pairing(_)) {
         cancel_code(s);
     } else if s.screens.signin.locked.is_some() && !s.screens.signin.busy {
         s.screens.signin.locked = None;
         s.screens.signin.pin = TextEdit::default();
         s.screens.signin.problem = None;
+    } else if !s.screens.signin.profiles.is_empty()
+        || s.client.as_ref().is_some_and(Client::signed_in)
+        || s.screens.signin.busy
+    {
+        // A profile chooser has an explicit Sign out action. Escape must
+        // never revoke the account, including while profiles are loading.
+        return false;
     } else {
         leave(s);
     }
@@ -529,9 +561,15 @@ pub const SCENES: &[Scene] = &[
         s.screens.signin.busy = true;
     }),
     ("signin-address", |s| {
-        *s = State::demo();
-        s.leave_server();
         s.route = Route::SignIn;
+    }),
+    ("signin-connecting", |s| {
+        s.screens.signin.address = TextEdit::new("media.example.org");
+        s.screens.signin.busy = true;
+    }),
+    ("signin-unreachable", |s| {
+        s.screens.signin.address = TextEdit::new("media.example.org");
+        s.screens.signin.fail(Error::Connection);
     }),
 ];
 
@@ -543,15 +581,75 @@ mod tests {
     const SIZE: (f32, f32) = (1280.0, 720.0);
 
     fn runtime(scene: &str) -> Runtime<State> {
+        runtime_at(scene, SIZE)
+    }
+
+    fn runtime_at(scene: &str, size: (f32, f32)) -> Runtime<State> {
         let mut state = State::default();
         let (_, set) = SCENES
             .iter()
             .find(|(name, _)| *name == scene)
             .expect("scene");
         set(&mut state);
-        let mut rt = Runtime::new(state, crate::ui::view, SIZE, Env::default());
+        let mut rt = Runtime::new(state, crate::ui::view, size, Env::default());
+        for font in crate::ui::font::FILES {
+            rt.add_font(*font);
+        }
+        let (body, mono) = crate::ui::font::FAMILIES;
+        rt.set_font_families(body, mono);
         rt.frame(0.0);
         rt
+    }
+
+    #[test]
+    fn discovery_keeps_the_wordmark_heading_and_form_edges_in_place() {
+        for size in [
+            (2548., 1384.),
+            (1552., 908.),
+            (1280., 720.),
+            (1268., 1384.),
+            (640., 360.),
+        ] {
+            let address = runtime_at("signin-address", size);
+            let login = runtime_at("signin-browser", size);
+            let mark = address.presented("wordmark").unwrap().0;
+            let field = address.presented("signin-address").unwrap().0;
+            let button = login.presented("signin-browser").unwrap().0;
+            assert_eq!(mark, login.presented("wordmark").unwrap().0, "{size:?}");
+            assert_eq!((field[0], field[2]), (button[0], button[2]), "{size:?}");
+            let a = address.presented("signin-address-form").unwrap().0;
+            let b = login.presented("signin-browser-form").unwrap().0;
+            assert_eq!(a[..2], b[..2], "{size:?}");
+            let a = address.presented("signin-address-heading").unwrap().0;
+            let b = login.presented("signin-server-name").unwrap().0;
+            assert_eq!((a[0], a[1], a[3]), (b[0], b[1], b[3]), "{size:?}");
+            if size.0 > size.1 * 1.5 && size.1 >= 700. {
+                let center = (mark[1] + field[1] + field[3]) / 2.;
+                assert!((center - size.1 / 2.).abs() < 45., "{size:?} at {center}");
+            }
+        }
+    }
+
+    #[test]
+    fn short_windows_show_the_next_step_without_scrolling() {
+        for (scene, target) in [
+            ("signin", "signin-use-code"),
+            ("signin", "signin-submit"),
+            ("signin-error", "signin-submit"),
+            ("signin-pin", "signin-submit"),
+            ("signin-code", "signin-cancel"),
+            ("signin-browser", "signin-use-code"),
+            ("signin-profiles", "signin-sign-out"),
+        ] {
+            let rt = runtime_at(scene, (640., 360.));
+            let [x, y, w, h] = rt.presented(target).expect("action").0;
+            assert!(
+                x >= 0. && x + w <= 640. && y >= 0. && y + h <= 356.,
+                "{scene} {target} ends at {} × {}",
+                x + w,
+                y + h
+            );
+        }
     }
 
     fn texts(rt: &Runtime<State>) -> Vec<String> {
@@ -603,9 +701,33 @@ mod tests {
     }
 
     #[test]
+    fn focus_follows_the_sign_in_method() {
+        for (scene, target) in [
+            ("signin", "signin-name-input"),
+            ("signin-browser", "signin-browser"),
+            ("signin-pin", "signin-pin-input"),
+        ] {
+            let mut rt = runtime(scene);
+            rt.frame(0.1);
+            assert_eq!(rt.presented_focus_key(), Some(target), "{scene}");
+        }
+    }
+
+    #[test]
+    fn enter_activates_the_focused_browser_button() {
+        let mut rt = runtime("signin-browser");
+        // Exercise the real button without opening a browser or sending a request.
+        rt.update(|s, _| s.demo = true);
+        rt.frame(0.1);
+        assert_eq!(rt.presented_focus_key(), Some("signin-browser"));
+        rt.key(KeyEvent::from(Key::Enter));
+        rt.frame(0.1);
+        assert!(matches!(rt.state.session, Session::Pairing(_)));
+    }
+
+    #[test]
     fn tab_moves_from_the_name_to_the_password() {
         let mut rt = runtime("signin");
-        rt.click("signin-name-input");
         rt.frame(0.1);
         rt.key(KeyEvent::from(Key::Tab));
         rt.frame(0.2);
@@ -636,10 +758,26 @@ mod tests {
     #[test]
     fn change_server_returns_to_the_start() {
         let mut rt = runtime("signin");
+        rt.update(|s, _| s.screens.signin.address = TextEdit::new("other.example.org"));
         rt.click("signin-change-server");
         rt.frame(0.1);
         assert_eq!(rt.state.route, Route::Start);
         assert!(rt.state.server.is_none());
+        assert_eq!(rt.state.screens.signin.address.text, "other.example.org");
+        rt.key(KeyEvent::from(Key::Text("new.example.org".into())));
+        rt.frame(0.2);
+        assert_eq!(rt.state.screens.signin.address.text, "new.example.org");
+    }
+
+    #[test]
+    fn escape_from_the_profile_chooser_does_not_forget_the_server() {
+        let mut rt = runtime("signin-profiles");
+        assert!(rt.find("signin-change-server").is_none());
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.frame(0.1);
+        assert!(rt.state.server.is_some());
+        assert_eq!(rt.state.route, Route::SignIn);
+        assert!(!rt.state.screens.signin.profiles.is_empty());
     }
 
     #[test]
@@ -778,14 +916,18 @@ mod tests {
         rt.click("signin-submit");
         rt.frame(0.1);
         assert!(rt.state.screens.signin.missing.address);
-        rt.state.screens.signin.address = TextEdit::new("file:///invalid");
+        rt.key(KeyEvent::from(Key::Text("file:///invalid".into())));
         rt.frame(0.2);
-        rt.click("signin-submit");
+        assert!(!rt.state.screens.signin.missing.address);
+        rt.key(KeyEvent::from(Key::Enter));
         rt.frame(0.3);
         assert!(rt.state.screens.signin.busy);
         assert!(rt.state.server.is_none());
         rt.click("signin-back");
         rt.frame(0.4);
         assert_eq!(rt.state.route, Route::Start);
+        assert_eq!(rt.state.screens.signin.address.text, "file:///invalid");
+        assert!(!rt.state.screens.signin.busy);
+        assert!(rt.state.screens.signin.problem.is_none());
     }
 }

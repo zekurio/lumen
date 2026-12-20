@@ -65,7 +65,7 @@ impl Look {
                 clear,
                 ink: t.on_ink,
                 quiet: t.on_ink_2,
-                icon: t.on_ink_2,
+                icon: t.on_ink,
                 faint: t.on_ink_2,
                 wash: pane(0.14),
                 press: pane(0.22),
@@ -89,7 +89,7 @@ impl Look {
 /// How wide the part of the bar right of the spacer is, for the places to fit beside it.
 pub(super) fn right_width(cx: &Cx<State>, search_field: bool) -> f32 {
     let search = if search_field {
-        search::WIDTH + 8.0
+        search::field_width(cx.window_width()) + 8.0
     } else {
         size::CONTROL
     };
@@ -99,15 +99,7 @@ pub(super) fn right_width(cx: &Cx<State>, search_field: bool) -> f32 {
         0.0
     };
     // Search, the bell, and the avatar with its margins of 6, the gap included, and 4.
-    GAP + search
-        + GAP
-        + size::CONTROL
-        + GAP
-        + (6.0 - GAP)
-        + size::CONTROL_SM
-        + 4.0
-        + buttons
-        + PAD_END
+    GAP + search + GAP + size::CONTROL + GAP + (6.0 - GAP) + size::AVATAR + 4.0 + buttons + PAD_END
 }
 
 /// The header for a solid or a clear bar.
@@ -127,10 +119,23 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         .items_center()
         .window_drag()
         .role("banner")
-        .child(mark(t, look));
+        .child(if matches!(s.route, Route::Detail(_)) {
+            // Home already has its own link. Use the same slot for Back
+            // throughout a title, including loading and the pinned header.
+            icon_button(t, look, &icons::ARROW_LEFT, "Back", "detail-back")
+                .ml(-4.)
+                .fill(if clear { t.scrim } else { t.surface_2 })
+                .border(1., look.line)
+                .on_press(|s: &mut State| {
+                    s.shell.close_search(true);
+                    s.back_or_home();
+                })
+        } else {
+            mark(t, look)
+        });
     if compact && s.shell.search_open {
         // The folded field opens across the bar, in place of the places and the spacer.
-        // What is left of the bar after the ear, a gap and 8, and the bell, the avatar and
+        // What is left of the bar after the mark, a gap and 8, and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
         let rest = right_width(cx, false) - GAP - size::CONTROL;
         let field = width - (m + 28.0) - GAP - 8.0 - rest;
@@ -144,7 +149,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
                     .on_press(|s: &mut State, tx: &mut Tx| search::focus(s, tx)),
             )
         } else {
-            bar.child(search::field(s, t, clear, search::WIDTH).mr(8.0))
+            bar.child(search::field(s, t, clear, search::field_width(width)).mr(8.0))
         };
     }
     bar = bar.child(bell(s, t, look)).child(avatar(s, t, look));
@@ -156,7 +161,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
     band = if clear {
         // The scrim lets the bar read on any picture.
         band.child(
-            art::scrim::header(t, width, size::HEADER)
+            art::scrim::header(t, width, size::HEADER * 1.6)
                 .absolute(0.0, 0.0)
                 .a11y_hidden(),
         )
@@ -197,8 +202,8 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
         .gap(space::S2)
         .items_center()
         .role("img")
-        .label("korn")
-        .child(brand::ear(t, 24.0).a11y_hidden())
+        .label(crate::NAME)
+        .child(brand::mark(t, 24.0).a11y_hidden())
         .child(brand::wordmark(t, 22.0).a11y_hidden());
     let mut bar = row()
         .key("header")
@@ -225,33 +230,20 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
     )
 }
 
-/// The bar of [`super::Chrome::Bare`]: the mark, the wordmark and the window buttons, over a
-/// page that draws its own picture on the left, as sign in does.
+/// The start page supplies its own lockup, leaving the title bar free to drag.
 pub(super) fn bare(t: &Theme, cx: &mut Cx<State>) -> El {
-    let lockup = row()
-        .gap(space::S2)
-        .items_center()
-        .role("img")
-        .label("korn")
-        .child(brand::ear(t, 24.0).a11y_hidden())
-        .child(brand::wordmark(t, 22.0).color(t.on_ink).a11y_hidden());
-    let mut bar = row()
+    row()
         .key("header")
         .h(size::HEADER)
         .w_full()
-        .pl(20.0)
         .pr(PAD_END)
         .items_center()
         .window_drag()
-        .child(lockup)
-        .child(spacer());
-    if let Some(buttons) = buttons(t, cx, false, false) {
-        bar = bar.child(buttons);
-    }
-    bar
+        .child(spacer())
+        .child(window_buttons(t, cx, true, false))
 }
 
-/// The ear, which opens Home. It sits on the page margin, so its round press target reaches
+/// The mark, which opens Home. It sits on the page margin, so its round press target reaches
 /// 4 points past it.
 fn mark(t: &Theme, look: Look) -> El {
     kit::focus_ring(
@@ -269,7 +261,7 @@ fn mark(t: &Theme, look: Look) -> El {
             .hover_fill(look.wash)
             .press_scale(0.96)
             .hover_motion(motion::SNAP, motion::SNAP)
-            .child(brand::ear(t, 24.0).a11y_hidden())
+            .child(brand::mark(t, 28.0).a11y_hidden())
             .on_press(|s: &mut State| go(s, Route::Home)),
         t,
     )
@@ -282,7 +274,7 @@ pub(super) fn go(s: &mut State, route: Route) {
     s.go(route);
 }
 
-/// A round 32 point button with a 20 point icon, `.k-header .k-iconbtn` with `.i.s20`. The
+/// A round 32 point button with a 22 point icon, `.k-header .k-iconbtn` with `.i.s20`. The
 /// kit's icon button draws a 16 point icon at this size.
 pub(super) fn icon_button(
     t: &Theme,
@@ -308,7 +300,7 @@ pub(super) fn icon_button(
             .press_scale(0.98)
             .hover_motion(motion::SNAP, motion::SNAP)
             .child(
-                icon(glyph, 20.0)
+                icon(glyph, 22.0)
                     .color(look.icon)
                     .group_color(look.ink)
                     .a11y_hidden(),
@@ -350,9 +342,8 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
         )
         .on_press(toggle);
     };
-    let initials = profile.initials();
     let label = format!("Profile: {}", profile.name);
-    let circle = Avatar::new(&initials, &profile.name)
+    let circle = Avatar::profile(profile, s.artwork.as_ref())
         .look(if look.clear {
             AvatarLook::OnArt
         } else {
@@ -362,7 +353,8 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
         .a11y_hidden();
     let button = row()
         .key(AVATAR)
-        .size(size::CONTROL_SM, size::CONTROL_SM)
+        .size(size::AVATAR, size::AVATAR)
+        .center()
         .ml(6.0 - GAP)
         .mr(4.0)
         .radius(radius::FULL)
@@ -470,7 +462,7 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
     layer
 }
 
-/// Whether korn draws its own window buttons: not where the window manager draws a frame with
+/// Whether Lumen draws its own window buttons: not where the window manager draws a frame with
 /// its own, not where Rune draws them over the bar, and not on a tiling window manager, which
 /// has none.
 pub(super) fn frame_buttons(cx: &Cx<State>) -> bool {
@@ -484,7 +476,7 @@ pub(super) fn frame_buttons(cx: &Cx<State>) -> bool {
     !(cx.tiled_edges() == Some(TiledEdges::ALL) && !cx.is_maximized())
 }
 
-/// Minimise, maximise or restore, and close, behind a hairline. `None` where korn draws no
+/// Minimise, maximise or restore, and close, behind a hairline. `None` where Lumen draws no
 /// window buttons.
 pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool) -> Option<El> {
     if !frame_buttons(cx) {

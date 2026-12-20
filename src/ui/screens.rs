@@ -17,6 +17,7 @@ pub mod start;
 #[cfg(any(debug_assertions, test))]
 pub mod gallery;
 
+pub(super) mod cards;
 pub mod detail;
 pub mod home;
 pub mod library;
@@ -71,8 +72,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         return shell::page(s, t, cx, shell::Page::new(body));
     }
     match &s.route {
-        Route::Start => start::view(s, t, cx),
-        Route::SignIn => signin::view(s, t, cx),
+        Route::Start | Route::SignIn => start::view(s, cx),
         Route::Home => home::view(s, t, cx),
         Route::Library(_) => library::view(s, t, cx),
         Route::Detail(_) => detail::view(s, t, cx),
@@ -84,13 +84,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 /// Keys no focused control took, for the open page.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     match &s.route {
-        Route::SignIn => signin::on_key(s, key, tx),
+        Route::Start | Route::SignIn => signin::on_key(s, key, tx),
         Route::Home => home::on_key(s, key, tx),
         Route::Library(_) => library::on_key(s, key, tx),
         Route::Detail(_) => detail::on_key(s, key, tx),
         Route::Player(_) => watch::on_key(s, key, tx),
         Route::Settings(_) => settings::on_key(s, key, tx),
-        Route::Start => false,
     }
 }
 

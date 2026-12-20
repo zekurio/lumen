@@ -58,6 +58,7 @@ fn clip(url: String, duration: f64) -> Input {
             active: None,
             qualities: vec![],
             audio: 0,
+            subtitle_tracks: vec![],
             subtitle: None,
             duration,
             timeline,

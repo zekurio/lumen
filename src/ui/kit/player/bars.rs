@@ -1,7 +1,7 @@
 //! The top bar, the control bar, "Skip intro", and the chrome that composes them over the
 //! picture and fades them out.
 
-use rune::{Color, Cursor, El, PointerEvent, Tx, col, el, icon, row, text};
+use rune::{Color, Cursor, El, PointerEvent, Tx, col, el, row, text};
 
 use super::controls::{self, SIDE};
 use super::lists::{list_panel, panel_content};
@@ -13,7 +13,7 @@ use crate::theme::{
     tok::{motion, radius},
 };
 use crate::ui::kit::{Badge, Button};
-use crate::ui::{font, icons, kit};
+use crate::ui::{font, icons};
 
 /// The top bar's gradient, as tall as the board draws it.
 const TOP_H: f32 = 168.0;
@@ -37,7 +37,7 @@ fn press(el: El, on: &OnAction, action: Action) -> El {
 }
 
 /// The bar over the top of the picture: back, the title over the episode line, then the
-/// technical badges and the playback plan's pill. `w` is the window's width.
+/// technical badges. `w` is the window's width.
 pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
     let narrow = w < NARROW_BELOW;
     let back = press(
@@ -68,12 +68,6 @@ pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
             end = end.child(Badge::new(b).on_art(true).build(t));
         }
     }
-    if p.plan.is_some() {
-        end = end.pr(136.0);
-    }
-    if let Some(route) = &p.route {
-        end = end.child(plan_pill(t, route, p.plan.is_some(), on));
-    }
     let shade = |a: f32| t.ink.alpha(a);
     row()
         .key("top-bar")
@@ -92,49 +86,6 @@ pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
             ],
         )
         .children([back, title, el().grow(1.0), end])
-}
-
-/// The pill that names the playback plan's decision. Pressing it shows the reason.
-fn plan_pill(t: &Theme, route: &str, live: bool, on: &OnAction) -> El {
-    let pill = row()
-        .key("plan")
-        .h(28.0)
-        .pl(12.0)
-        .pr(10.0)
-        .gap(6.0)
-        .items_center()
-        .radius(radius::FULL)
-        .fill(Color::WHITE.alpha(0.12))
-        .hover_fill(Color::WHITE.alpha(0.2))
-        .press_fill(Color::WHITE.alpha(0.24))
-        .hover_motion(motion::SNAP, motion::SNAP)
-        .backdrop_blur(12.0)
-        .focusable(true)
-        .role("button")
-        .label(if live {
-            format!("{route}, change video quality")
-        } else {
-            format!("{route}, show why")
-        })
-        .child(
-            el().size(6.0, 6.0)
-                .radius(radius::FULL)
-                .fill(t.ok)
-                .a11y_hidden(),
-        )
-        .child(
-            text(route.to_owned())
-                .font(rune::TextStyle {
-                    size: 13.0,
-                    weight: 600.0,
-                    line_height: 13.0,
-                    ..font::BODY
-                })
-                .color(t.on_ink)
-                .a11y_hidden(),
-        )
-        .child(icon(&icons::INFO, 14.0).color(t.on_ink_2).a11y_hidden());
-    press(kit::focus_ring(pill, t), on, Action::ShowPlan)
 }
 
 /// The frosted control bar: the seek bar over transport, times, volume and the cluster. `w`
@@ -201,24 +152,20 @@ pub fn skip_intro(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> Option<
 }
 
 /// Where the centre of an open list's button is, from the control bar's right edge. The
-/// cluster is laid out right to left: fullscreen, picture in picture, chapters, speed, audio,
+/// cluster is laid out right to left: fullscreen, quality or PiP, chapters, speed, audio,
 /// subtitles.
 fn button_from_right(p: &Playback, panel: Panel) -> f32 {
     let step = SIDE + 2.0;
     let chapters = if p.chapters.is_empty() { 0.0 } else { 1.0 };
     let index = match panel {
-        Panel::More | Panel::Quality => 0.0,
+        Panel::More => 0.0,
+        Panel::Quality => 1.0,
         Panel::Chapters => 2.0,
         Panel::Speed => 2.0 + chapters,
         Panel::Audio => 3.0 + chapters,
         Panel::Subtitles | Panel::SubtitleSize => 4.0 + chapters,
     };
-    let pip = if p.plan.is_some() && index > 0.0 {
-        1.0
-    } else {
-        0.0
-    };
-    (index - pip) * step + SIDE / 2.0
+    index * step + SIDE / 2.0
 }
 
 /// Everything over the picture, `w` by `h`: the top bar, the control bar, the open list and
@@ -283,9 +230,6 @@ pub fn chrome(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction
             .max_h(room)
             .key("player-list")
             .transition_motion(motion::SETTLE, motion::SNAP);
-        if panel == Panel::Quality {
-            return root.child(list.absolute((w - LIST_W - 132.0).max(INSET), LIST_TOP));
-        }
         // Bottom edge 16 points above the bar; the column grows upwards from there.
         root = root.child(
             col()

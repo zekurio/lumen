@@ -185,6 +185,28 @@ fn subtitle_search_keeps_keys_and_escape_inside_the_dialog() {
 }
 
 #[test]
+fn plan_subtitles_do_not_replace_the_files_languages() {
+    let catalog = crate::model::fixtures::catalog();
+    let version = session::version(catalog.item(BREAKWATER).unwrap()).unwrap();
+    let languages = version.subtitles_line().unwrap();
+    let mut plan = version.subtitle_tracks.clone();
+    plan.reverse();
+    plan[0].unavailable = true;
+    let displayed = session::subtitle_tracks(Some(version), Some(&plan));
+    assert_eq!(displayed[0].label, plan[0].label());
+    assert!(displayed[0].unavailable);
+    assert!(session::subtitle_tracks(Some(version), Some(&[])).is_empty());
+    assert_eq!(
+        session::subtitle_tracks(Some(version), None)[0].label,
+        version.subtitle_tracks[0].label()
+    );
+    assert_eq!(
+        version.subtitles_line().as_deref(),
+        Some(languages.as_str())
+    );
+}
+
+#[test]
 fn picking_a_track_uses_it_and_closes_the_list() {
     let mut rt = runtime(BREAKWATER);
     rt.click("audio");

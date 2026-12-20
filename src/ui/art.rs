@@ -1,4 +1,4 @@
-//! Artwork: placeholder pictures drawn from a title, scrims and film grain. Everything korn
+//! Artwork: placeholder pictures drawn from a title, scrims and film grain. Everything Lumen
 //! paints where a picture goes, until real artwork arrives from a server.
 //!
 //! [`placeholder`] ports `paint` from `design/art.js`. The seed picks one of six scenes, three

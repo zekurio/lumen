@@ -7,7 +7,7 @@ use rune::{El, Icon, Tx, el, icon, row, text};
 use crate::app::State;
 use crate::theme::{
     Theme,
-    tok::{motion, radius},
+    tok::{motion, radius, size},
 };
 use crate::ui::kit;
 
@@ -80,7 +80,7 @@ impl<'a> Segmented<'a> {
             let ink = if on { t.fg } else { t.fg_3 };
             let mut seg = row()
                 .key(format!("{}-{i}", self.key))
-                .h(26.0)
+                .h(size::CONTROL - 4.)
                 .px(if self.tight { 10.0 } else { 12.0 })
                 .gap(6.0)
                 .items_center()
@@ -107,11 +107,11 @@ impl<'a> Segmented<'a> {
                 seg = seg.hover_group().hover_motion(motion::SNAP, motion::SNAP);
             }
             if let Some(g) = glyph {
-                seg = seg.child(icon(g, 14.0).color(ink).group_color(t.fg_2).a11y_hidden());
+                seg = seg.child(icon(g, 16.).color(ink).group_color(t.fg_2).a11y_hidden());
             }
             seg = seg.child(
                 text(label)
-                    .font(ui(13.0, if on { 650.0 } else { 500.0 }))
+                    .font(ui(14., if on { 650.0 } else { 500.0 }))
                     .color(ink)
                     .group_color(t.fg_2)
                     .a11y_hidden(),

@@ -8,9 +8,9 @@ use super::{
     Command, Input, Media, NativeSurface, Prepared, Replan, Request, Sample, Sink, Timeline,
     Update, Work,
 };
+use crate::backend::Error;
+use crate::backend::playback::SubtitleSource;
 use crate::mpv::{Event, Mpv};
-use crate::silo::Error;
-use crate::silo::playback::SubtitleSource;
 
 const HEARTBEAT: Duration = Duration::from_secs(10);
 const DISPLAY: Duration = Duration::from_millis(125);

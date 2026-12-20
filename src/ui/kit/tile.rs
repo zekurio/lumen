@@ -11,8 +11,7 @@ mod mark;
 mod row;
 mod shelf;
 
-pub use artwork::{Pose, Shape, Tile, card};
-pub use caption::fit;
+pub use artwork::{Pose, Shape, Tile, card, play_button};
 pub use grid::{COL_GAP, POSTER_W, ROW_GAP, columns, grid, virtual_grid};
 pub use mark::Mark;
 pub use row::{Lead, ListRow, folded, rows};
@@ -222,26 +221,25 @@ mod gallery {
         ])
         .items_start();
 
-        // 4. Titles step down a size. One too long for the smallest ends in an ellipsis.
+        // 4. Short, wrapped and truncated titles at a consistent size.
         let titles = kit::samples(
             [
                 ("Brine", "2024"),
                 ("Hollow Season", "2015"),
                 ("Seven Kilometres North", "2021"),
                 ("The Long Harvest of Copperhead Bay", "2014"),
+                (
+                    "An Unexpected Journey Across the Lost Islands of the Southern Seas",
+                    "2017",
+                ),
             ]
             .into_iter()
             .enumerate()
             .map(|(i, (title, year))| {
-                let f = fit(title, POSTER_W);
-                noted(
-                    t,
-                    Tile::poster(Picture::poster(title), title)
-                        .meta(year.to_owned())
-                        .build(t)
-                        .key(format!("step-{i}")),
-                    &format!("{} pt{}", f.size, if f.clips { ", ellipsis" } else { "" }),
-                )
+                Tile::poster(Picture::poster(title), title)
+                    .meta(year.to_owned())
+                    .build(t)
+                    .key(format!("caption-{i}"))
             }),
         )
         .items_start();
@@ -255,7 +253,7 @@ mod gallery {
                     .badge("4K")
                     .badge("DV")
                     .badge("5.1")
-                    .reveal(true)
+                    .reveal(play_button(t, false))
                     .pose(Pose::Hovered)
                     .build(t)
                     .key("reveal-hover"),
@@ -266,7 +264,7 @@ mod gallery {
                 Tile::poster(Picture::poster("Northbound"), "Northbound")
                     .meta("2023".to_owned())
                     .badge("4K")
-                    .reveal(true)
+                    .reveal(play_button(t, false))
                     .build(t)
                     .key("reveal-rest"),
                 "At rest",
@@ -481,7 +479,7 @@ mod gallery {
             }
             tile.width(w)
                 .meta(year.to_string())
-                .reveal(true)
+                .reveal(play_button(t, false))
                 .progress((i == 3).then_some(0.46))
                 .mark((i == 1).then_some(Mark::Watched))
                 .build(t)
@@ -519,10 +517,7 @@ mod gallery {
                 "Shapes, with and without a caption, and a card",
                 shapes,
             ))
-            .child(pad(
-                "Long titles step down a size, then end in an ellipsis",
-                titles,
-            ))
+            .child(pad("Titles wrap to two lines", titles))
             .child(pad("Library hover", reveal))
             .child(continue_watching)
             .child(recent)
@@ -545,7 +540,6 @@ mod gallery {
 mod tests {
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
-    use super::caption::advance_ems;
     use super::gallery::PRESSED;
     use super::*;
     use crate::app::State;
@@ -604,7 +598,7 @@ mod tests {
 
     #[test]
     fn a_shelf_arrow_pages_by_the_visible_width() {
-        // At 640 wide the margin is 24 and the row runs far past two pages.
+        // Four 132-point posters with 12-point gaps fit at the minimum width.
         let mut rt = runtime((640.0, 4000.0));
         let before = scroll_x(&rt, "film-0");
         rt.click("shelf-recent-next");
@@ -612,7 +606,7 @@ mod tests {
         let after = scroll_x(&rt, "film-0");
         let moved = before - after;
         assert!(
-            (moved - (640.0 - 24.0)).abs() < 2.0,
+            (moved - 4. * (132. + 12.)).abs() < 2.,
             "moved {moved}, before {before}, after {after}"
         );
         rt.click("shelf-recent-prev");
@@ -645,56 +639,40 @@ mod tests {
     }
 
     #[test]
-    fn a_long_title_takes_a_smaller_size() {
-        assert_eq!(fit("Brine", POSTER_W).size, 14.0);
-        let long = fit("Seven Kilometres North", POSTER_W);
-        assert!(long.size < 14.0, "{long:?}");
-        assert!(!long.clips);
-        assert!(fit("The Long Harvest of Copperhead Bay", POSTER_W).clips);
-
-        // The gallery draws the long title at that size.
-        let rt = runtime((1280.0, 4000.0));
-        let sizes: Vec<f32> = rt
-            .elements()
-            .into_iter()
-            .filter(|e| e.key.as_deref() == Some("caption-title"))
-            .filter(|e| e.text.as_deref() == Some("Seven Kilometres North"))
-            .filter_map(|e| e.text_style.map(|s| s.size))
-            .collect();
-        // It shows at 136 in the step-down sample and at 132 on the shelf, where it steps once
-        // more.
-        assert!(sizes.contains(&long.size), "{sizes:?}");
-        assert!(sizes.iter().all(|s| *s < 14.0), "{sizes:?}");
+    fn long_titles_wrap_to_two_lines_at_the_same_readable_size() {
+        let rt = runtime((1280., 4000.));
+        let height = |title: &str| {
+            let el = rt
+                .elements()
+                .into_iter()
+                .find(|e| {
+                    e.key.as_deref() == Some("caption-title") && e.text.as_deref() == Some(title)
+                })
+                .expect("caption is built");
+            assert_eq!(el.text_style.unwrap().size, 17.);
+            el.rect[3]
+        };
+        let single = height("Brine");
+        assert_eq!(height("The Long Harvest of Copperhead Bay"), 2. * single);
+        assert_eq!(
+            height("An Unexpected Journey Across the Lost Islands of the Southern Seas"),
+            2. * single
+        );
     }
 
     #[test]
-    fn the_estimate_matches_the_measured_width() {
-        let rt = runtime((1280.0, 4000.0));
-        let mut checked = 0;
-        let mut bad = Vec::new();
-        for e in rt.elements() {
-            if e.key.as_deref() != Some("caption-title") {
-                continue;
-            }
-            let (Some(text), Some(style), Some([w, _])) = (&e.text, &e.text_style, e.text_size)
-            else {
-                continue;
-            };
-            // A title that ends in an ellipsis is as wide as its tile, not as its text.
-            if fit(text, e.rect[2]).clips {
-                continue;
-            }
-            let estimate = advance_ems(text) * style.size;
-            eprintln!(
-                "{text:40} {:5.1} measured {w:6.1} estimate {estimate:6.1}",
-                style.size
-            );
-            if !(estimate >= w * 0.98 && estimate <= w * 1.06) {
-                bad.push(format!("{text}: measured {w}, estimated {estimate}"));
-            }
-            checked += 1;
-        }
-        assert!(checked > 10);
-        assert!(bad.is_empty(), "{bad:#?}");
+    fn metadata_fits_under_a_wrapped_title_in_a_virtual_row() {
+        let rt = runtime((1280., 4000.));
+        let tile = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("caption-3"))
+            .unwrap();
+        let limit = Shape::Poster.height(POSTER_W) + grid::CAPTION_H;
+        assert!(
+            (tile.rect[3] - limit).abs() < 0.1,
+            "height {} should be {limit}",
+            tile.rect[3]
+        );
     }
 }

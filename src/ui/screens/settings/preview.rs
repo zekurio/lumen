@@ -67,7 +67,7 @@ pub(super) fn card(s: &State, t: &Theme, w: f32) -> El {
         .gap(12.0)
         .items_center()
         .fill(t.bg)
-        .child(icon(&icons::EAR_SMALL, 14.0).color(t.accent))
+        .child(crate::ui::kit::brand::mark(t, 14.))
         .child(
             col()
                 .pt(6.0)

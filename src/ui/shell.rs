@@ -1,5 +1,5 @@
 //! The shell every page sits in: the header, which is the navigation and the title bar in one
-//! 48 point row, the page under or below it, and the page's overlays on top.
+//! 56 point row, the page under or below it, and the page's overlays on top.
 //!
 //! The header has three looks, set by the page with [`Chrome`]. Its parts live in submodules:
 //! [`places`] for Home and the libraries, [`search`] for the field and its jump list, [`bar`]
@@ -29,7 +29,7 @@ pub enum Chrome {
     /// A clear bar laid over the top of the page, in the night colours. For a page that opens
     /// on a hero picture. The page starts at the top of the window, under the bar.
     OverArt,
-    /// Only the mark and the window buttons, laid over the page. For sign in.
+    /// Drag area and window buttons over the sign-in artwork.
     Bare,
 }
 
@@ -86,6 +86,7 @@ impl Page {
 /// What the shell keeps between frames. `State::shell` holds one.
 #[derive(Default)]
 pub struct Shell {
+    pub(super) card: Option<super::screens::cards::Selection>,
     /// The page under a clear bar has scrolled its hero away, so the bar is solid.
     pub scrolled: bool,
     /// Below 960 wide the search field is folded into an icon. True while it is open across
@@ -223,6 +224,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     };
     let mut layer = page.overlays;
     if page.chrome != Chrome::Bare && !guest {
+        layer.extend(super::screens::cards::menu(s, t));
         layer.extend(bar::overlays(s, t, cx, !solid));
     }
     root.children(layer)
@@ -242,7 +244,7 @@ fn slot_key(route: &Route) -> String {
     }
 }
 
-/// A line laid over the top of the page, as tall as the hero less the header. While any of
+/// A line as tall as the hero. The intersection margin excludes the header once. While any of
 /// it shows below the header the bar stays clear; once it has scrolled under, the bar turns
 /// solid.
 fn fold_watch(hero: f32) -> El {
@@ -252,7 +254,7 @@ fn fold_watch(hero: f32) -> El {
     el().key("header-fold")
         .absolute(0.0, 0.0)
         .w(1.0)
-        .h((hero - size::HEADER).max(1.0))
+        .h(hero.max(1.0))
         .a11y_hidden()
         .on_intersection(spec, |s: &mut State, e: IntersectionEntry, _: &mut Tx| {
             s.shell.scrolled = !e.is_intersecting;

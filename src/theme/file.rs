@@ -1,4 +1,4 @@
-//! Theme files: TOML in `~/.config/korn/themes`, read at start and again when they change.
+//! Theme files: TOML in `~/.config/lumen/themes`, read at start and again when they change.
 //!
 //! A theme file holds a name and the four seeds, and may pin roles by hand:
 //!
@@ -13,7 +13,7 @@
 //! danger = "#ff8a70"
 //! ```
 //!
-//! Every key but `name` may be left out and falls back to [`Seeds::default`]. A key korn does
+//! Every key but `name` may be left out and falls back to [`Seeds::default`]. A key Lumen does
 //! not know is an error, so a typo never silently does nothing.
 //!
 //! The Appearance settings live next to the themes folder in `appearance.toml`. That file keeps
@@ -159,7 +159,14 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
                 "a table such as [roles] with lines like danger = \"#ff8a70\"",
             ));
         };
-        unknown_keys(roles, Theme::ROLES, "roles", "The roles are")?;
+        // Older theme files may override the three shades of the previous mark.
+        let mut roles = roles.clone();
+        for n in 1..=3 {
+            if let Some(value) = roles.remove(&format!("ear-{n}")) {
+                roles.entry(format!("beam-{n}")).or_insert(value);
+            }
+        }
+        unknown_keys(&roles, Theme::ROLES, "roles", "The roles are")?;
         for role in Theme::ROLES {
             let Some(value) = roles.get(*role) else {
                 continue;
@@ -326,7 +333,7 @@ fn short(x: f32) -> String {
     }
 }
 
-/// `$XDG_CONFIG_HOME/korn/themes`, else `~/.config/korn/themes`.
+/// `$XDG_CONFIG_HOME/lumen/themes`, else `~/.config/lumen/themes`.
 pub fn themes_dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("themes"))
 }
@@ -339,7 +346,47 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
     };
     absolute("XDG_CONFIG_HOME")
         .or_else(|| absolute("HOME").map(|home| home.join(".config")))
-        .map(|dir| dir.join("korn"))
+        .map(|dir| dir.join("lumen"))
+}
+
+/// Only the real desktop launch imports preferences. Headless scenes may
+/// display the settings path, but must never copy or save anything.
+pub(crate) fn import_preferences() {
+    if let Some(dir) = config_dir()
+        && let Err(error) = import_previous(&dir)
+    {
+        eprintln!("lumen: could not import previous preferences: {error}");
+    }
+}
+
+/// Publish all known preferences together. Leave the old directory untouched
+/// and never merge stale settings into an existing installation.
+fn import_previous(dest: &Path) -> io::Result<()> {
+    let source = dest.with_file_name("korn");
+    if dest.try_exists()? || !source.is_dir() {
+        return Ok(());
+    }
+
+    let stage = dest.with_file_name(format!(".lumen-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&stage)?;
+    let result = (|| {
+        for name in ["appearance.toml", "connection.toml"] {
+            let from = source.join(name);
+            if from.try_exists()? {
+                std::fs::copy(from, stage.join(name))?;
+            }
+        }
+        let themes = stage.join("themes");
+        for file in theme_files(&source.join("themes")) {
+            std::fs::create_dir_all(&themes)?;
+            std::fs::copy(&file, themes.join(file.file_name().unwrap()))?;
+        }
+        std::fs::rename(&stage, dest)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&stage);
+    }
+    result
 }
 
 /// The theme files of one folder.
@@ -351,7 +398,7 @@ pub struct Loaded {
     pub problems: Vec<Problem>,
 }
 
-/// A theme file korn could not use.
+/// A theme file Lumen could not use.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Problem {
     pub path: PathBuf,
@@ -388,7 +435,7 @@ pub fn load_dir(dir: &Path) -> Loaded {
     let mut owners: Vec<(String, PathBuf)> = Vec::new();
     for path in theme_files(dir) {
         let def = std::fs::read(&path)
-            .map_err(|error| Error::new(format!("korn could not read this file: {error}.")))
+            .map_err(|error| Error::new(format!("Lumen could not read this file: {error}.")))
             .and_then(|bytes| {
                 String::from_utf8(bytes)
                     .map_err(|_| Error::new("The file is not UTF-8 text. Save it as UTF-8."))
@@ -406,7 +453,7 @@ pub fn load_dir(dir: &Path) -> Loaded {
         };
         let clash = if def.name.eq_ignore_ascii_case(super::OWN_THEME) {
             Some(format!(
-                "The name \"{}\" is the one korn gives the theme you make in Settings. Give this theme another name.",
+                "The name \"{}\" is the one Lumen gives the theme you make in Settings. Give this theme another name.",
                 def.name
             ))
         } else if presets
@@ -506,7 +553,7 @@ pub fn appearance_path() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("appearance.toml"))
 }
 
-/// The saved Appearance settings. `themes` are the themes korn knows. The copy of the theme in
+/// The saved Appearance settings. `themes` are the themes Lumen knows. The copy of the theme in
 /// the file wins, so edits made with the sliders survive; the theme of that name stands in when
 /// the copy is missing or broken. None when the file is missing or is not TOML. A key with a
 /// bad value keeps its default.
@@ -550,7 +597,7 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> io::Result<()> {
         Mode::Light => "light",
     };
     let mut out = format!(
-        "# korn's Appearance settings. korn rewrites this file when they change.\n\
+        "# Lumen's Appearance settings. Lumen rewrites this file when they change.\n\
          mode = \"{mode}\"\n\
          tint_with_artwork = {}\n\
          grain = {}\n\n\
@@ -596,7 +643,7 @@ fn example() -> String {
     }
     roles.push_str(&line);
     format!(
-        r##"# A korn theme. Copy this file, change the name and the values, and save it. korn reads
+        r##"# A Lumen theme. Copy this file, change the name and the values, and save it. Lumen reads
 # every .toml file in this folder and picks up changes while it runs. Each theme appears under
 # Settings, Appearance. Every key except name may be left out.
 
@@ -618,7 +665,7 @@ neutral = {{ hue = "accent", tint = 0.012 }}
 # How light the window is in dark mode, from 0 for black to 0.25. Light mode ignores it.
 depth = 0.15
 
-# Optional. Set single colours by hand. They win over the ones korn derives. The roles are:
+# Optional. Set single colours by hand. They win over the ones Lumen derives. The roles are:
 {roles}
 [roles]
 danger = "#ff8a70"
@@ -663,8 +710,10 @@ mod tests {
         fn new(label: &str) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("korn-themefile-{}-{label}-{n}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "lumen-themefile-{}-{label}-{n}",
+                std::process::id()
+            ));
             let _ = std::fs::remove_dir_all(&path);
             std::fs::create_dir_all(&path).unwrap();
             TempDir(path)
@@ -677,8 +726,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn first_launch_imports_only_preferences_and_never_resurrects_a_signed_out_session() {
+        use std::fs;
+        let home = TempDir::new("migration");
+        let old = home.0.join("korn");
+        let new = home.0.join("lumen");
+        import_previous(&new).unwrap();
+        assert!(!new.exists());
+
+        fs::create_dir_all(old.join("themes")).unwrap();
+        fs::write(old.join("themes/custom.toml"), "name = 'Orion'").unwrap();
+        fs::write(old.join("themes/.hidden.toml"), "ignored").unwrap();
+        fs::write(old.join("appearance.toml"), "mode = 'light'").unwrap();
+        fs::write(old.join("connection.toml"), "device = 'desktop'").unwrap();
+        fs::write(old.join("unrelated"), "ignored").unwrap();
+        import_previous(&new).unwrap();
+        assert_eq!(
+            fs::read_to_string(new.join("appearance.toml")).unwrap(),
+            "mode = 'light'"
+        );
+        assert_eq!(
+            fs::read_to_string(new.join("connection.toml")).unwrap(),
+            "device = 'desktop'"
+        );
+        assert_eq!(load_dir(&new.join("themes")).themes[0].name, "Orion");
+        assert!(!new.join("themes/.hidden.toml").exists());
+        assert!(!new.join("unrelated").exists());
+
+        fs::write(new.join("connection.toml"), "signed_out = true").unwrap();
+        import_previous(&new).unwrap();
+        assert_eq!(
+            fs::read_to_string(new.join("connection.toml")).unwrap(),
+            "signed_out = true"
+        );
+        assert_eq!(
+            fs::read_to_string(old.join("connection.toml")).unwrap(),
+            "device = 'desktop'"
+        );
+    }
+
     fn err(source: &str) -> String {
         parse(source).expect_err(source).0
+    }
+
+    #[test]
+    fn old_theme_overrides_follow_the_new_mark_and_explicit_beams_take_priority() {
+        let def = parse(
+            "name = 'Orion'\n[roles]\near-1 = '#ff6900'\near-2 = '#444444'\nbeam-2 = '#112233'",
+        )
+        .unwrap();
+        let exported = to_toml(&def);
+        assert!(exported.contains("beam-1") && exported.contains("beam-2"));
+        assert!(!exported.contains("ear-") && !exported.contains("444444"));
+        assert!(same(&def, &parse(&exported).unwrap()));
     }
 
     #[test]
@@ -993,7 +1094,7 @@ depth = 0.150
     #[test]
     fn the_appearance_round_trips() {
         let dir = TempDir::new("appearance");
-        let path = dir.0.join("korn").join("appearance.toml");
+        let path = dir.0.join("lumen").join("appearance.toml");
         assert_eq!(load_appearance(&path, &[]), None);
 
         let mut theme = super::super::presets().remove(3);

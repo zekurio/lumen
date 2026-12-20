@@ -19,8 +19,11 @@ pub const FIELD: &str = "header-search";
 pub const INPUT: &str = "header-search-input";
 /// The jump list. Its rows are `header-jump-0`, `header-jump-1` and so on.
 pub const JUMP: &str = "header-jump";
-/// The field's width at 960 and up, `.k-header .k-input.search`.
-pub const WIDTH: f32 = 232.0;
+/// Give the place links room around the point where navigation unfolds.
+pub(super) fn field_width(window: f32) -> f32 {
+    (window * 0.30 - 102.).clamp(182., 296.)
+}
+
 /// The most results the jump list shows.
 const MAX: usize = 8;
 
@@ -51,23 +54,23 @@ fn results(s: &State) -> Vec<&Item> {
 }
 
 /// Opens a result and leaves search.
-fn open(s: &mut State, id: String) {
+fn open(s: &mut State, id: String, tx: &mut Tx) {
+    tx.blur();
     s.search.clear();
     bar::go(s, Route::Detail(id));
 }
 
 /// Opens the highlighted result, or the first. Nothing when nothing matches.
-fn open_highlighted(s: &mut State) -> bool {
+fn open_highlighted(s: &mut State, tx: &mut Tx) {
     let found = results(s);
     let Some(item) = found
         .get(s.shell.highlight)
         .or_else(|| found.first())
         .map(|i| i.id.clone())
     else {
-        return false;
+        return;
     };
-    open(s, item);
-    true
+    open(s, item, tx);
 }
 
 /// Keys while the field has focus, before the editor sees them.
@@ -92,7 +95,7 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Enter if typed => {
-            open_highlighted(s);
+            open_highlighted(s, tx);
             true
         }
         Key::Escape if s.shell.jump || s.shell.search_open => {
@@ -171,7 +174,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         .border(1.0, t.line_2);
     if found.is_empty() && s.online.searching {
         list = list.child(
-            text("Searching Silo…")
+            text("Searching your library…")
                 .font(font::BODY)
                 .color(t.fg_2)
                 .padding(space::S3)
@@ -267,7 +270,7 @@ fn result_row(s: &State, t: &Theme, item: &Item, index: usize, lit: bool) -> El 
         .hover_fill(t.line_2)
         .hover_motion(motion::SNAP, motion::SNAP)
         .on_hover(move |s: &mut State| s.shell.highlight = index)
-        .on_press(move |s: &mut State| open(s, id.clone()))
+        .on_press(move |s: &mut State, tx: &mut Tx| open(s, id.clone(), tx))
         .child(picture)
         .child(words);
     if lit {

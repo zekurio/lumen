@@ -5,9 +5,9 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::{NARROW_BELOW, routed};
 use crate::app::{State, online};
+use crate::backend::{Candidate, Error, SearchResults, playback::Replan};
 use crate::model::{Id, format::language};
 use crate::player::Command;
-use crate::silo::{Candidate, Error, SearchResults, playback::Replan};
 use crate::theme::{Theme, tok::space};
 use crate::ui::{
     font, icons,
@@ -168,7 +168,7 @@ fn download(s: &mut State, index: usize) {
                 Ok(id) => {
                     finder.results = None;
                     finder.open = false;
-                    s.toasts.push(Toast::ok("Subtitle saved on Silo"), tx);
+                    s.toasts.push(Toast::ok("Subtitle saved on the server"), tx);
                     if let Some(player) = &s.player {
                         player.send(Command::Plan(Replan::StoredSubtitle { file: target, id }));
                     }
@@ -177,7 +177,7 @@ fn download(s: &mut State, index: usize) {
                 Err(reason) => {
                     let message = match reason {
                         Error::Timeout | Error::Connection | Error::Response | Error::Status(500.., _) =>
-                            "Check the subtitle list before trying again. Silo did not confirm the download.".into(),
+                            "Check the subtitle list before trying again. The server did not confirm the download.".into(),
                         _ => reason.message(),
                     };
                     if !finder.open {
@@ -306,7 +306,9 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
         .gap(space::S3)
         .child(header)
         .child(form)
-        .child(note("Saving adds the subtitle to this version on Silo."));
+        .child(note(
+            "Saving adds the subtitle to this version on the server.",
+        ));
     let mut list = col()
         .w_full()
         .max_h((h - 206.).clamp(100., 330.))

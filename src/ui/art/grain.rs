@@ -2,7 +2,7 @@
 //! its gradient.
 //!
 //! `art.js` builds its tile with an SVG turbulence filter and lays it on with
-//! `mix-blend-mode: overlay`. Rune runs neither, so korn builds the tile here, once, from a
+//! `mix-blend-mode: overlay`. Rune runs neither, so Lumen builds the tile here, once, from a
 //! fixed seed. Each texel is white or black with an alpha that follows the noise, so it lifts
 //! or darkens what lies under it as the overlay blend does.
 

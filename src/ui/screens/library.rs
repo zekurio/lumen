@@ -45,8 +45,8 @@ pub struct Kept {
     pub list: bool,
     /// Where the grid was scrolled when an item was opened from it.
     scroll: Option<f32>,
-    /// The item opened from the grid, to give its tile focus again on the way back.
-    opened: Option<Id>,
+    /// Restore the same tile and keep its ring when opened with the keyboard.
+    opened: Option<(Id, bool)>,
 }
 
 impl Kept {
@@ -99,18 +99,19 @@ pub fn tile_key(id: &str) -> String {
     format!("library-tile-{id}")
 }
 
-/// Opens item `id` from the grid, remembering where the grid was.
-fn open(id: &str, tx: &mut Tx) {
+/// Remember the card the viewer came from, even when a series plays an episode.
+pub(super) fn open(id: &str, destination: Route, tx: &mut Tx) {
     let id = id.to_owned();
+    let by_keys = tx.by_keys();
     tx.read_scroll_offset(SCROLL, move |s: &mut State, pos, _tx: &mut Tx| {
         edit(s, |k| {
             k.scroll = pos.map(|p| p.offset[1]);
-            k.opened = Some(id.clone());
+            k.opened = Some((id.clone(), by_keys));
         });
         // Poll runs only after a handler, so it may not see the page close. Say so here, and
         // the next poll on this page restores the grid.
         s.screens.library.shown = None;
-        s.go(Route::Detail(id));
+        s.go(destination);
     });
 }
 
@@ -151,7 +152,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     } else {
         library.total_count.max(items.len() as u32)
     };
-    let bar = toolbar::bar(s, t, library, &kept, count, w);
+    let bar = toolbar::bar(s, t, library, &kept, count, cx);
     // Sorted by title, the letters run down the right edge and the tiles leave them room.
     let jump = !items.is_empty() && jump::shows(&kept, h);
     let end = if jump { jump::GUTTER } else { m };
@@ -171,7 +172,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .scroll(ScrollSpec::default())
         .scroll_margin(16.0);
-    let mut body = col().w_full().h_full().min_h(0.0);
+    let mut body = col().key("library-page").w_full().h_full().min_h(0.0);
     if short {
         scroller = scroller.child(bar);
     } else {
@@ -196,6 +197,14 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.mods.cmd || key.mods.alt || key.mods.ctrl || key.mods.shift {
         return false;
+    }
+    if matches!(&key.key, Key::Text(letter) if letter == "p")
+        && let Some(id) = tx.focused().and_then(|k| k.strip_prefix("library-tile-"))
+        && let Some(target) = s.catalog.item(id).and_then(|item| s.catalog.play_id(item))
+    {
+        let id = id.to_owned();
+        open(&id, Route::Player(target), tx);
+        return true;
     }
     let into_grid = match tx.focused() {
         None => matches!(key.key, Key::Down | Key::Right | Key::Up | Key::Left),
@@ -226,8 +235,8 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     if let Some(y) = kept.scroll.take() {
         tx.scroll_to_y(SCROLL, y);
     }
-    if let Some(item) = kept.opened.take() {
-        tx.focus_when_shown(tile_key(&item), false);
+    if let Some((item, by_keys)) = kept.opened.take() {
+        tx.focus_when_shown(tile_key(&item), by_keys);
     }
     true
 }

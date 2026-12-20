@@ -5,66 +5,72 @@ use rune::{Align, El, Side, Tx, row};
 
 use super::{Target, target};
 use crate::app::{Route, State, online};
+use crate::backend::Change;
 use crate::model::{Availability, Kind, format};
-use crate::silo::Change;
 use crate::theme::{Theme, tok::space};
 use crate::ui::icons;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu, Toast, menu};
-use crate::ui::kit::{Button, IconButton};
+use crate::ui::kit::{Button, IconButton, button::Size};
 
 /// The key of the More menu.
 pub const MORE_MENU: &str = "detail-more";
 /// The key of the version menu.
 pub const VERSION_MENU: &str = "detail-version";
 
-/// The row of actions in the hero.
-pub fn hero_actions(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Layout {
+    Full,
+    Compact,
+    Pinned,
+}
+
+/// Both rows resolve the same episode and use the same catalogue mutations.
+pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> El {
     let item = target.item;
-    let playable = s.catalog.playable(item);
-    let play_label = match (item.kind, playable) {
-        (Kind::Series, Some(ep)) => ep.play_label(),
-        (_, Some(p)) => p.play_label(),
-        (_, None) => "Play".to_owned(),
-    };
+    let pinned = layout == Layout::Pinned;
+    let prefix = if pinned { "detail-pinned" } else { "detail" };
+    let size = if pinned { Size::Md } else { Size::Lg };
     let play_id = s.catalog.play_id(item);
+    let play_label = match play_id.as_deref().and_then(|id| s.catalog.item(id)) {
+        Some(p) if !pinned => p.play_label(),
+        Some(p) if p.is_in_progress() => "Resume".into(),
+        _ => "Play".into(),
+    };
     let mut play = Button::new(&play_label)
         .primary()
-        .lg()
+        .size(size)
         .icon(&icons::PLAY)
         .disabled(play_id.is_none())
         .build(t)
-        .key("detail-play");
+        .key(format!("{prefix}-play"));
     if let Some(id) = play_id {
         play = play.on_press(move |s: &mut State| s.go(Route::Player(id.clone())));
     }
 
     let listed = item.user.in_watchlist;
     let watchlist_label = if listed { "In watchlist" } else { "Watchlist" };
-    let watchlist = Button::new(watchlist_label)
-        .lg()
-        .on_art(true)
-        .icon(if listed {
-            &icons::CHECK
-        } else {
-            &icons::BOOKMARK
-        })
-        .build(t)
-        .key("detail-watchlist")
-        .checked(listed)
-        .on_press(|s: &mut State, tx: &mut Tx| toggle_watchlist(s, tx));
-    let watchlist = if compact {
-        IconButton::new(&icons::BOOKMARK, "Watchlist")
-            .lg()
-            .tonal(true)
+    let glyph = if listed {
+        &icons::CHECK
+    } else {
+        &icons::BOOKMARK
+    };
+    let watchlist = if layout == Layout::Full {
+        Button::new(watchlist_label)
+            .size(size)
             .on_art(true)
+            .icon(glyph)
+            .build(t)
+    } else {
+        IconButton::new(glyph, watchlist_label)
+            .size(size)
+            .tonal(!pinned)
+            .on_art(!pinned)
             .on(listed)
             .build(t)
-            .key("detail-watchlist")
-            .checked(listed)
-            .on_press(|s: &mut State, tx: &mut Tx| toggle_watchlist(s, tx))
-    } else {
-        watchlist
-    };
+    }
+    .key(format!("{prefix}-watchlist"))
+    .checked(listed)
+    .on_press(toggle_watchlist);
 
     let fav = item.user.is_favorite;
     let favourite = IconButton::new(
@@ -75,14 +81,25 @@ pub fn hero_actions(s: &State, t: &Theme, target: &Target, compact: bool) -> El 
         },
         "Favourite",
     )
-    .lg()
-    .tonal(true)
-    .on_art(true)
+    .size(size)
+    .tonal(!pinned)
+    .on_art(!pinned)
     .on(fav)
     .build(t)
-    .key("detail-favourite")
+    .key(format!("{prefix}-favourite"))
     .checked(fav)
-    .on_press(|s: &mut State, tx: &mut Tx| toggle_favourite(s, tx));
+    .on_press(toggle_favourite);
+
+    let buttons = row()
+        .key(format!("{prefix}-actions"))
+        .items_center()
+        .gap(space::S2)
+        .child(play)
+        .child(watchlist)
+        .child(favourite);
+    if pinned {
+        return buttons;
+    }
 
     let watched = is_watched(s, target);
     let mark = IconButton::new(
@@ -121,15 +138,7 @@ pub fn hero_actions(s: &State, t: &Theme, target: &Target, compact: bool) -> El 
         s.menus.toggle(MORE_MENU, &entries);
     });
 
-    row()
-        .key("detail-actions")
-        .items_center()
-        .gap(space::S2)
-        .child(play)
-        .child(watchlist)
-        .child(favourite)
-        .child(mark)
-        .child(more)
+    buttons.child(mark).child(more)
 }
 
 /// The More menu's items for the page's subject.
@@ -207,11 +216,9 @@ fn version_entries(s: &State, target: &Target) -> Vec<Entry> {
     };
     let mut out = vec![Entry::heading("Version")];
     out.extend(p.versions.iter().enumerate().map(|(i, v)| {
-        let label = match &v.edition {
-            Some(e) => format!("{e}, {}", v.video_label()),
-            None => v.video_label(),
-        };
-        MenuItem::new(i.to_string(), label).checked(i == 0).into()
+        MenuItem::new(i.to_string(), v.label())
+            .checked(i == 0)
+            .into()
     }));
     out
 }
@@ -243,6 +250,7 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
         out.extend(
             Menu::new(VERSION_MENU, "detail-version-change", &entries)
                 .label("Version")
+                .place(Side::Bottom, Align::End)
                 .build(t, &s.menus, |s| &mut s.menus, pick_version),
         );
     }
@@ -263,21 +271,9 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
             }
         }
         "refresh" if !s.demo => s.online.refresh(),
-        "copy-link" => toast(
-            s,
-            tx,
-            "Links need a server. Sign in to a Silo server to share.",
-        ),
-        "refresh" => toast(
-            s,
-            tx,
-            "Refreshing metadata needs a server. Sign in to a Silo server first.",
-        ),
-        "download" => toast(
-            s,
-            tx,
-            "Downloads need a server. Sign in to a Silo server first.",
-        ),
+        "copy-link" => toast(s, tx, "Sign in to your server to share a link."),
+        "refresh" => toast(s, tx, "Sign in to your server to refresh metadata."),
+        "download" => toast(s, tx, "Sign in to your server to download."),
         "forget" => forget(s, tx),
         _ => {}
     }

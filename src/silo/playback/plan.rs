@@ -257,7 +257,7 @@ impl Plan {
                     "vtt" | "srt" | "ass" | "ssa" | "webvtt" | "subrip"
                 ) {
                     return Err(Error::Message(
-                        "Silo sent a subtitle format Korn cannot display.".into(),
+                        "Silo sent a subtitle format Lumen cannot display.".into(),
                     ));
                 }
                 let bytes = client.bytes(client.resolve(&artifact.url)?, 16 * 1024 * 1024)?;

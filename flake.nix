@@ -1,5 +1,5 @@
 {
-  description = "Korn, a client for the Silo media server";
+  description = "Lumen, a desktop media player";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -22,8 +22,8 @@
       # libmpv. Linked at build time, so the binary carries its store path.
       mpv = pkgs.mpv-unwrapped;
       manifest = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package;
-      appId = "dev.zekurio.Korn";
-      description = "Client for the Silo media server";
+      appId = "dev.zekurio.Lumen";
+      description = "Browse and play films and series from your media server";
       package = pkgs.rustPlatform.buildRustPackage {
         pname = manifest.name;
         inherit (manifest) version;
@@ -49,9 +49,9 @@
         desktopItems = [
           (pkgs.makeDesktopItem {
             name = appId;
-            desktopName = "Korn";
+            desktopName = "Lumen";
             comment = description;
-            exec = "korn";
+            exec = manifest.name;
             icon = appId;
             startupWMClass = appId;
             categories = [ "AudioVideo" "Video" "Player" ];
@@ -59,19 +59,14 @@
         ];
 
         postInstall = ''
-          wrapProgram "$out/bin/korn" \
+          wrapProgram "$out/bin/lumen" \
             --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath libraries}" \
             --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.xdg-utils ]}"
-          # The icon the desktop entry names. The small sizes use the drawing with fewer grains.
-          for size in 512 256 128 64 48 32; do
-            install -Dm644 "assets/logo/korn-icon-$size.png" \
+          for size in 512 256 128 64 48 32 24 16; do
+            install -Dm644 "assets/logo/lumen-icon-$size.png" \
               "$out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png"
           done
-          for size in 24 16; do
-            install -Dm644 "assets/logo/korn-icon-small-$size.png" \
-              "$out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png"
-          done
-          install -Dm644 assets/logo/korn-icon.svg \
+          install -Dm644 assets/logo/lumen-icon.svg \
             "$out/share/icons/hicolor/scalable/apps/${appId}.svg"
         '';
 
@@ -85,7 +80,7 @@
     {
       packages.${system} = {
         default = package;
-        korn = package;
+        lumen = package;
       };
 
       devShells.${system}.default = pkgs.mkShell {

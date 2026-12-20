@@ -10,11 +10,11 @@ use crate::theme::tok::space;
 /// The gap between columns.
 pub const COL_GAP: f32 = space::S4;
 /// The gap between rows. Captions sit under the posters, so rows stand further apart.
-pub const ROW_GAP: f32 = space::S5;
+pub const ROW_GAP: f32 = space::S4;
 /// The poster width the library aims for.
-pub const POSTER_W: f32 = 136.0;
-/// The height of a two-line caption under a tile: 8 points, a title line, a metadata line.
-pub const CAPTION_H: f32 = 8.0 + 14.0 * 1.25 + 13.0 * 1.3;
+pub const POSTER_W: f32 = 164.;
+/// Reserve up to two title lines and a line for metadata in the virtual grid.
+pub const CAPTION_H: f32 = super::caption::HEIGHT;
 
 /// How a width divides into columns.
 #[derive(Clone, Copy, Debug, PartialEq)]

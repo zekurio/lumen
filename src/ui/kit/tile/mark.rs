@@ -5,11 +5,11 @@ use rune::{El, icon, row, text};
 use crate::theme::{Theme, tok::radius};
 use crate::ui::{font, icons};
 
-/// What a tile says about having been seen. A watched item carries a grain, a series its
+/// What a tile says about having been seen. A watched item carries a check, a series its
 /// unplayed count, and a word such as "Next up" sits in the same pill. There is no unplayed dot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// Played to the end. A grain in the top right corner.
+    /// Played to the end. A check in the top right corner.
     Watched,
     /// A series with this many unplayed episodes. An accent pill in the top right corner.
     Unplayed(u32),
@@ -39,33 +39,33 @@ impl Mark {
     }
 }
 
-/// The seen pill, `.k-seen`: 20 points high, round, on the scrim or on the accent for a count.
+/// The seen pill, `.k-seen`: 24 points high, round, on the scrim or on the accent for a count.
 /// It reads the night roles, because it always sits on a picture.
 pub fn seen(t: &Theme, mark: &Mark) -> El {
     let style = rune::TextStyle {
-        size: 11.0,
+        size: 13.,
         weight: 700.0,
-        line_height: 11.0,
+        line_height: 16.,
         tracking: 0.0,
         ..font::num(font::MICRO)
     };
     let pill = row()
-        .h(20.0)
-        .min_w(20.0)
+        .h(24.)
+        .min_w(24.)
         .center()
         .radius(radius::FULL)
         .a11y_hidden();
     match mark {
         Mark::Watched => pill
-            .px(5.0)
-            .fill(t.scrim)
-            .child(icon(&icons::KERNEL, 12.0).color(t.on_ink)),
+            .w(24.)
+            .fill(t.accent)
+            .child(icon(&icons::CHECK, 16.).color(t.on_accent)),
         Mark::Unplayed(n) => pill
-            .px(5.0)
+            .px(6.)
             .fill(t.accent)
             .child(text(n.to_string()).font(style).color(t.on_accent)),
         Mark::Label(word) => pill
-            .px(8.0)
+            .px(10.)
             .fill(t.scrim)
             .child(text(word.clone()).font(style).color(t.on_ink)),
     }

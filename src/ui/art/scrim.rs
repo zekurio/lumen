@@ -49,10 +49,7 @@ pub fn home_hero(t: &Theme, w: f32, h: f32) -> El {
         w,
         h,
         [
-            (
-                UP,
-                vec![(0.0, ink(0.96)), (0.30, ink(0.72)), (0.80, ink(0.0))],
-            ),
+            (UP, vec![(0.0, t.ink), (0.14, ink(0.72)), (0.56, ink(0.0))]),
             (
                 RIGHT,
                 vec![(0.0, ink(0.9)), (0.30, ink(0.6)), (0.68, ink(0.0))],
@@ -91,7 +88,16 @@ pub fn header(t: &Theme, w: f32, h: f32) -> El {
     stack(
         w,
         h,
-        [(DOWN, vec![(0.0, t.ink.alpha(0.7)), (1.0, t.ink.alpha(0.0))])],
+        // Hold the shade through the control centres, then let it fall
+        // away below the bar. A white part of a poster can sit under any icon.
+        [(
+            DOWN,
+            vec![
+                (0., t.ink.alpha(0.80)),
+                (0.32, t.ink.alpha(0.64)),
+                (1., t.ink.alpha(0.)),
+            ],
+        )],
     )
 }
 

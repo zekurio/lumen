@@ -3,7 +3,7 @@
 
 use super::bar;
 use crate::app::{Route, Session, State, online};
-use crate::silo::Inbox;
+use crate::backend::Inbox;
 use crate::theme::{
     Theme,
     tok::{radius, space},
@@ -48,9 +48,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
                 n.next_count = tx.clock() + 120.;
                 match result {
                     Ok(count) => n.unread = count,
-                    Err(reason @ (crate::silo::Error::Expired | crate::silo::Error::Locked)) => {
-                        online::error(s, reason, tx)
-                    }
+                    Err(
+                        reason @ (crate::backend::Error::Expired | crate::backend::Error::Locked),
+                    ) => online::error(s, reason, tx),
                     Err(_) => {}
                 }
             }
@@ -82,7 +82,7 @@ fn load(s: &mut State) {
             n.loading = false;
             match result {
                 Ok(inbox) => n.inbox = inbox,
-                Err(error @ (crate::silo::Error::Expired | crate::silo::Error::Locked)) => {
+                Err(error @ (crate::backend::Error::Expired | crate::backend::Error::Locked)) => {
                     online::error(s, error, tx)
                 }
                 Err(error) => n.error = Some(error.message()),

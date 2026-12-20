@@ -1,38 +1,23 @@
-//! korn's icons. 24 grid, 1.75 stroke, round caps and joins. The filled ones are `PLAY`, `PAUSE`,
-//! `KERNEL`, `STAR_FILL` and `HEART_FILL`.
-//!
-//! Draw one with `rune::icon(&icons::PLAY, 16.0).color(t.fg)`. `EAR_MONO` and `EAR_SMALL` are
-//! the logo in one colour. The themed ear with its three tones is `kit::brand::ear`.
+//! Lumen's controls use a 24 point grid with round caps and joins.
+//! Draw one with rune::icon(&icons::PLAY, 16.0).color(t.fg).
 
 use rune::Icon;
 
 pub static PLAY: Icon = Icon {
     name: "play",
     view: 24.0,
-    body: r##"<g fill="currentColor"><path d="M7.5 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L9 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
+    body: r##"<g fill="currentColor"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
 };
 pub static PAUSE: Icon = Icon {
     name: "pause",
     view: 24.0,
     body: r##"<g fill="currentColor"><rect x="5.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="13.9" y="4" width="4.6" height="16" rx="1.4"/></g>"##,
 };
-pub static KERNEL: Icon = Icon {
-    name: "kernel",
-    view: 24.0,
-    body: r##"<g fill="currentColor"><rect x="2.5" y="7.5" width="19" height="9" rx="4.5" transform="rotate(-38 12 12)"/></g>"##,
-};
-pub static EAR_MONO: Icon = Icon::svg(
-    "ear-mono",
-    r##"<svg viewBox="10 9 44 46"><rect x="30.68" y="14.25" width="20" height="7" rx="3.5" transform="rotate(-38 40.68 17.75)" fill="currentColor"/><rect x="13.32" y="19.95" width="20" height="7" rx="3.5" transform="rotate(-142 23.32 23.45)" fill="currentColor"/><rect x="30.68" y="25.65" width="20" height="7" rx="3.5" transform="rotate(-38 40.68 29.15)" fill="currentColor"/><rect x="13.32" y="31.35" width="20" height="7" rx="3.5" transform="rotate(-142 23.32 34.85)" fill="currentColor"/><rect x="30.68" y="37.05" width="20" height="7" rx="3.5" transform="rotate(-38 40.68 40.55)" fill="currentColor"/><rect x="13.32" y="42.75" width="20" height="7" rx="3.5" transform="rotate(-142 23.32 46.25)" fill="currentColor"/></svg>"##,
-);
-pub static EAR_SMALL: Icon = Icon::svg(
-    "ear-small",
-    r##"<svg viewBox="8 8 48 48"><rect x="30.87" y="15.38" width="22" height="10" rx="5" transform="rotate(-38 41.87 20.38)" fill="currentColor"/><rect x="11.13" y="23.12" width="22" height="10" rx="5" transform="rotate(-142 22.13 28.12)" fill="currentColor"/><rect x="30.87" y="30.88" width="22" height="10" rx="5" transform="rotate(-38 41.87 35.88)" fill="currentColor"/><rect x="11.13" y="38.62" width="22" height="10" rx="5" transform="rotate(-142 22.13 43.62)" fill="currentColor"/></svg>"##,
-);
+// Centre the five points in the box so the tips sit evenly around the score.
 pub static STAR_FILL: Icon = Icon {
     name: "star-fill",
     view: 24.0,
-    body: r##"<g fill="currentColor"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8L12 3Z"/></g>"##,
+    body: r##"<g fill="currentColor"><path d="M12 3 14.9 9 21.5 9.9 16.65 14.5 17.8 21 12 17.9 6.2 21 7.35 14.5 2.5 9.9 9.1 9Z"/></g>"##,
 };
 pub static HEART_FILL: Icon = Icon {
     name: "heart-fill",
@@ -97,7 +82,7 @@ pub static HEART: Icon = Icon {
 pub static STAR: Icon = Icon {
     name: "star",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8L12 3Z"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 14.9 9 21.5 9.9 16.65 14.5 17.8 21 12 17.9 6.2 21 7.35 14.5 2.5 9.9 9.1 9Z"/></g>"##,
 };
 pub static CHECK: Icon = Icon {
     name: "check",
@@ -117,7 +102,12 @@ pub static X: Icon = Icon {
 pub static MORE: Icon = Icon {
     name: "more",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></g>"##,
+    body: r##"<g fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>"##,
+};
+pub static MORE_VERTICAL: Icon = Icon {
+    name: "more-vertical",
+    view: 24.0,
+    body: r##"<g fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g>"##,
 };
 pub static CHEVRON_RIGHT: Icon = Icon {
     name: "chevron-right",
@@ -147,7 +137,7 @@ pub static ARROW_LEFT: Icon = Icon {
 pub static SETTINGS: Icon = Icon {
     name: "settings",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.8"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.7h4l.6 2.4 2 1.1 2.35-.65 2 3.5-1.75 1.8v2.3l1.75 1.8-2 3.5-2.35-.65-2 1.1-.6 2.4h-4l-.6-2.4-2-1.1-2.35.65-2-3.5 1.75-1.8v-2.3L3.05 9.05l2-3.5 2.35.65 2-1.1Z"/><circle cx="12" cy="12" r="3"/></g>"##,
 };
 pub static SLIDERS: Icon = Icon {
     name: "sliders",
@@ -357,16 +347,13 @@ pub static VOLUME_LOW: Icon = Icon {
 pub static PLAY_LINE: Icon = Icon {
     name: "play-line",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L9 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
 };
 
 /// Every icon, for the gallery and the tests.
 pub static ALL: &[&Icon] = &[
     &PLAY,
     &PAUSE,
-    &KERNEL,
-    &EAR_MONO,
-    &EAR_SMALL,
     &STAR_FILL,
     &HEART_FILL,
     &HOME,
@@ -385,6 +372,7 @@ pub static ALL: &[&Icon] = &[
     &PLUS,
     &X,
     &MORE,
+    &MORE_VERTICAL,
     &CHEVRON_RIGHT,
     &CHEVRON_LEFT,
     &CHEVRON_DOWN,
