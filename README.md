@@ -1,87 +1,107 @@
-# Lumen
+<p align="center">
+  <img src="assets/logo/lumen-icon-256.png" width="84" height="84" alt="Lumen icon" />
+</p>
 
-Browse films and series from your own media server, pick up an episode from Continue Watching, or search across libraries with **Ctrl+K**. Lumen currently connects to [Silo](https://siloserver.org). [Rune](https://github.com/anomalyco/rune) draws the interface and libmpv plays the video.
+<h1 align="center">Lumen</h1>
 
-## Run it
+<p align="center">
+  Native Linux desktop client for your media server.<br />
+  Connects to <a href="https://siloserver.org">Silo</a>. <a href="https://github.com/anomalyco/rune">Rune</a> draws the interface and libmpv plays the video.
+</p>
 
-You need x86_64 Linux with Nix flakes enabled and a Silo server that supports the native v2 API and playback protocol v3.
+<p align="center">
+  <a href="https://github.com/zekurio/lumen/actions/workflows/ci.yml"><img src="https://github.com/zekurio/lumen/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://github.com/zekurio/lumen/releases"><img src="https://img.shields.io/github/v/release/zekurio/lumen?include_prereleases" alt="GitHub release" /></a>
+</p>
 
-```sh
-nix run .
-```
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#inside-lumen">Inside Lumen</a> ·
+  <a href="#themes">Themes</a> ·
+  <a href="docs/usage.md">User guide</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="https://github.com/zekurio/lumen/releases">Releases</a>
+</p>
 
-To install Lumen and its desktop launcher (`dev.zekurio.Lumen`), run:
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/detail-dark.png" />
+    <img src="docs/images/detail-light.png" width="900" alt="Lumen series detail page showing Tidewater with artwork, metadata, version summary, and season episodes." />
+  </picture>
+</p>
 
-```sh
-nix profile add .
-```
+## Get started
 
-Enter your Silo server address and press **Connect** or **Enter**. You can also pass the address at launch:
+You need `x86_64` Linux with Nix flakes enabled and a [Silo](https://siloserver.org) server supporting the native v2 API and playback protocol v3.
 
-```sh
-nix run . -- --server https://media.example.org
-```
-
-Use the sign-in method your server offers. For browser sign-in, compare the eight digits shown in Lumen with the ones on the approval page, or enter the code on another signed-in device. After approval, choose your profile and enter its PIN if prompted.
-
-Lumen stores a refresh token in the desktop keyring through Secret Service. If the keyring is unavailable, you can still watch and sign in again next time. **Sign out** removes the saved login. The server type, address, device ID, sign-out state and playback preferences live in `$XDG_CONFIG_HOME/lumen/connection.toml` (normally `~/.config/lumen/connection.toml`). Passwords, PINs and tokens never go in that file.
-
-## Watching
-
-Home follows your profile's section order. Scroll vertically anywhere on the page, including over a row. Use a horizontal gesture, **Shift** and the scroll wheel, or the row arrows to browse sideways. Inside a library, filter by genre or year, change the sort order, or switch between grid and list views.
-
-Select a poster or a Continue Watching card to open details, or use the round play button over the artwork to start immediately. With a card focused, **Enter** opens details, **P** starts playback and **Shift+F10** opens the same actions as a right-click.
-
-On a detail page, manage watchlist, favourite and watched state, switch versions with **Change version**, and browse seasons and episodes horizontally. The episode row opens near your current episode. Cast, crew and similar titles appear when the server provides them. While you scroll, the title and **Play** or **Resume** stay pinned below the header. Select the title to jump back to the top, or use the back arrow, **Alt+Left** or **Escape** to return to the previous page.
-
-Silo decides between direct play, remuxing and transcoding. Open **Video quality** in the lower player controls to see the active route and pick a quality. On a narrow window, look under **More controls**.
-
-Use **Space** (or **K**) to pause, **Left/Right** to jump ten seconds, **A** to choose audio, **C** for subtitles, **S** to skip an intro or credits, and **F** for full screen. **Escape** closes an open menu, leaves full screen or returns to the previous page. **Settings → Shortcuts** lists the rest, and Settings also covers default languages, audio output, subtitle size, intro skipping and automatic next-episode playback.
-
-Hover over the seek bar to see a thumbnail when Silo has generated previews for that version. If your server has a subtitle provider configured, open **Subtitles → Search for subtitles** and enter a language code such as `en`, `de` or `pt-BR`. **Save & use** stores the track on Silo for that version and selects it for your session.
-
-Lumen reports progress and the final position to Silo. It reconnects after a stream interruption and asks the server for another route if decoding fails. The software renderer outputs SDR video at up to 1920×1080. Higher-resolution sources decode and scale down. HDR and Dolby Vision output are not supported yet.
-
-## Development
-
-Enter the dev shell and run with Cargo:
+Run Lumen straight from GitHub:
 
 ```sh
-nix develop
-cargo run --locked -j 1
+nix run github:zekurio/lumen
 ```
 
-If you use direnv, put `use flake .` in `.envrc` and run `direnv allow`.
-
-Use `--demo` to run the interface offline with sample data and simulated playback:
+Install the binary and its desktop launcher (`dev.zekurio.Lumen`):
 
 ```sh
-cargo run --locked -j 1 -- --demo
+nix profile add github:zekurio/lumen
 ```
+
+Pass a server address at launch, or enter it on the start screen:
+
+```sh
+nix run github:zekurio/lumen -- --server https://media.example.org
+```
+
+Want to click around without a server? `--demo` boots offline with sample libraries and simulated playback:
+
+```sh
+nix run github:zekurio/lumen -- --demo
+```
+
+Prebuilt Linux tarballs and preview archives for Windows (`x86_64`) and macOS (Apple Silicon) are published on [GitHub Releases](https://github.com/zekurio/lumen/releases). Windows and macOS platform work is tracked in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
+
+## Inside Lumen
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/images/start.png" alt="Lumen start screen over the seascape illustration" />
+    </td>
+    <td width="50%">
+      <img src="docs/images/watch.png" alt="Lumen video player with chapter ticks and track controls" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Connect to your Silo server, approve in the browser, and pick a profile</sub></td>
+    <td align="center"><sub>libmpv playback with chapters, trickplay previews, and subtitle search</sub></td>
+  </tr>
+</table>
+
+- **Silo-driven playback.** Silo picks direct play, remuxing, or transcoding from the device capabilities Lumen reports. Switch quality or audio and subtitle tracks in the player, search configured subtitle providers and save tracks back to Silo, and resume where you left off.
+- **Your libraries, your order.** Home follows your profile's section order. Search across every library with **Ctrl+K**, filter libraries by genre or year, toggle grid and list views, and switch versions or manage your watchlist from the detail page.
+- **Keyboard controls.** Navigate rows with **Shift** and the scroll wheel, press **P** on a focused card to play, **Space** or **K** to pause, **S** to skip intros or credits, and **A** / **C** / **F** for audio, subtitles, and full screen.
+- **Secret Service login.** Refresh tokens stay in your desktop keyring. Non-secret preferences live in `~/.config/lumen/connection.toml`, with no passwords, PINs, or tokens on disk.
+
+The current software video renderer outputs SDR at up to 1920×1080. Higher-resolution files decode and scale down. HDR and Dolby Vision output are not implemented yet.
+
+See the [User guide](docs/usage.md) for sign-in steps, playback controls, local config paths, and the full shortcut table.
 
 ## Themes
 
-Choose the theme, mode and accent in **Settings → Appearance**. The default theme follows your server's accent colour. Other built-in presets are Weizen, Kornblume, Mohn, Distel, Halm, Nacht and Hafer.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/themes-dark.png" />
+    <img src="docs/images/themes-light.png" width="900" alt="Lumen Appearance settings with built-in theme presets, OKLCH sliders, and live preview." />
+  </picture>
+</p>
 
-You can write your own theme as a TOML file in `~/.config/lumen/themes`. A theme defines a name and four seeds, and Lumen derives every colour role from them:
+**Settings → Appearance** follows your server's accent colour by default and ships with seven built-in presets (Weizen, Kornblume, Mohn, Distel, Halm, Nacht, and Hafer). You can also drop TOML files into `~/.config/lumen/themes` and Lumen picks up edits within a second. See [docs/themes.md](docs/themes.md) for the format and colour roles.
 
-```toml
-name = "Heide"
-mode = "dark"
-accent = "#b06ab3"
-neutral = { hue = "accent", tint = 0.008 }
-depth = 0.150
-```
+## Documentation
 
-Lumen watches the folder while it runs, so saved changes apply within a second. A `[roles]` table can override individual colours, including `beam-1`, `beam-2` and `beam-3` for the three parts of the mark. Theme errors appear in **Settings → Appearance**.
-
-## Render without a display
-
-Debug builds render to PNG without opening a window:
-
-```sh
-cargo build --locked -j 1
-VK_DRIVER_FILES="$LAVAPIPE_ICD" target/debug/lumen --snap /tmp/lumen.png
-```
-
-[AGENTS.md](AGENTS.md) lists the debug scenes, the checks to run before a change and where Silo documents its playback API.
+- [User guide](docs/usage.md) covers sign-in, browsing, playback controls, keyboard shortcuts, and config files.
+- [Themes](docs/themes.md) documents the built-in presets, custom TOML files, and `[roles]` overrides.
+- [Contributing](CONTRIBUTING.md) explains the Nix dev shell, `--demo`, headless PNG rendering, checks, CI, and live smoke tests.
+- [Releasing](docs/releasing.md) describes the release workflow, `changelog:*` PR labels, multi-platform packaging, and signing secrets.
+- [Security](SECURITY.md) explains how to report vulnerabilities privately.
+- [AGENTS.md](AGENTS.md) maps the codebase and links to upstream Silo playback docs.

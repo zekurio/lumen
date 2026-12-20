@@ -12,9 +12,11 @@ mod related;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use rune::{Cx, El, Key, KeyEvent, Tx, col, text};
+use rune::{Cx, El, GrowthSpec, Key, KeyEvent, Tx, VirtualFill, col, el, text};
 
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
@@ -137,19 +139,104 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let width = cx.window_width();
     let height = cx.window_height();
     let m = shell::margin(width);
+    let theme_fp = t.fingerprint();
+    let catalog_seq = s.catalog.change_seq();
 
-    let (hero, actions_top) = hero::hero(s, t, &target, width, height);
-    let mut body = col()
-        .key("detail")
-        .w_full()
-        .child(hero)
-        .child(info::info(s, t, &target, width, m));
+    let (hero, actions_top) = hero::hero(s, t, &target, width, height, theme_fp, catalog_seq);
+    let mut below: Vec<&'static str> = Vec::with_capacity(3);
     if target.item.kind == Kind::Series {
-        body = body.child(episodes::section(s, t, &target, cx));
+        below.push("detail-sec-episodes");
     }
-    body = body
-        .children(related::people(target.item, t, cx))
-        .children(related::similar(s, target.item, t, cx));
+    if related::has_people(target.item) {
+        below.push("detail-sec-people");
+    }
+    if related::has_similar(s, target.item) {
+        below.push("detail-sec-similar");
+    }
+    let ep_paging = if target.item.kind == Kind::Series {
+        episodes::paging(s, &target, cx)
+    } else {
+        (false, false)
+    };
+    let people_paging = related::people_paging(target.item, cx);
+    let similar_paging = related::similar_paging(s, target.item, cx);
+
+    let mut body = col().key("detail").w_full().child(hero).child(info::info(
+        s,
+        t,
+        &target,
+        width,
+        m,
+        theme_fp,
+        catalog_seq,
+    ));
+    if !below.is_empty() {
+        let sections: Rc<Vec<&'static str>> = Rc::new(below);
+        let keys = Rc::clone(&sections);
+        let built = Rc::clone(&sections);
+        let t = *t;
+        let list_version = (
+            theme_fp,
+            catalog_seq,
+            target.route_id,
+            target.item.id.as_str(),
+            target.season.map(|x| x.id.as_str()),
+            width.to_bits(),
+            ep_paging,
+            people_paging,
+            similar_paging,
+            sections.len(),
+        );
+        let virtual_sections = col()
+            .key("detail-sections")
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_rows(
+                sections.len(),
+                320.0,
+                move |_: &State, i| Cow::Borrowed(keys.get(i).copied().unwrap_or("")),
+                move |s: &State, i| {
+                    let Some(target) = self::target(s) else {
+                        return el();
+                    };
+                    match built.get(i).copied() {
+                        Some("detail-sec-episodes") => episodes::section(
+                            s,
+                            &t,
+                            &target,
+                            width,
+                            ep_paging,
+                            theme_fp,
+                            catalog_seq,
+                        ),
+                        Some("detail-sec-people") => related::people(
+                            target.item,
+                            &t,
+                            width,
+                            people_paging,
+                            theme_fp,
+                            catalog_seq,
+                        )
+                        .unwrap_or_else(el),
+                        Some("detail-sec-similar") => related::similar(
+                            s,
+                            target.item,
+                            &t,
+                            width,
+                            similar_paging,
+                            theme_fp,
+                            catalog_seq,
+                        )
+                        .unwrap_or_else(el),
+                        _ => el(),
+                    }
+                },
+            )
+            .virtual_overscan(0.75, 0.35)
+            .virtual_fill(VirtualFill::Lazy)
+            .virtual_rows_version(list_version);
+        body = body.child(virtual_sections);
+    }
     let bottom = if height < SHORT_BELOW {
         space::S5
     } else {

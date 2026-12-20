@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rune::{Cx, El, SurfaceFit, col, el, text};
+use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
 use crate::app::State;
 use crate::backend::Image;
@@ -131,32 +131,93 @@ fn portrait(t: &Theme, person: &Person, w: f32, key: String) -> El {
     kit::focus_ring(tile, t)
 }
 
-fn width(cx: &Cx<State>, desired: f32) -> f32 {
-    let w = cx.window_width();
-    let gap = if w < size::COMPACT_BELOW {
+fn width_for(win_w: f32, desired: f32) -> f32 {
+    let gap = if win_w < size::COMPACT_BELOW {
         space::S3
     } else {
         space::S4
     };
-    let span = w - 2. * shell::margin(w) + gap;
+    let span = win_w - 2. * shell::margin(win_w) + gap;
     span / (span / (desired + gap)).round().max(1.) - gap
 }
 
-pub(super) fn people(item: &Item, t: &Theme, cx: &Cx<State>) -> Option<El> {
-    let people = credits(item);
-    if people.is_empty() {
+pub(super) fn has_people(item: &Item) -> bool {
+    item.cast.iter().any(|p| !p.name.trim().is_empty())
+        || item.crew.iter().any(|p| !p.name.trim().is_empty())
+}
+
+pub(super) fn people_paging(item: &Item, cx: &Cx<State>) -> (bool, bool) {
+    if !has_people(item) {
+        return (false, false);
+    }
+    let count = item.cast.len() + item.crew.len();
+    let w = width_for(cx.window_width(), 128.);
+    Shelf::directions(cx, "detail-person-0", count, w)
+}
+
+pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
+    if s.demo {
+        s.catalog
+            .home()
+            .into_iter()
+            .flat_map(|row| row.items)
+            .any(|item| {
+                item.id != subject.id
+                    && item.kind == subject.kind
+                    && item.genres.iter().any(|g| subject.genres.contains(g))
+            })
+    } else {
+        s.online
+            .similar
+            .get(&subject.id)
+            .is_some_and(|ids| ids.iter().any(|id| s.catalog.item(id).is_some()))
+    }
+}
+
+pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
+    let count = if s.demo {
+        if has_similar(s, subject) { 12 } else { 0 }
+    } else {
+        s.online.similar.get(&subject.id).map_or(0, Vec::len)
+    };
+    if count == 0 {
+        return (false, false);
+    }
+    let w = width_for(cx.window_width(), 176.);
+    Shelf::directions(cx, "detail-similar-0", count, w)
+}
+
+pub(super) fn people(
+    item: &Item,
+    t: &Theme,
+    win_w: f32,
+    paging: (bool, bool),
+    theme_fp: u64,
+    catalog_seq: u64,
+) -> Option<El> {
+    if item.cast.is_empty() && item.crew.is_empty() {
         return None;
     }
-    let heading = match (item.cast.is_empty(), item.crew.is_empty()) {
-        (true, _) => "Crew",
-        (_, true) => "Cast",
-        _ => "Cast & crew",
-    };
-    let w = width(cx, 128.);
-    let paging = Shelf::directions(cx, "detail-person-0", people.len(), w);
-    Some(
+    let version = (
+        theme_fp,
+        catalog_seq,
+        item.id.as_str(),
+        win_w.to_bits(),
+        paging,
+    );
+    Some(memo("detail-people", version, || {
+        let people = credits(item);
+        if people.is_empty() {
+            return el();
+        }
+        let heading = match (item.cast.is_empty(), item.crew.is_empty()) {
+            (true, _) => "Crew",
+            (_, true) => "Cast",
+            _ => "Cast & crew",
+        };
+        let w = width_for(win_w, 128.);
         Shelf::new("detail-people", heading)
-            .compact(cx.window_width() < size::COMPACT_BELOW)
+            .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(
                 people
@@ -165,46 +226,65 @@ pub(super) fn people(item: &Item, t: &Theme, cx: &Cx<State>) -> Option<El> {
                     .map(|(i, p)| portrait(t, p, w, format!("detail-person-{i}"))),
             )
             .build(t)
-            .mt(space::S5),
-    )
+            .mt(space::S5)
+    }))
 }
 
-pub(super) fn similar(s: &State, subject: &Item, t: &Theme, cx: &Cx<State>) -> Option<El> {
-    let items: Vec<_> = if s.demo {
-        let mut seen = HashSet::new();
-        s.catalog
-            .home()
-            .into_iter()
-            .flat_map(|row| row.items)
-            .filter(|item| {
-                item.id != subject.id
-                    && item.kind == subject.kind
-                    && item.genres.iter().any(|g| subject.genres.contains(g))
-                    && seen.insert(&item.id)
-            })
-            .take(12)
-            .collect()
+pub(super) fn similar(
+    s: &State,
+    subject: &Item,
+    t: &Theme,
+    win_w: f32,
+    paging: (bool, bool),
+    theme_fp: u64,
+    catalog_seq: u64,
+) -> Option<El> {
+    let similar_len = if s.demo {
+        0
     } else {
-        s.online
-            .similar
-            .get(&subject.id)?
-            .iter()
-            .filter_map(|id| s.catalog.item(id))
-            .collect()
+        s.online.similar.get(&subject.id)?.len()
     };
-    if items.is_empty() {
-        return None;
-    }
-    let w = width(cx, 176.);
-    let paging = Shelf::directions(cx, "detail-similar-0", items.len(), w);
-    Some(
+    let version = (
+        theme_fp,
+        catalog_seq,
+        subject.id.as_str(),
+        similar_len,
+        win_w.to_bits(),
+        paging,
+    );
+    Some(memo("detail-similar", version, || {
+        let items: Vec<_> = if s.demo {
+            let mut seen = HashSet::new();
+            s.catalog
+                .home()
+                .into_iter()
+                .flat_map(|row| row.items)
+                .filter(|item| {
+                    item.id != subject.id
+                        && item.kind == subject.kind
+                        && item.genres.iter().any(|g| subject.genres.contains(g))
+                        && seen.insert(&item.id)
+                })
+                .take(12)
+                .collect()
+        } else {
+            s.online
+                .similar
+                .get(&subject.id)
+                .map(|ids| ids.iter().filter_map(|id| s.catalog.item(id)).collect())
+                .unwrap_or_default()
+        };
+        if items.is_empty() {
+            return el();
+        }
+        let w = width_for(win_w, 176.);
         Shelf::new("detail-similar", "More like this")
-            .compact(cx.window_width() < size::COMPACT_BELOW)
+            .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
                 home::poster(&s.catalog, item, t, w, &format!("detail-similar-{i}"))
             }))
             .build(t)
-            .mt(space::S5),
-    )
+            .mt(space::S5)
+    }))
 }

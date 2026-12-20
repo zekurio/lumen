@@ -1,7 +1,7 @@
 //! The hero, `.sc-hero`: the backdrop under its scrim, the title in the display face, the facts
 //! line with the star score, the technical badges and the actions.
 
-use rune::{El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, TextStyle, Tx, col, el, icon, memo, row, text};
 
 use super::Target;
 use super::actions;
@@ -110,68 +110,101 @@ fn hero_height(fit: TitleFit, height: f32, copy_extra: f32) -> f32 {
 
 /// Pin as soon as the top of the actions reaches the header. On a
 /// short film page the row may never scroll completely out of view.
-pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> (El, f32) {
+pub fn hero(
+    s: &State,
+    t: &Theme,
+    target: &Target,
+    width: f32,
+    height: f32,
+    theme_fp: u64,
+    catalog_seq: u64,
+) -> (El, f32) {
     let item = target.item;
     let m = shell::margin(width);
     let room = (width - 2.0 * m).min(TITLE_MAX_W);
     let fit = title_fit(&item.title, width, room);
     let compact = width < size::COMPACT_BELOW;
 
-    let facts = facts(s, t, target, compact);
-    let progress = film_progress(t, target);
+    let has_progress = item.kind != Kind::Series && item.progress().is_some();
     // Facts, progress and actions under the title.
     let copy_extra = 14.0
         + 20.0
-        + if progress.is_some() { 30.0 } else { 0.0 }
+        + if has_progress { 30.0 } else { 0.0 }
         + if compact { 16.0 } else { 22.0 }
         + size::CONTROL_LG;
     let hero_h = hero_height(fit, height, copy_extra);
+    let actions_top = hero_h - COPY_BOTTOM - size::CONTROL_LG;
 
-    let title = text(item.title.clone())
-        .key("detail-title")
-        .font(fit.style)
-        .color(t.on_ink)
-        .role("heading")
-        .ml(-fit.style.size * 0.034)
-        .max_w(room)
-        .wrap();
+    let version = (
+        theme_fp,
+        catalog_seq,
+        item.id.as_str(),
+        width.to_bits(),
+        height.to_bits(),
+        s.menus.is(actions::MORE_MENU),
+        s.demo,
+    );
+    let built = memo("detail-hero", version, || {
+        if let Some(image) = &item.backdrop.remote {
+            image.prioritize();
+        }
+        if let Some(image) = &item.poster.remote {
+            image.prioritize();
+        }
+        let facts = facts(s, t, target, compact);
+        let progress = film_progress(t, target);
+        let title = text(item.title.clone())
+            .key("detail-title")
+            .font(fit.style)
+            .color(t.on_ink)
+            .role("heading")
+            .ml(-fit.style.size * 0.034)
+            .max_w(room)
+            .wrap();
 
-    let mut copy = col()
-        .absolute(m, 0.0)
-        .w(width - 2.0 * m)
-        .h(hero_h - COPY_BOTTOM)
-        .justify_end()
-        .child(title)
-        .child(facts.mt(14.0));
-    if let Some(p) = progress {
-        copy = copy.child(p.mt(16.0));
-    }
-    let layout = if compact {
-        actions::Layout::Compact
-    } else {
-        actions::Layout::Full
-    };
-    copy = copy.child(actions::actions(s, t, target, layout).mt(if compact { 16.0 } else { 22.0 }));
+        let mut copy = col()
+            .absolute(m, 0.0)
+            .w(width - 2.0 * m)
+            .h(hero_h - COPY_BOTTOM)
+            .justify_end()
+            .child(title)
+            .child(facts.mt(14.0));
+        if let Some(p) = progress {
+            copy = copy.child(p.mt(16.0));
+        }
+        let layout = if compact {
+            actions::Layout::Compact
+        } else {
+            actions::Layout::Full
+        };
+        copy = copy.child(actions::actions(s, t, target, layout).mt(if compact {
+            16.0
+        } else {
+            22.0
+        }));
 
-    let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
-    let hero = el()
-        .key("detail-hero")
-        .w_full()
-        .h(hero_h)
-        .fill(t.ink)
-        .clip_rounded(0.0)
-        .child(
-            item.backdrop
-                .el(t, width, backdrop_h)
-                .absolute(0.0, -8.0)
-                .a11y_hidden(),
-        )
-        .child(
-            art::scrim::with_grain(art::scrim::detail_hero(t, width, hero_h), width, hero_h)
-                .absolute(0.0, 0.0),
-        )
-        .child(copy);
-    (hero, hero_h - COPY_BOTTOM - size::CONTROL_LG)
+        let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
+        let art_layer = el()
+            .absolute(0.0, 0.0)
+            .size(width, hero_h)
+            .clip_rounded(0.0)
+            .inert()
+            .a11y_hidden()
+            .cache()
+            .child(item.backdrop.el(t, width, backdrop_h).absolute(0.0, -8.0))
+            .child(
+                art::scrim::with_grain(art::scrim::detail_hero(t, width, hero_h), width, hero_h)
+                    .absolute(0.0, 0.0),
+            );
+        el().key("detail-hero")
+            .w_full()
+            .h(hero_h)
+            .fill(t.ink)
+            .clip_rounded(0.0)
+            .child(art_layer)
+            .child(copy)
+    });
+    (built, actions_top)
 }
 
 /// A compact continuation of the hero below the navigation. Its title

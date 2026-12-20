@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, Key, KeyEvent, Tx, col, el, text};
+use rune::{El, GrowthSpec, Key, KeyEvent, Tx, VirtualFill, col, el, memo, text};
 
 use super::toolbar::filter_names;
 use super::{Kept, SCROLL, edit, open, tile_key};
@@ -75,21 +75,64 @@ fn selectable(card: El, item: &Item, playable: bool) -> El {
         .on_press(move |_: &mut State, tx: &mut Tx| open(&id, Route::Detail(id.clone()), tx))
 }
 
+/// Hash of the fields a library tile displays, so unchanged tiles skip rebuilding across
+/// scroll remounts, focus changes, and menu opens.
+fn tile_version(item: &Item, theme_fp: u64, w: f32, shape: Shape) -> u64 {
+    let mut h = DefaultHasher::new();
+    theme_fp.hash(&mut h);
+    w.to_bits().hash(&mut h);
+    (shape as u8).hash(&mut h);
+    item.id.hash(&mut h);
+    item.title.hash(&mut h);
+    item.year.hash(&mut h);
+    item.play_content_id.hash(&mut h);
+    item.runtime_seconds.hash(&mut h);
+    item.card_quality.hash(&mut h);
+    item.user.played.hash(&mut h);
+    item.user.position_seconds.hash(&mut h);
+    item.user.unplayed_count.hash(&mut h);
+    item.poster.remote.is_some().hash(&mut h);
+    item.still.is_some().hash(&mut h);
+    item.versions.len().hash(&mut h);
+    h.finish()
+}
+
+/// Hash of the fields a library list row displays.
+fn row_version(item: &Item, theme_fp: u64) -> u64 {
+    let mut h = DefaultHasher::new();
+    theme_fp.hash(&mut h);
+    item.id.hash(&mut h);
+    item.title.hash(&mut h);
+    item.year.hash(&mut h);
+    item.overview.hash(&mut h);
+    item.play_content_id.hash(&mut h);
+    item.runtime_seconds.hash(&mut h);
+    item.user.played.hash(&mut h);
+    item.user.position_seconds.hash(&mut h);
+    item.user.unplayed_count.hash(&mut h);
+    item.poster.remote.is_some().hash(&mut h);
+    item.versions.len().hash(&mut h);
+    h.finish()
+}
+
 /// The tile for item `id`, `w` points wide.
-fn tile(s: &State, t: &Theme, id: &str, shape: Shape, w: f32) -> El {
+fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> El {
     let Some(item) = s.catalog.item(id) else {
         return el().size(w, shape.height(w));
     };
-    let picture = match shape {
-        Shape::Still => item.still.clone().unwrap_or_else(|| item.backdrop.clone()),
-        _ => item.poster.clone(),
-    };
-    let tile = Tile::new(shape, picture, &item.title)
-        .width(w)
-        .meta(item.year.map(|y| y.to_string()))
-        .progress(item.progress())
-        .mark(mark(item));
-    crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t)
+    let ver = tile_version(item, theme_fp, w, shape);
+    memo(tile_key(id), ver, || {
+        let picture = match shape {
+            Shape::Still => item.still.clone().unwrap_or_else(|| item.backdrop.clone()),
+            _ => item.poster.clone(),
+        };
+        let tile = Tile::new(shape, picture, &item.title)
+            .width(w)
+            .meta(item.year.map(|y| y.to_string()))
+            .progress(item.progress())
+            .mark(mark(item));
+        crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t)
+    })
 }
 
 /// Moves focus between tiles with the arrow keys, `cols` to a row, and scrolls the tile it
@@ -126,9 +169,9 @@ fn arrows(ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The keys of the shown items, for the virtual grid's and the list's version.
-fn version(ids: &[Id], extra: impl Hash) -> u64 {
+fn version(ids_hash: u64, extra: impl Hash) -> u64 {
     let mut h = DefaultHasher::new();
-    ids.hash(&mut h);
+    ids_hash.hash(&mut h);
     extra.hash(&mut h);
     h.finish()
 }
@@ -136,12 +179,20 @@ fn version(ids: &[Id], extra: impl Hash) -> u64 {
 /// The grid of tiles for a window `w` points wide, with margin `m` on the left and `end` on
 /// the right. Only the rows in view are built, so a library of thousands costs what a
 /// screenful does.
-pub fn grid(t: &Theme, items: &[&Item], shape: Shape, w: f32, m: f32, end: f32) -> El {
+pub fn grid(
+    t: &Theme,
+    ids: Rc<Vec<Id>>,
+    ids_hash: u64,
+    shape: Shape,
+    w: f32,
+    m: f32,
+    end: f32,
+) -> El {
     let width = (w - m - end).max(1.0);
     let cols = columns(width, min_width(shape));
     let tile_w = cols.tile.floor();
-    let ids: Rc<Vec<Id>> = Rc::new(items.iter().map(|i| i.id.clone()).collect());
     let t = *t;
+    let theme_fp = t.fingerprint();
     let (keys, built, nav) = (Rc::clone(&ids), Rc::clone(&ids), Rc::clone(&ids));
     let n = cols.count;
     let grid = virtual_grid(
@@ -150,7 +201,7 @@ pub fn grid(t: &Theme, items: &[&Item], shape: Shape, w: f32, m: f32, end: f32) 
         ids.len(),
         move |_: &State, i| Cow::Owned(keys.get(i).map_or_else(String::new, |id| tile_key(id))),
         move |s: &State, i| match built.get(i) {
-            Some(id) => tile(s, &t, id, shape, tile_w),
+            Some(id) => tile(s, &t, theme_fp, id, shape, tile_w),
             None => el(),
         },
     )
@@ -158,42 +209,47 @@ pub fn grid(t: &Theme, items: &[&Item], shape: Shape, w: f32, m: f32, end: f32) 
     .label("Library")
     .gaps(ROW_GAP, COL_GAP)
     .virtual_grid_cols(n)
-    .virtual_rows_version(version(&ids, (n, tile_w.to_bits())))
+    .virtual_overscan(1.5, 0.75)
+    .virtual_fill(VirtualFill::Lazy)
+    .virtual_rows_version(version(ids_hash, (n, tile_w.to_bits())))
     .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, n, ev, tx));
     col().w_full().pl(m).pr(end).pt(TOP).pb(BOTTOM).child(grid)
 }
 
 /// One row of the list layout.
-fn list_row(s: &State, t: &Theme, id: &str) -> El {
+fn list_row(s: &State, t: &Theme, theme_fp: u64, id: &str) -> El {
     let Some(item) = s.catalog.item(id) else {
         return el().h(1.0);
     };
-    let meta: Vec<String> = item
-        .year
-        .map(|y| y.to_string())
-        .into_iter()
-        .chain(item.duration_seconds().map(format::runtime))
-        .collect();
-    let lead = Lead::Poster(item.poster.clone());
-    let mut row = ListRow::new(&item.title)
-        .lead(lead)
-        .meta((!meta.is_empty()).then(|| meta.join(", ")))
-        .synopsis(item.overview.clone())
-        .progress(item.progress())
-        .mark(mark(item));
-    let play = quick_play(s, t, item);
-    let playable = play.is_some();
-    if let Some(play) = play {
-        row = row.poster_play(play);
-    }
-    selectable(row.build(t), item, playable)
+    let ver = row_version(item, theme_fp);
+    memo(tile_key(id), ver, || {
+        let meta: Vec<String> = item
+            .year
+            .map(|y| y.to_string())
+            .into_iter()
+            .chain(item.duration_seconds().map(format::runtime))
+            .collect();
+        let lead = Lead::Poster(item.poster.clone());
+        let mut row = ListRow::new(&item.title)
+            .lead(lead)
+            .meta((!meta.is_empty()).then(|| meta.join(", ")))
+            .synopsis(item.overview.clone())
+            .progress(item.progress())
+            .mark(mark(item));
+        let play = quick_play(s, t, item);
+        let playable = play.is_some();
+        if let Some(play) = play {
+            row = row.poster_play(play);
+        }
+        selectable(row.build(t), item, playable)
+    })
 }
 
 /// The list layout: one row per item, title and synopsis beside a small poster. `m` is the
 /// margin on the left and `end` the one on the right.
-pub fn list(t: &Theme, items: &[&Item], m: f32, end: f32) -> El {
-    let ids: Rc<Vec<Id>> = Rc::new(items.iter().map(|i| i.id.clone()).collect());
+pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El {
     let t = *t;
+    let theme_fp = t.fingerprint();
     let (keys, built, nav) = (Rc::clone(&ids), Rc::clone(&ids), Rc::clone(&ids));
     let rows = col()
         .key("library-list")
@@ -207,11 +263,13 @@ pub fn list(t: &Theme, items: &[&Item], m: f32, end: f32) -> El {
             120.0,
             move |_: &State, i| Cow::Owned(keys.get(i).map_or_else(String::new, |id| tile_key(id))),
             move |s: &State, i| match built.get(i) {
-                Some(id) => list_row(s, &t, id),
+                Some(id) => list_row(s, &t, theme_fp, id),
                 None => el(),
             },
         )
-        .virtual_rows_version(version(&ids, "list"))
+        .virtual_overscan(1.5, 0.75)
+        .virtual_fill(VirtualFill::Lazy)
+        .virtual_rows_version(version(ids_hash, "list"))
         .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, 1, ev, tx));
     col()
         .w_full()

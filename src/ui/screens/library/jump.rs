@@ -1,11 +1,11 @@
 //! The jump bar: "#" and A to Z down the right edge of a library sorted by title. Pressing a
 //! letter scrolls to the first title filed under it.
 
-use rune::{El, TextStyle, Tx, col, row, text};
+use rune::{El, TextStyle, Tx, col, memo, row, text};
 
 use super::{Kept, tile_key};
 use crate::app::State;
-use crate::model::{Id, Item, SortBy, jump_letter};
+use crate::model::{Id, SortBy};
 use crate::theme::{Theme, tok::radius};
 use crate::ui::{font, kit};
 
@@ -32,54 +32,54 @@ pub fn letter_key(letter: char) -> String {
 
 /// The bar for the shown items, in their order, laid over the right edge of an area `width`
 /// points wide. A letter with no title under it is dimmed and takes no press.
-pub fn bar(t: &Theme, items: &[&Item], width: f32) -> El {
-    let style = TextStyle::new(11.0, 600.0).family(font::TEXT).lh(11.0);
-    let mut bar = col()
-        .key("library-jump")
-        .absolute(width - EDGE - WIDTH, 0.0)
-        .w(WIDTH)
-        .h_full()
-        .pt(4.0)
-        .pb(16.0)
-        .justify_between()
-        .items_center()
-        .role("group")
-        .label("Jump to a letter");
-    for letter in LETTERS.chars() {
-        let first: Option<Id> = items
-            .iter()
-            .find(|item| jump_letter(&item.sort_title) == letter)
-            .map(|item| item.id.clone());
-        let cell = row().w(WIDTH).h(13.0).center().radius(radius::R1);
-        bar = bar.child(match first {
-            Some(id) => kit::focus_ring(
-                cell.key(letter_key(letter))
-                    .role("button")
-                    .label(format!("Jump to {letter}"))
-                    .focusable(true)
-                    .hover_group()
-                    .hover_fill(t.surface_2)
-                    .child(
-                        text(letter.to_string())
-                            .font(style)
-                            .color(t.fg_3)
-                            .group_color(t.fg)
-                            .a11y_hidden(),
-                    )
-                    .on_press(move |_: &mut State, tx: &mut Tx| {
-                        let key = tile_key(&id);
-                        tx.scroll_into_view(key.clone());
-                        tx.focus_when_shown(key, false);
-                    }),
-                t,
-            ),
-            None => cell.a11y_hidden().child(
-                text(letter.to_string())
-                    .font(style)
-                    .color(t.fg_4)
-                    .opacity(0.5),
-            ),
-        });
-    }
-    bar
+pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> El {
+    let version = (t.fingerprint(), ids_hash, width.to_bits());
+    memo("library-jump", version, || {
+        let style = TextStyle::new(11.0, 600.0).family(font::TEXT).lh(11.0);
+        let mut bar = col()
+            .key("library-jump")
+            .absolute(width - EDGE - WIDTH, 0.0)
+            .w(WIDTH)
+            .h_full()
+            .pt(4.0)
+            .pb(16.0)
+            .justify_between()
+            .items_center()
+            .role("group")
+            .label("Jump to a letter");
+        for (idx, letter) in LETTERS.chars().enumerate() {
+            let first = targets[idx].clone();
+            let cell = row().w(WIDTH).h(13.0).center().radius(radius::R1);
+            bar = bar.child(match first {
+                Some(id) => kit::focus_ring(
+                    cell.key(letter_key(letter))
+                        .role("button")
+                        .label(format!("Jump to {letter}"))
+                        .focusable(true)
+                        .hover_group()
+                        .hover_fill(t.surface_2)
+                        .child(
+                            text(letter.to_string())
+                                .font(style)
+                                .color(t.fg_3)
+                                .group_color(t.fg)
+                                .a11y_hidden(),
+                        )
+                        .on_press(move |_: &mut State, tx: &mut Tx| {
+                            let key = tile_key(&id);
+                            tx.scroll_into_view(key.clone());
+                            tx.focus_when_shown(key, false);
+                        }),
+                    t,
+                ),
+                None => cell.a11y_hidden().child(
+                    text(letter.to_string())
+                        .font(style)
+                        .color(t.fg_4)
+                        .opacity(0.5),
+                ),
+            });
+        }
+        bar
+    })
 }

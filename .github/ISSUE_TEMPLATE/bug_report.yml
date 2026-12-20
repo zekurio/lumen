@@ -1,0 +1,124 @@
+name: Bug report
+description: Report a crash, broken playback, layout defect, or other bug in Lumen.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Found a security vulnerability? Do not open a public issue. Report it privately through [GitHub Security Advisories](https://github.com/zekurio/lumen/security/advisories/new).
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux (Nix)
+        - Linux (release tarball / source)
+        - Windows
+        - macOS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Playback / libmpv
+        - Catalogue / Silo API
+        - Sign-in / Keyring
+        - UI / Layout / Scrolling
+        - Themes / Appearance
+        - Performance
+        - Packaging / Nix / Releases
+        - Accessibility
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag (for example `v0.1.0`) or commit SHA.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: silo_version
+    attributes:
+      label: Silo server version
+      description: Optional. Leave blank if you are using `--demo` or the bug is offline.
+      placeholder: ""
+    validations:
+      required: false
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe the bug directly.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: Describe what you expected Lumen to do instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to hit the bug from launch.
+      placeholder: |
+        1. Start Lumen with ...
+        2. Open ...
+        3. Press ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include OS, desktop or compositor, GPU and driver, and libmpv version.
+      placeholder: |
+        - OS:
+        - Desktop / compositor:
+        - GPU / driver:
+        - libmpv version:
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Paste relevant terminal output or error messages. NEVER paste passwords, PINs, tokens, verification links, or signed media URLs.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Add screenshots rendered with `--demo` or a `--scene`, or any extra notes. Do not include personal server data.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed any passwords, PINs, tokens, verification links, and signed media URLs from this report.
+          required: true

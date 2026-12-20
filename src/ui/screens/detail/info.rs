@@ -1,7 +1,7 @@
 //! Keep the synopsis readable. Wide windows can put billing beside the
 //! synopsis, while compact windows stack the file below both.
 
-use rune::{El, TextStyle, col, el, icon, row, spacer, text};
+use rune::{El, TextStyle, col, el, icon, memo, row, spacer, text};
 
 use super::Target;
 use super::actions::VERSION_MENU;
@@ -12,80 +12,97 @@ use crate::ui::kit::tile::card;
 use crate::ui::kit::{Button, brand};
 use crate::ui::{font, icons};
 
-pub fn info(s: &State, t: &Theme, target: &Target, width: f32, m: f32) -> El {
+pub fn info(
+    s: &State,
+    t: &Theme,
+    target: &Target,
+    width: f32,
+    m: f32,
+    theme_fp: u64,
+    catalog_seq: u64,
+) -> El {
     let item = target.item;
-    let available = width - 2. * m;
-    let lines = s.catalog.billing(item);
-    let version = version_card(s, t, target);
-    let has_text =
-        item.tagline.is_some() || item.overview.is_some() || item.original_title.is_some();
-    let mut synopsis = col().key("detail-main").w_full().max_w(720.).gap(space::S2);
-    if let Some(tagline) = &item.tagline {
-        synopsis = synopsis.child(text(tagline.clone()).font(font::HEAD_M).color(t.fg).wrap());
-    }
-    if let Some(overview) = &item.overview {
-        synopsis = synopsis.child(
-            text(overview.clone())
-                .key("detail-overview")
-                .font(font::BODY_L)
-                .color(t.fg_2)
-                .wrap(),
-        );
-    }
-    if let Some(original) = &item.original_title {
-        synopsis = synopsis.child(
-            text(format!("Original title  ·  {original}"))
-                .font(font::BODY)
-                .color(t.fg_3)
-                .wrap(),
-        );
-    }
-    let credits = (!lines.is_empty()).then(|| {
-        brand::billing(
-            t,
-            lines
-                .into_iter()
-                .map(|line| (line.job, line.names.join(", "))),
-            false,
-        )
-        .key("detail-billing")
-        .max_w(640.)
-    });
-    let large = available >= 1512.;
-    let main = if large && has_text && credits.is_some() {
-        row()
+    let version = (
+        theme_fp,
+        catalog_seq,
+        item.id.as_str(),
+        width.to_bits(),
+        s.menus.is(VERSION_MENU),
+    );
+    memo("detail-info", version, || {
+        let available = width - 2. * m;
+        let lines = s.catalog.billing(item);
+        let version = version_card(s, t, target);
+        let has_text =
+            item.tagline.is_some() || item.overview.is_some() || item.original_title.is_some();
+        let mut synopsis = col().key("detail-main").w_full().max_w(720.).gap(space::S2);
+        if let Some(tagline) = &item.tagline {
+            synopsis = synopsis.child(text(tagline.clone()).font(font::HEAD_M).color(t.fg).wrap());
+        }
+        if let Some(overview) = &item.overview {
+            synopsis = synopsis.child(
+                text(overview.clone())
+                    .key("detail-overview")
+                    .font(font::BODY_L)
+                    .color(t.fg_2)
+                    .wrap(),
+            );
+        }
+        if let Some(original) = &item.original_title {
+            synopsis = synopsis.child(
+                text(format!("Original title  ·  {original}"))
+                    .font(font::BODY)
+                    .color(t.fg_3)
+                    .wrap(),
+            );
+        }
+        let credits = (!lines.is_empty()).then(|| {
+            brand::billing(
+                t,
+                lines
+                    .into_iter()
+                    .map(|line| (line.job, line.names.join(", "))),
+                false,
+            )
+            .key("detail-billing")
+            .max_w(640.)
+        });
+        let large = available >= 1512.;
+        let main = if large && has_text && credits.is_some() {
+            row()
+                .w_full()
+                .items_start()
+                .gap(space::S7)
+                .child(synopsis.grow(1.).shrink().min_w(0.))
+                .children(credits.map(|c| c.grow(1.).shrink().min_w(0.)))
+        } else {
+            col()
+                .w_full()
+                .max_w(720.)
+                .gap(space::S4)
+                .children(has_text.then_some(synopsis))
+                .children(credits)
+        };
+        let body = if available >= 952. {
+            row()
+                .w_full()
+                .items_start()
+                .gap(space::S7)
+                .child(main.shrink().min_w(0.))
+                .children(version.map(|c| c.w((available * 0.32).clamp(320., 460.))))
+        } else {
+            col()
+                .w_full()
+                .gap(space::S5)
+                .child(main)
+                .children(version.map(|c| c.w_full().max_w(520.)))
+        };
+        el().key("detail-info")
             .w_full()
-            .items_start()
-            .gap(space::S7)
-            .child(synopsis.grow(1.).shrink().min_w(0.))
-            .children(credits.map(|c| c.grow(1.).shrink().min_w(0.)))
-    } else {
-        col()
-            .w_full()
-            .max_w(720.)
-            .gap(space::S4)
-            .children(has_text.then_some(synopsis))
-            .children(credits)
-    };
-    let body = if available >= 952. {
-        row()
-            .w_full()
-            .items_start()
-            .gap(space::S7)
-            .child(main.shrink().min_w(0.))
-            .children(version.map(|c| c.w((available * 0.32).clamp(320., 460.))))
-    } else {
-        col()
-            .w_full()
-            .gap(space::S5)
-            .child(main)
-            .children(version.map(|c| c.w_full().max_w(520.)))
-    };
-    el().key("detail-info")
-        .w_full()
-        .px(m)
-        .pt(space::S5)
-        .child(body)
+            .px(m)
+            .pt(space::S5)
+            .child(body)
+    })
 }
 
 /// Give the icon one line of height even when the value wraps.

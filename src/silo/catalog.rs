@@ -518,7 +518,20 @@ impl Client {
             .collect())
     }
 
+    #[cfg(test)]
     pub fn detail(&self, art: &Artwork, id: &str, library: &str) -> Result<Vec<Item>> {
+        self.detail_with_hint(art, id, library, false)
+    }
+
+    /// When the caller already knows from the summary card that `id` is a series, fetch its
+    /// seasons alongside the item detail to save a full network round trip.
+    pub fn detail_with_hint(
+        &self,
+        art: &Artwork,
+        id: &str,
+        library: &str,
+        known_series: bool,
+    ) -> Result<Vec<Item>> {
         let mut query = vec![
             ("poster_width", "500"),
             ("backdrop_width", "1920"),
@@ -527,11 +540,24 @@ impl Client {
         if !library.is_empty() {
             query.push(("library_id", library));
         }
-        let card: Card = self.get(&["catalog", "items", id], &query)?;
-        let root = card.build(library, art, None).ok_or(Error::Response)?;
+        let (card, prefetched_seasons) = if known_series {
+            std::thread::scope(|scope| {
+                let item = scope.spawn(|| self.get::<Card>(&["catalog", "items", id], &query));
+                let seasons = scope.spawn(|| {
+                    self.get::<Rows<Card>>(&["catalog", "series", id, "seasons"], &query)
+                });
+                (item.join().unwrap(), Some(seasons.join().unwrap()))
+            })
+        } else {
+            (self.get::<Card>(&["catalog", "items", id], &query), None)
+        };
+        let root = card?.build(library, art, None).ok_or(Error::Response)?;
         let mut items = Vec::new();
         if root.kind == Kind::Series {
-            let seasons: Rows<Card> = self.get(&["catalog", "series", id, "seasons"], &query)?;
+            let seasons: Rows<Card> = match prefetched_seasons {
+                Some(result) => result?,
+                None => self.get(&["catalog", "series", id, "seasons"], &query)?,
+            };
             for season in seasons.items {
                 let mut season = season
                     .build(library, art, Some(Kind::Season))

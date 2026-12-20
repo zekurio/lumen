@@ -79,7 +79,11 @@ impl Client {
                 x: 0,
                 y: 0,
             },
-            sheets: m.sheets.into_iter().map(|s| art.image(&s.url)).collect(),
+            sheets: m
+                .sheets
+                .into_iter()
+                .map(|s| art.ephemeral_image(&s.url))
+                .collect(),
         })
     }
 }

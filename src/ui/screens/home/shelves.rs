@@ -1,9 +1,11 @@
 //! The shelves: one per home section the server sends, in its order.
 
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
-use rune::{Cx, El, Tx, memo};
+use rune::{Cx, El, GrowthSpec, Tx, VirtualFill, col, el, memo};
 
 use crate::app::{Route, State};
 use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
@@ -25,6 +27,8 @@ fn is_queue(kind: &SectionType) -> bool {
 
 /// Omit a Featured row that would merely repeat the hero. A queue of
 /// playable stills shares the hero's dark backdrop through its lower edge.
+/// Keeps the opening shelf mounted under the hero and virtualises the rest so
+/// long Home layouts only lay out the shelves near the viewport.
 pub fn shelves(
     c: &Catalog,
     hero: Option<&str>,
@@ -33,37 +37,145 @@ pub fn shelves(
     theme_rev: u64,
     cx: &Cx<State>,
 ) -> Vec<El> {
-    let mut out = Vec::new();
-    for section in c.home() {
-        let only_hero = section.section.section_type == SectionType::Featured
-            && section.items.iter().all(|i| Some(i.id.as_str()) == hero);
-        if section.items.is_empty() || only_hero {
-            continue;
-        }
-        let first = out.is_empty();
-        let queue = is_queue(&section.section.section_type);
-        let layout = if queue {
-            m.for_queue(section.items.len())
-        } else {
-            *m
-        };
-        let row = shelf(c, &section, t, &layout, first, theme_rev, cx);
-        out.push(if first && queue {
-            row.fill(t.ink)
-                .pb(if m.short { space::S2 } else { space::S5 })
-        } else if first {
-            row.linear_gradient(
-                std::f32::consts::PI,
-                [(0., t.ink), (0.20, t.ink), (0.66, t.bg), (1., t.bg)],
-            )
-        } else {
-            row.mt(m.section_gap)
-        });
+    let sections: Vec<HomeSection<'_>> = c
+        .home()
+        .into_iter()
+        .filter(|section| {
+            let only_hero = section.section.section_type == SectionType::Featured
+                && section.items.iter().all(|i| Some(i.id.as_str()) == hero);
+            !section.items.is_empty() && !only_hero
+        })
+        .collect();
+    if sections.is_empty() {
+        return Vec::new();
     }
+
+    let mut out = Vec::with_capacity(2);
+
+    // Shelf 0 blends directly into the hero's ink backdrop and stays mounted.
+    let first = &sections[0];
+    let first_queue = is_queue(&first.section.section_type);
+    let first_layout = if first_queue {
+        m.for_queue(first.items.len())
+    } else {
+        *m
+    };
+    let first_key = shelf_key(&first.section.id);
+    let first_w = if first_queue {
+        first_layout.still_w
+    } else {
+        first_layout.poster_w
+    };
+    let first_paging = Shelf::directions(cx, &format!("{first_key}-0"), first.items.len(), first_w);
+    let first_row = shelf(c, first, t, &first_layout, true, theme_rev, first_paging);
+    out.push(if first_queue {
+        first_row
+            .fill(t.ink)
+            .pb(if m.short { space::S2 } else { space::S5 })
+    } else {
+        first_row.linear_gradient(
+            std::f32::consts::PI,
+            [(0., t.ink), (0.20, t.ink), (0.66, t.bg), (1., t.bg)],
+        )
+    });
+
+    if sections.len() == 1 {
+        return out;
+    }
+
+    struct Meta {
+        section_id: String,
+        key: String,
+        paging: (bool, bool),
+    }
+    let tail: Rc<Vec<Meta>> = Rc::new(
+        sections[1..]
+            .iter()
+            .map(|section| {
+                let key = shelf_key(&section.section.id);
+                let queue = is_queue(&section.section.section_type);
+                let layout = if queue {
+                    m.for_queue(section.items.len())
+                } else {
+                    *m
+                };
+                let tile_w = if queue {
+                    layout.still_w
+                } else {
+                    layout.poster_w
+                };
+                let paging =
+                    Shelf::directions(cx, &format!("{key}-0"), section.items.len(), tile_w);
+                Meta {
+                    section_id: section.section.id.clone(),
+                    key,
+                    paging,
+                }
+            })
+            .collect(),
+    );
+
+    let mut list_ver = DefaultHasher::new();
+    theme_rev.hash(&mut list_ver);
+    m.width.to_bits().hash(&mut list_ver);
+    m.poster_w.to_bits().hash(&mut list_ver);
+    m.still_w.to_bits().hash(&mut list_ver);
+    for meta in tail.iter() {
+        meta.section_id.hash(&mut list_ver);
+        meta.paging.hash(&mut list_ver);
+    }
+    let list_version = list_ver.finish();
+
+    let t = *t;
+    let metrics = *m;
+    let est_h = (m.poster_w * 1.5 + 140.0 + m.section_gap).max(240.0);
+    let keys = Rc::clone(&tail);
+    let built = Rc::clone(&tail);
+    let virtual_tail = col()
+        .key("home-shelves-tail")
+        .w_full()
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            tail.len(),
+            est_h,
+            move |_: &State, i| Cow::Owned(keys.get(i).map_or_else(String::new, |m| m.key.clone())),
+            move |s: &State, i| {
+                let Some(meta) = built.get(i) else {
+                    return el();
+                };
+                let home = s.catalog.home();
+                let Some(section) = home.iter().find(|sec| sec.section.id == meta.section_id)
+                else {
+                    return el();
+                };
+                let queue = is_queue(&section.section.section_type);
+                let layout = if queue {
+                    metrics.for_queue(section.items.len())
+                } else {
+                    metrics
+                };
+                shelf(
+                    &s.catalog,
+                    section,
+                    &t,
+                    &layout,
+                    false,
+                    theme_rev,
+                    meta.paging,
+                )
+                .mt(metrics.section_gap)
+            },
+        )
+        .virtual_overscan(0.75, 0.35)
+        .virtual_fill(VirtualFill::Lazy)
+        .virtual_rows_version(list_version);
+
+    out.push(virtual_tail);
     out
 }
 
 /// A hash of what a shelf draws, so an unchanged shelf is not built again.
+/// `theme_rev` already folds in `Catalog::change_seq`, so item mutations invalidate in O(1).
 fn version(section: &HomeSection<'_>, m: &Metrics, first: bool, theme_rev: u64) -> u64 {
     let mut h = DefaultHasher::new();
     theme_rev.hash(&mut h);
@@ -72,19 +184,8 @@ fn version(section: &HomeSection<'_>, m: &Metrics, first: bool, theme_rev: u64) 
     m.still_w.to_bits().hash(&mut h);
     m.poster_w.to_bits().hash(&mut h);
     m.compact.hash(&mut h);
-    section.section.title.hash(&mut h);
-    section.section.library_id.hash(&mut h);
-    for item in &section.items {
-        item.id.hash(&mut h);
-        item.title.hash(&mut h);
-        item.series_title.hash(&mut h);
-        item.play_content_id.hash(&mut h);
-        item.runtime_seconds.hash(&mut h);
-        item.card_quality.hash(&mut h);
-        item.user.played.hash(&mut h);
-        item.user.position_seconds.hash(&mut h);
-        item.user.unplayed_count.hash(&mut h);
-    }
+    section.section.id.hash(&mut h);
+    section.items.len().hash(&mut h);
     h.finish()
 }
 
@@ -95,12 +196,11 @@ fn shelf(
     m: &Metrics,
     first: bool,
     theme_rev: u64,
-    cx: &Cx<State>,
+    paging: (bool, bool),
 ) -> El {
     let key = shelf_key(&section.section.id);
     let queue = is_queue(&section.section.section_type);
     let tile_w = if queue { m.still_w } else { m.poster_w };
-    let paging = Shelf::directions(cx, &format!("{key}-0"), section.items.len(), tile_w);
     let v = version(section, m, first, theme_rev);
     memo(key.clone(), (v, paging), || {
         // The first shelf's heading sits on the hero's picture.

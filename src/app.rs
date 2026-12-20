@@ -5,6 +5,7 @@ mod connection;
 mod jobs;
 pub mod online;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 use rune::{Color, KeyEvent, TextEdit, Tx};
@@ -149,6 +150,19 @@ pub type DebugView = fn(&State, &Theme, &mut rune::Cx<State>) -> rune::El;
 #[cfg(any(debug_assertions, test))]
 pub type Scene = (&'static str, fn(&mut State));
 
+#[derive(Clone, PartialEq)]
+struct ThemeCache {
+    dark: bool,
+    server: Option<Color>,
+    artwork_hue: Option<u32>,
+    def: ThemeDef,
+    resolved: Theme,
+}
+
+thread_local! {
+    static THEME_CACHE: RefCell<Option<ThemeCache>> = const { RefCell::new(None) };
+}
+
 pub struct State {
     /// The loaded libmpv and its FFmpeg, or why the player core did not start.
     pub engine: Result<String, String>,
@@ -193,11 +207,95 @@ pub struct State {
     pub scratch: Scratch,
 }
 
+/// Send-safe startup payload built off the main thread by `App::init_send` while
+/// Rune brings up the native event loop and window.
+pub struct Boot {
+    engine: Result<String, String>,
+    connection: connection::Connection,
+    loaded_themes: Option<(PathBuf, Loaded)>,
+    appearance_path: Option<PathBuf>,
+    appearance: Option<Appearance>,
+    headless: bool,
+    demo: bool,
+}
+
+impl Boot {
+    pub fn prewarm() -> Self {
+        let headless = rune::is_headless();
+        let engine = mpv::versions();
+        if headless {
+            return Self {
+                engine,
+                connection: connection::Connection::default(),
+                loaded_themes: None,
+                appearance_path: None,
+                appearance: None,
+                headless: true,
+                demo: false,
+            };
+        }
+        themefile::import_preferences();
+        let connection = connection::Connection::load();
+        let loaded_themes = themefile::themes_dir().map(|dir| {
+            let loaded = themefile::load_dir(&dir);
+            (dir, loaded)
+        });
+        let mut all_themes = theme::presets();
+        if let Some((_, loaded)) = &loaded_themes {
+            all_themes.extend(loaded.themes.clone());
+        }
+        let appearance_path = themefile::appearance_path();
+        let appearance = appearance_path
+            .as_deref()
+            .and_then(|path| themefile::load_appearance(path, &all_themes));
+        let demo = rune::extra_args().iter().any(|arg| arg == "--demo");
+        Self {
+            engine,
+            connection,
+            loaded_themes,
+            appearance_path,
+            appearance,
+            headless: false,
+            demo,
+        }
+    }
+
+    pub fn into_state(self) -> State {
+        let mut state = State::with_engine(self.engine);
+        if self.headless {
+            return state;
+        }
+        state.connection = self.connection;
+        if let Some((dir, loaded)) = self.loaded_themes {
+            state.set_theme_files(loaded);
+            state.themes_watch = Some(Watch::new(dir));
+        }
+        if let Some(path) = self.appearance_path {
+            if let Some(appearance) = self.appearance {
+                state.appearance = appearance;
+            }
+            state.saved_appearance = Some((path, state.appearance.clone(), 0.0));
+        }
+        #[cfg(any(debug_assertions, test))]
+        state.apply_env();
+        if self.demo {
+            state.enter_demo();
+        }
+        state
+    }
+}
+
 impl Default for State {
     /// A fresh state that reads nothing from disk. Tests and headless renders start here.
     fn default() -> Self {
+        Self::with_engine(mpv::versions())
+    }
+}
+
+impl State {
+    fn with_engine(engine: Result<String, String>) -> Self {
         let state = State {
-            engine: mpv::versions(),
+            engine,
             appearance: Appearance::default(),
             themes: theme::presets(),
             theme_problems: Vec::new(),
@@ -234,29 +332,12 @@ impl Default for State {
         };
         state
     }
-}
 
-impl State {
     /// The state as the user left it: their theme files and their saved Appearance settings.
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub fn from_disk() -> State {
-        themefile::import_preferences();
-        let mut state = State {
-            connection: connection::Connection::load(),
-            ..State::default()
-        };
-        if let Some(dir) = themefile::themes_dir() {
-            state.set_theme_files(themefile::load_dir(&dir));
-            state.themes_watch = Some(Watch::new(dir));
-        }
-        if let Some(path) = themefile::appearance_path() {
-            if let Some(appearance) = themefile::load_appearance(&path, &state.themes) {
-                state.appearance = appearance;
-            }
-            state.saved_appearance = Some((path, state.appearance.clone(), 0.0));
-        }
-        #[cfg(any(debug_assertions, test))]
-        state.apply_env();
-        state
+        Boot::prewarm().into_state()
     }
 
     /// Takes a fresh read of the themes folder. When the file of the theme in use changed, the
@@ -285,7 +366,20 @@ impl State {
     pub fn theme(&self, system_dark: bool) -> Theme {
         let server = self.server.as_ref().and_then(|server| server.accent);
         let dark = self.appearance.mode.dark(system_dark);
-        match self.artwork_hue() {
+        let hue = self.artwork_hue();
+        let hue_bits = hue.map(f32::to_bits);
+        if let Some(resolved) = THEME_CACHE.with(|cell| {
+            cell.borrow().as_ref().and_then(|cached| {
+                (cached.dark == dark
+                    && cached.server == server
+                    && cached.artwork_hue == hue_bits
+                    && cached.def == self.appearance.theme)
+                    .then_some(cached.resolved)
+            })
+        }) {
+            return resolved;
+        }
+        let resolved = match hue {
             Some(hue) => {
                 let mut def = self.appearance.theme.clone();
                 def.seeds.hue = theme::NeutralHue::Degrees(hue);
@@ -293,7 +387,17 @@ impl State {
                 theme::resolve(&def, dark, server)
             }
             None => theme::resolve(&self.appearance.theme, dark, server),
-        }
+        };
+        THEME_CACHE.with(|cell| {
+            *cell.borrow_mut() = Some(ThemeCache {
+                dark,
+                server,
+                artwork_hue: hue_bits,
+                def: self.appearance.theme.clone(),
+                resolved,
+            });
+        });
+        resolved
     }
 
     /// The hue of the open detail page's poster, when pages are tinted with their artwork.
@@ -480,6 +584,9 @@ impl State {
 /// Only the interactive window can restore credentials. A Rune test or scene
 /// always begins without access to the user's account.
 pub fn setup(s: &mut State, wake: rune::Waker) {
+    if let Some(watch) = &mut s.themes_watch {
+        watch.start_background(wake.clone());
+    }
     s.jobs.wake = Some(wake);
     if s.demo || rune::is_headless() {
         return;
@@ -508,7 +615,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.set_theme_files(loaded);
         changed = true;
     }
-    if let Some(watch) = &s.themes_watch {
+    if let Some(watch) = &s.themes_watch
+        && !watch.is_background()
+    {
         tx.wake_at(watch.due());
     }
     if let Some((path, saved, at)) = s.saved_appearance.as_mut()

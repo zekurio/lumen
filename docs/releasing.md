@@ -1,0 +1,73 @@
+# Releasing
+
+Lumen uses a single long-lived branch (`main`) for stable releases and release candidates. Releases are cut on demand by the **release** workflow (`.github/workflows/release.yml`), tagged `vX.Y.Z` or `vX.Y.Z-rc.N`, and named after the tag.
+
+## Cutting a release
+
+Dispatch the **release** workflow from the Actions tab on `main`. Choose a `bump` (`patch`, `minor`, or `major`) or pass an exact `version` override such as `0.2.0` or `0.2.0-rc.1`.
+
+The workflow runs five steps:
+
+1. **Preflight and tag.** Computes or recovers the version from `Cargo.toml`, updates `Cargo.toml` and `Cargo.lock` with `scripts/bump-version.py`, and creates a local `chore: release vX.Y.Z` commit when the version changed. It runs `scripts/check-rune-pins.py --require-rune-manifest`, `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo check --release --locked`, and `cargo check --release --tests --locked` on that exact commit. Only after all checks pass does it push the commit and tag `vX.Y.Z` atomically with `git push --atomic`. If `main` moved during verification, the push fails cleanly and the next run tests the new head.
+2. **Build Linux (`x86_64`).** Compiles the release binary on `ubuntu-latest` and runs `scripts/package-linux.sh` to create `lumen-vX.Y.Z-x86_64-linux.tar.gz` containing `bin/lumen`, `dev.zekurio.Lumen.desktop`, hicolor icons, and `INSTALL.txt`. Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag.
+3. **Build Windows (`x86_64`).** Fetches the pinned, SHA-256-verified `libmpv` dev archive (`scripts/fetch-libmpv-windows.ps1`), builds `mpv.lib`, compiles `lumen.exe`, and packs `lumen.exe` + `libmpv-2.dll` into `lumen-vX.Y.Z-x86_64-windows.zip` (`scripts/package-windows.ps1`).
+4. **Build macOS (`aarch64`).** Installs `mpv` and `dylibbundler` via Homebrew, compiles `lumen`, and runs `scripts/package-macos.sh` to assemble `Lumen.app` (`Info.plist`, `Lumen.icns`, relocated `Contents/Frameworks/` dylibs) into `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
+5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
+
+## Release candidates
+
+Pass an exact version such as `0.2.0-rc.1`. The workflow marks the GitHub Release as a prerelease (`make_latest: false`). After a published release candidate, pass the next version explicitly (for example `0.2.0-rc.2` or `0.2.0`).
+
+## Changelog policy
+
+Release notes are generated from pull requests merged since the previous release using the categories in [.github/release.yml](../.github/release.yml). Add one `changelog:*` label to each pull request:
+
+| Label | Section |
+| --- | --- |
+| `changelog:breaking` | Breaking changes |
+| `changelog:feature` | Features |
+| `changelog:bugfix` | Bug fixes |
+| `changelog:performance` | Performance |
+| `changelog:improvement` | Improvements |
+| `changelog:documentation` | Documentation |
+| `changelog:other` | Other changes |
+| `changelog:skip` | Excluded from release notes |
+
+Unlabelled pull requests fall into **Other changes** through the `"*"` catch-all so nothing is dropped silently. Keeping squash merge enabled on `main` gives one clean release-note entry per pull request. Commits pushed straight to `main` without a pull request appear only in GitHub's full changelog comparison link.
+
+## Version policy
+
+`Cargo.toml` (`[package].version`) is the single source of truth. `flake.nix` reads it directly, `scripts/bump-version.py` keeps `Cargo.lock` in sync, and the release workflow is the only thing that bumps it.
+
+## Recovery
+
+The workflow converges on finishing an incomplete release instead of cutting a duplicate version:
+
+- **Preflight checks fail:** the remote branch and tags are untouched. Fix `main` and dispatch again.
+- **A build or publish job fails after tagging:** dispatch again without an override. Preflight detects that `vX.Y.Z` has no published GitHub Release and checks out the exact tagged commit to finish building and publishing it.
+- **Bad notes on a published release:** delete the GitHub Release (keeping the tag) and dispatch again.
+
+## Platform status and signing secrets
+
+Linux (`x86_64`) is the primary supported platform. Windows and macOS release archives are preview builds while platform integration items are tracked in [#1](https://github.com/zekurio/lumen/issues/1) (Windows) and [#2](https://github.com/zekurio/lumen/issues/2) (macOS).
+
+Signing and notarization are opt-in through repository secrets. When unset, Windows binaries remain unsigned and macOS bundles are ad-hoc signed so Apple Silicon can launch them locally.
+
+| Platform | Secret | Purpose |
+| --- | --- | --- |
+| Windows | `WINDOWS_CERT_PFX_BASE64` | Base64-encoded Authenticode `.pfx` certificate |
+| Windows | `WINDOWS_CERT_PASSWORD` | Password for the `.pfx` certificate |
+| macOS | `APPLE_CERT_P12_BASE64` | Base64-encoded Developer ID Application `.p12` |
+| macOS | `APPLE_CERT_PASSWORD` | Password for the `.p12` certificate |
+| macOS | `APPLE_SIGNING_IDENTITY` | `codesign` identity name (for example `Developer ID Application: ...`) |
+| macOS | `APPLE_NOTARY_KEY_BASE64` | Base64-encoded App Store Connect API `.p8` key |
+| macOS | `APPLE_NOTARY_KEY_ID` | App Store Connect API key ID |
+| macOS | `APPLE_NOTARY_ISSUER_ID` | App Store Connect issuer UUID |
+
+## Local packaging
+
+Each platform script runs locally as well as in CI:
+
+- **Linux:** `bash scripts/package-linux.sh 0.1.0 target/release/lumen dist`
+- **Windows (PowerShell):** `scripts\fetch-libmpv-windows.ps1` then `scripts\package-windows.ps1 -Version 0.1.0 -Binary target\release\lumen.exe -MpvDir target\libmpv -OutDir dist`
+- **macOS:** `bash scripts/package-macos.sh 0.1.0 aarch64 target/release/lumen dist`

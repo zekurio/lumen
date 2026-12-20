@@ -508,6 +508,7 @@ pub struct Watch {
     dir: PathBuf,
     seen: Vec<Stamp>,
     last: Option<f64>,
+    background: Option<std::sync::Arc<std::sync::Mutex<Option<Loaded>>>>,
 }
 
 impl Watch {
@@ -521,7 +522,38 @@ impl Watch {
             dir,
             seen,
             last: None,
+            background: None,
         }
+    }
+
+    /// Moves directory polling onto a background thread so the UI thread does zero
+    /// filesystem I/O and stays completely asleep at rest until a file actually changes.
+    pub fn start_background(&mut self, wake: rune::Waker) {
+        if self.background.is_some() {
+            return;
+        }
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let dir = self.dir.clone();
+        let mut seen = self.seen.clone();
+        let out = slot.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let next = stamps(&dir);
+                if next != seen {
+                    seen = next;
+                    let loaded = load_dir(&dir);
+                    *out.lock().unwrap() = Some(loaded);
+                    wake();
+                }
+            }
+        });
+        self.background = Some(slot);
+    }
+
+    /// True once polling has been moved onto a background thread.
+    pub fn is_background(&self) -> bool {
+        self.background.is_some()
     }
 
     /// When the next look is due, on the same clock as `now` in [`Watch::poll`].
@@ -532,6 +564,9 @@ impl Watch {
     /// The folder read again when a file came, went or changed since the last look. `now` is
     /// seconds on a monotonic clock.
     pub fn poll(&mut self, now: f64) -> Option<Loaded> {
+        if let Some(slot) = &self.background {
+            return slot.lock().unwrap().take();
+        }
         if self
             .last
             .is_some_and(|last| now - last < Self::INTERVAL && now >= last)

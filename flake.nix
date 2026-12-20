@@ -30,7 +30,7 @@
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           # The fonts and the app icon are compiled into the binary from ./assets.
-          fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./src ./assets ];
+          fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src ./assets ];
         };
 
         cargoLock = {

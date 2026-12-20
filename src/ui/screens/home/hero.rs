@@ -89,6 +89,7 @@ pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El
             .clip_rounded(0.0)
             .inert()
             .a11y_hidden()
+            .cache()
             .child(picture.el(t, bw, bh))
             .child(scrim.absolute(0., 0.))
     })
@@ -115,68 +116,79 @@ fn title_style(
 
 /// The hero's words and buttons, in the page's flow. Over the picture they take the night
 /// roles.
-pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, cx: &mut Cx<State>) -> El {
+pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut Cx<State>) -> El {
     let c = &s.catalog;
-    let heading = item.heading().to_owned();
     let room = m.title_room();
     let measured = cx.layout_with(MEASURE_KEY, |r| r[2]);
-    let (style, wraps) = title_style(m.titles, measured, &heading, room);
-    let mut title = text(heading.clone())
-        .key("home-hero-title")
-        .font(style)
-        .color(t.on_ink)
-        .role("heading")
-        .ml(-style.size / 44.0)
-        .max_w(room);
-    if wraps {
-        title = title.wrap();
-    }
-    // The unseen copy at the largest size that the step down reads.
-    let measure = text(heading)
-        .key(MEASURE_KEY)
-        .font(m.titles[0])
-        .absolute(-10_000.0, 0.0)
-        .opacity(0.0)
-        .inert()
-        .a11y_hidden();
+    let version = (
+        rev,
+        c.now,
+        item.id.as_str(),
+        measured.map(f32::to_bits),
+        m.width.to_bits(),
+        m.hero_h.to_bits(),
+        m.short,
+    );
+    memo("home-hero", version, || {
+        let heading = item.heading().to_owned();
+        let (style, wraps) = title_style(m.titles, measured, &heading, room);
+        let mut title = text(heading.clone())
+            .key("home-hero-title")
+            .font(style)
+            .color(t.on_ink)
+            .role("heading")
+            .ml(-style.size / 44.0)
+            .max_w(room);
+        if wraps {
+            title = title.wrap();
+        }
+        // The unseen copy at the largest size that the step down reads.
+        let measure = text(heading)
+            .key(MEASURE_KEY)
+            .font(m.titles[0])
+            .absolute(-10_000.0, 0.0)
+            .opacity(0.0)
+            .inert()
+            .a11y_hidden();
 
-    let mut body = col()
-        .key("home-hero")
-        .w_full()
-        .px(m.margin)
-        .pt(size::HEADER + space::S2)
-        .min_h(m.hero_h)
-        .justify_end()
-        .items_start()
-        .child(measure)
-        .child(title);
+        let mut body = col()
+            .key("home-hero")
+            .w_full()
+            .px(m.margin)
+            .pt(size::HEADER + space::S2)
+            .min_h(m.hero_h)
+            .justify_end()
+            .items_start()
+            .child(measure)
+            .child(title);
 
-    // The line under the title: the episode for an episode.
-    if let (Some(long), Kind::Episode) = (item.episode_long(), item.kind) {
-        let quiet = TextStyle {
-            weight: 500.0,
-            ..m.line_font
-        };
-        body = body.child(
-            row()
-                .key("home-hero-episode")
-                .mt(m.line_gap)
-                .gap(if m.short { 10.0 } else { space::S3 })
-                .items_baseline()
-                .child(text(long).font(quiet).color(t.on_ink_2))
-                .max_w(m.width - 2. * m.margin)
-                .child(
-                    text(item.title.clone())
-                        .font(m.line_font)
-                        .color(t.on_ink)
-                        .shrink()
-                        .truncate(),
-                ),
-        );
-    }
-    let gap = if m.short { space::S2 } else { space::S3 };
-    body.child(facts(c, item, t, m).mt(gap))
-        .child(actions(c, item, t, m).mt(if m.short { space::S3 } else { space::S5 }))
+        // The line under the title: the episode for an episode.
+        if let (Some(long), Kind::Episode) = (item.episode_long(), item.kind) {
+            let quiet = TextStyle {
+                weight: 500.0,
+                ..m.line_font
+            };
+            body = body.child(
+                row()
+                    .key("home-hero-episode")
+                    .mt(m.line_gap)
+                    .gap(if m.short { 10.0 } else { space::S3 })
+                    .items_baseline()
+                    .child(text(long).font(quiet).color(t.on_ink_2))
+                    .max_w(m.width - 2. * m.margin)
+                    .child(
+                        text(item.title.clone())
+                            .font(m.line_font)
+                            .color(t.on_ink)
+                            .shrink()
+                            .truncate(),
+                    ),
+            );
+        }
+        let gap = if m.short { space::S2 } else { space::S3 };
+        body.child(facts(c, item, t, m).mt(gap))
+            .child(actions(c, item, t, m).mt(if m.short { space::S3 } else { space::S5 }))
+    })
 }
 
 /// Duration, progress and finish time belong together. With nothing to resume,

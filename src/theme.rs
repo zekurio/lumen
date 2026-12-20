@@ -284,6 +284,22 @@ macro_rules! roles {
                 }
                 true
             }
+
+            /// Allocation-free hash of every resolved colour role, for memoised subtrees.
+            pub fn fingerprint(&self) -> u64 {
+                use std::collections::hash_map::DefaultHasher;
+                use std::hash::{Hash, Hasher};
+                let mut h = DefaultHasher::new();
+                self.dark.hash(&mut h);
+                self.hue.to_bits().hash(&mut h);
+                $(
+                    self.$field.r.to_bits().hash(&mut h);
+                    self.$field.g.to_bits().hash(&mut h);
+                    self.$field.b.to_bits().hash(&mut h);
+                    self.$field.a.to_bits().hash(&mut h);
+                )*
+                h.finish()
+            }
         }
     };
 }

@@ -11,14 +11,18 @@ mod toolbar;
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col};
 
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
 use crate::app::{Route, State};
-use crate::model::{Id, Item, LibraryKind, LibraryQuery};
+use crate::model::{Id, LibraryKind, LibraryQuery, SortBy, jump_letter};
 use crate::theme::Theme;
 use crate::ui::shell::{self, Page};
 
@@ -29,12 +33,25 @@ pub const SCROLL: &str = "library-scroll";
 /// its rows of posters in view.
 const SHORT_BELOW: f32 = 480.0;
 
+/// Cached sorted/filtered ids and jump-bar index for one library query.
+#[derive(Clone)]
+pub(super) struct QueryCache {
+    catalog_seq: u64,
+    library_id: Id,
+    query: LibraryQuery,
+    pub ids: Rc<Vec<Id>>,
+    pub ids_hash: u64,
+    /// First item id for each jump letter (`#`, `A`..=`Z`), computed in a single pass.
+    pub jump_targets: Rc<[Option<Id>; 27]>,
+}
+
 /// What the page keeps between frames: one [`Kept`] per library it has shown.
 #[derive(Default)]
 pub struct Screen {
     libraries: HashMap<Id, Kept>,
     /// The library the page showed at its last poll, to tell when it is opened again.
     shown: Option<Id>,
+    cache: RefCell<Option<QueryCache>>,
 }
 
 /// What one library keeps while the window is open.
@@ -70,6 +87,47 @@ impl Screen {
     pub fn kept_mut(&mut self, id: &str) -> &mut Kept {
         self.libraries.entry(id.to_owned()).or_default()
     }
+
+    pub(super) fn query_cache(&self, s: &State, id: &str, query: &LibraryQuery) -> QueryCache {
+        let seq = s.catalog.change_seq();
+        if let Some(cached) = self.cache.borrow().as_ref()
+            && cached.catalog_seq == seq
+            && cached.library_id == id
+            && cached.query == *query
+        {
+            return cached.clone();
+        }
+        let items = s.catalog.library_items(id, query);
+        let mut ids = Vec::with_capacity(items.len());
+        let mut h = DefaultHasher::new();
+        let mut jump_targets: [Option<Id>; 27] = std::array::from_fn(|_| None);
+        let need_jump = query.sort == SortBy::Title;
+        for item in &items {
+            item.id.hash(&mut h);
+            if need_jump {
+                let letter = jump_letter(&item.sort_title);
+                let idx = if letter == '#' {
+                    0
+                } else {
+                    1 + (letter as u8 - b'A') as usize
+                };
+                if idx < 27 && jump_targets[idx].is_none() {
+                    jump_targets[idx] = Some(item.id.clone());
+                }
+            }
+            ids.push(item.id.clone());
+        }
+        let built = QueryCache {
+            catalog_seq: seq,
+            library_id: id.to_owned(),
+            query: query.clone(),
+            ids: Rc::new(ids),
+            ids_hash: h.finish(),
+            jump_targets: Rc::new(jump_targets),
+        };
+        *self.cache.borrow_mut() = Some(built.clone());
+        built
+    }
 }
 
 /// The id of the open library.
@@ -88,7 +146,8 @@ fn edit(s: &mut State, f: impl FnOnce(&mut Kept)) {
 }
 
 /// What the grid of library `id` shows: its items under its query.
-pub fn shown<'a>(s: &'a State, id: &str) -> Vec<&'a Item> {
+#[cfg(test)]
+pub fn shown<'a>(s: &'a State, id: &str) -> Vec<&'a crate::model::Item> {
     let kept = s.screens.library.libraries.get(id);
     let query = kept.map(|k| k.query.clone()).unwrap_or_default();
     s.catalog.library_items(id, &query)
@@ -133,13 +192,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         return shell::page(s, t, cx, Page::new(grid::unknown(t, m)));
     };
     let kept = s.screens.library.kept(id);
-    let items = shown(s, id);
-    if items.is_empty()
-        && (!kept.filtered()
-            || s.catalog
-                .library_items(id, &LibraryQuery::default())
-                .is_empty())
-    {
+    let cached = s.screens.library.query_cache(s, id, &kept.query);
+    let item_count = cached.ids.len();
+    if item_count == 0 && (!kept.filtered() || !s.catalog.has_library_items(id)) {
         let body = col()
             .w_full()
             .child(toolbar::heading(t, &library.name, m))
@@ -148,20 +203,28 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     }
 
     let count = if kept.filtered() {
-        items.len() as u32
+        item_count as u32
     } else {
-        library.total_count.max(items.len() as u32)
+        library.total_count.max(item_count as u32)
     };
     let bar = toolbar::bar(s, t, library, &kept, count, cx);
     // Sorted by title, the letters run down the right edge and the tiles leave them room.
-    let jump = !items.is_empty() && jump::shows(&kept, h);
+    let jump = item_count > 0 && jump::shows(&kept, h);
     let end = if jump { jump::GUTTER } else { m };
-    let content = if items.is_empty() {
+    let content = if item_count == 0 {
         grid::no_match(t, s, id, &kept, m)
     } else if kept.list {
-        grid::list(t, &items, m, end)
+        grid::list(t, Rc::clone(&cached.ids), cached.ids_hash, m, end)
     } else {
-        grid::grid(t, &items, shape(&library.kind), w, m, end)
+        grid::grid(
+            t,
+            Rc::clone(&cached.ids),
+            cached.ids_hash,
+            shape(&library.kind),
+            w,
+            m,
+            end,
+        )
     };
 
     let short = h < SHORT_BELOW;
@@ -184,7 +247,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .child(scroller.child(content));
     if jump {
-        area = area.child(jump::bar(t, &items, w));
+        area = area.child(jump::bar(t, &cached.jump_targets, cached.ids_hash, w));
     }
     let body = body.child(area);
     let menus = toolbar::menus(s, t, &kept);
@@ -214,7 +277,9 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     let Some(id) = here(s) else { return false };
-    let Some(first) = shown(s, id).first().map(|i| tile_key(&i.id)) else {
+    let query = s.screens.library.kept(id).query;
+    let cached = s.screens.library.query_cache(s, id, &query);
+    let Some(first) = cached.ids.first().map(|id| tile_key(id)) else {
         return false;
     };
     tx.scroll_into_view(first.clone());

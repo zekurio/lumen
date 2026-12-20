@@ -30,11 +30,9 @@ pub fn key(id: &str) -> String {
     format!("header-place-{id}")
 }
 
-/// The libraries in the server's order.
-pub fn libraries(s: &State) -> Vec<&Library> {
-    let mut all: Vec<&Library> = s.catalog.libraries().iter().collect();
-    all.sort_by_key(|l| l.sort_order);
-    all
+/// The libraries in the server's order (`Catalog` keeps them sorted).
+pub fn libraries(s: &State) -> &[Library] {
+    s.catalog.libraries()
 }
 
 /// How wide a place's name sets in 16 point Sofia Sans, from the average advance of its
@@ -114,7 +112,7 @@ pub fn place_entries(s: &State) -> Vec<Entry> {
     ];
     entries.extend(
         libraries(s)
-            .into_iter()
+            .iter()
             .map(|l| place_item(&l.id, &l.name, library_icon(&l.kind), current)),
     );
     entries
@@ -125,7 +123,7 @@ pub fn more_entries(s: &State, shown: usize) -> Vec<Entry> {
     let current = super::current_place(s);
     let current = current.as_deref();
     libraries(s)
-        .into_iter()
+        .iter()
         .skip(shown)
         .map(|l| place_item(&l.id, &l.name, library_icon(&l.kind), current))
         .collect()

@@ -380,6 +380,9 @@ pub struct Item {
     pub title: String,
     /// What title sorting uses, such as "Long Harvest" for "The Long Harvest".
     pub sort_title: String,
+    /// Pre-lowercased titles for allocation-free sorting and search.
+    pub(crate) title_lower: String,
+    pub(crate) sort_title_lower: String,
     /// The release year. `None` when the server does not know it.
     pub year: Option<u16>,
     /// The year of the last episode, for a series.
@@ -429,12 +432,17 @@ pub struct Item {
 impl Item {
     /// A blank item of a kind. Fixtures and clients fill in the rest.
     pub fn new(id: &str, kind: Kind, library_id: &str, title: &str) -> Self {
+        let sort = sort_title(title);
+        let title_lower = title.to_lowercase();
+        let sort_title_lower = sort.to_lowercase();
         Item {
             id: id.to_owned(),
             kind,
             library_id: library_id.to_owned(),
             title: title.to_owned(),
-            sort_title: sort_title(title),
+            sort_title: sort,
+            title_lower,
+            sort_title_lower,
             year: None,
             end_year: None,
             release_date: None,
@@ -952,7 +960,7 @@ impl Filter {
             }
         }
         if let Some(text) = &self.text
-            && !item.title.to_lowercase().contains(&text.to_lowercase())
+            && !item.title_lower.contains(&text.to_lowercase())
         {
             return false;
         }
