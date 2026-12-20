@@ -3,3 +3,5 @@
 /.envrc
 /.direnv/
 /design/
+__pycache__/
+*.pyc

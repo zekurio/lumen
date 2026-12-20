@@ -48,13 +48,9 @@ try {
     }
 
     $foundDll = Get-ChildItem -Path $extractDir -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
-    $foundDef = Get-ChildItem -Path $extractDir -Recurse -Filter "mpv.def" | Select-Object -First 1
     if (-not $foundDll) { throw "libmpv-2.dll not found in archive" }
-    if (-not $foundDef) { throw "mpv.def not found in archive" }
 
     Copy-Item -Force -Path $foundDll.FullName -Destination $dllPath
-    $defPath = Join-Path $resolvedOut "mpv.def"
-    Copy-Item -Force -Path $foundDef.FullName -Destination $defPath
 
     $libExe = Get-Command lib.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
     if (-not $libExe) {
@@ -70,6 +66,38 @@ try {
     }
     if (-not $libExe) {
         throw "MSVC lib.exe not found; run from a Visual Studio Developer shell or install VC++ Build Tools"
+    }
+
+    $defPath = Join-Path $resolvedOut "mpv.def"
+    $foundDef = Get-ChildItem -Path $extractDir -Recurse -Filter "mpv.def" | Select-Object -First 1
+    if ($foundDef) {
+        Copy-Item -Force -Path $foundDef.FullName -Destination $defPath
+    } else {
+        $dumpbinExe = Join-Path (Split-Path -Parent $libExe) "dumpbin.exe"
+        if (-not (Test-Path $dumpbinExe)) {
+            $dumpbinExe = Get-Command dumpbin.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+        }
+        if (-not $dumpbinExe) {
+            throw "MSVC dumpbin.exe not found beside lib.exe; cannot derive mpv.def from libmpv-2.dll"
+        }
+
+        $dumpOutput = & $dumpbinExe /nologo /exports $dllPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin.exe failed with exit code $LASTEXITCODE"
+        }
+
+        $symbols = New-Object System.Collections.Generic.List[string]
+        foreach ($line in $dumpOutput) {
+            if ($line -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(mpv_[A-Za-z0-9_]+)\b') {
+                $symbols.Add($Matches[1])
+            }
+        }
+        if ($symbols.Count -lt 20) {
+            throw "Expected at least 20 mpv_* exports from libmpv-2.dll, found $($symbols.Count)"
+        }
+
+        $defLines = @("LIBRARY libmpv-2.dll", "EXPORTS") + ($symbols | Sort-Object -Unique)
+        Set-Content -Encoding ASCII -Path $defPath -Value $defLines
     }
 
     & $libExe /nologo "/def:$defPath" /machine:x64 "/out:$libPath"

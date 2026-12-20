@@ -43,6 +43,7 @@ for size in 512 256 128 64 48 32 24 16; do
 done
 install -Dm644 "$root/assets/logo/lumen-icon.svg" \
     "$pkg/share/icons/hicolor/scalable/apps/${app_id}.svg"
+install -Dm644 "$root/LICENSE" "$pkg/LICENSE"
 
 cat > "$pkg/INSTALL.txt" <<EOF
 Lumen v${version} (Linux x86_64)

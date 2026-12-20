@@ -26,6 +26,7 @@ app="$stage/Lumen.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 
 install -m755 "$binary" "$app/Contents/MacOS/lumen"
+install -m644 "$root/LICENSE" "$app/Contents/Resources/LICENSE"
 
 # Build Lumen.icns from the repository's PNG icons.
 iconset="$stage/Lumen.iconset"
