@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lumen
+GenericName=Media Player
+Comment=Browse and play films and series from your media server
+Exec=lumen
+Icon=dev.zekurio.Lumen
+Terminal=false
+StartupNotify=true
+StartupWMClass=dev.zekurio.Lumen
+Categories=AudioVideo;Video;Player;
+Keywords=media;video;movies;series;silo;mpv;

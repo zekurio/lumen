@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.zekurio.Lumen</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lumen</name>
+  <summary>Browse and play films and series from your media server</summary>
+
+  <description>
+    <p>
+      Lumen is a native desktop media client for Silo servers, rendered with Rune and powered by libmpv.
+    </p>
+    <ul>
+      <li>Connect to a Silo server with browser approval or password sign-in and switch profiles.</li>
+      <li>Browse home shelves, libraries, seasons, episodes, cast, and cross-library search.</li>
+      <li>Play direct, remuxed, or transcoded streams with chapter markers, trickplay previews, and subtitle search.</li>
+      <li>Customise the interface with built-in presets or live-reloading OKLCH TOML themes.</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">dev.zekurio.Lumen.desktop</launchable>
+
+  <url type="homepage">https://github.com/zekurio/lumen</url>
+  <url type="bugtracker">https://github.com/zekurio/lumen/issues</url>
+  <url type="vcs-browser">https://github.com/zekurio/lumen</url>
+
+  <developer id="dev.zekurio">
+    <name>zekurio</name>
+  </developer>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Series detail view with artwork, version summary, and episodes</caption>
+      <image>https://raw.githubusercontent.com/zekurio/lumen/main/docs/images/detail-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Video player with chapter segments, quality badges, and track controls</caption>
+      <image>https://raw.githubusercontent.com/zekurio/lumen/main/docs/images/watch.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Appearance settings with OKLCH theme presets and live preview</caption>
+      <image>https://raw.githubusercontent.com/zekurio/lumen/main/docs/images/themes-dark.png</image>
+    </screenshot>
+  </screenshots>
+
+  <content_rating type="oars-1.1" />
+
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+
+  <recommends>
+    <display_length compare="ge">640</display_length>
+  </recommends>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Player</category>
+  </categories>
+</component>
