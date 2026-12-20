@@ -81,3 +81,21 @@ jobs:
 
       - name: build release package
         run: nix build --print-build-logs
+
+      - name: build and verify standalone macOS app bundle
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          nix build .#macos-app --print-build-logs -o result-macos-app
+          test -f result-macos-app/Lumen.app/Contents/Info.plist
+          test -f result-macos-app/Lumen.app/Contents/Resources/Lumen.icns
+          test -f result-macos-app/Lumen.app/Contents/Resources/cacert.pem
+          test -f result-macos-app/Lumen.app/Contents/Frameworks/libmpv.2.dylib
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp -R result-macos-app/Lumen.app "$stage/Lumen.app"
+          chmod -R u+w "$stage/Lumen.app"
+          find "$stage/Lumen.app/Contents/Frameworks" -type f -name '*.dylib' -print0 | \
+            xargs -0 -n 1 /usr/bin/codesign --force --sign -
+          /usr/bin/codesign --force --sign - "$stage/Lumen.app"
+          /usr/bin/codesign --verify --deep --strict "$stage/Lumen.app"

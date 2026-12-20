@@ -67,7 +67,12 @@ fn pressing_a_library_opens_it() {
     let mut rt = runtime(1280.0);
     click(&mut rt, &places::key(fixtures::SERIES));
     assert_eq!(rt.state.route, Route::Library(fixtures::SERIES.into()));
-    click(&mut rt, bar::HOME_MARK);
+    if bar::SHOW_MARK {
+        click(&mut rt, bar::HOME_MARK);
+    } else {
+        assert!(!shown(&rt, bar::HOME_MARK));
+        click(&mut rt, &places::key(places::HOME));
+    }
     assert_eq!(rt.state.route, Route::Home);
 }
 
@@ -322,14 +327,19 @@ fn chrome_insets_offset_header_guest_and_bare_and_hide_custom_buttons() {
 
     // Signed-in header reserves leading inset and hides custom window buttons.
     let mut rt = runtime(1280.0);
-    let baseline_home = rt.presented(bar::HOME_MARK).expect("home mark").0;
+    let leading_key = if bar::SHOW_MARK {
+        bar::HOME_MARK.to_owned()
+    } else {
+        places::key(places::HOME)
+    };
+    let baseline_home = rt.presented(&leading_key).expect("leading header item").0;
     let baseline_header = rt.presented("header").expect("header").0;
     rt.set_chrome_insets(insets);
     rt.frame(0.5);
-    let inset_home = rt.presented(bar::HOME_MARK).expect("home mark").0;
+    let inset_home = rt.presented(&leading_key).expect("leading header item").0;
     assert!(
         inset_home[0] >= insets.leading,
-        "home mark x={} must clear leading inset {}",
+        "leading item x={} must clear leading inset {}",
         inset_home[0],
         insets.leading
     );

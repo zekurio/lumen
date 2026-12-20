@@ -150,6 +150,26 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     false
 }
 
+/// Focuses the header search field, opening the folded field when narrow.
+pub(crate) fn focus_search(s: &mut State, tx: &mut Tx) {
+    search::focus(s, tx);
+}
+
+/// Navigates to `route` through the shell, closing the search jump list as the header does.
+pub(crate) fn navigate(s: &mut State, route: Route) {
+    bar::go(s, route);
+}
+
+/// Switches to profile `id`, matching the header avatar menu.
+pub(crate) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
+    bar::switch_profile(s, id, tx);
+}
+
+/// Closes the header search jump list and clears its open state when `empty`.
+pub(crate) fn close_search(s: &mut State, empty: bool) {
+    s.shell.close_search(empty);
+}
+
 /// How tall the header is, for the window's title bar band.
 pub const HEADER_HEIGHT: f32 = size::HEADER;
 

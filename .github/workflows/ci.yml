@@ -109,7 +109,7 @@ jobs:
         run: cargo audit
 
   macos:
-    name: macos (clippy, test, release check, package)
+    name: macos (clippy, test, release check)
     runs-on: macos-latest
     timeout-minutes: 35
 
@@ -119,8 +119,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: install libmpv and dylibbundler
-        run: brew install mpv dylibbundler
+      - name: install libmpv
+        run: brew install mpv
 
       - name: set up rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -141,16 +141,6 @@ jobs:
         run: |
           cargo check --release --locked -j 2
           cargo check --release --tests --locked -j 2
-
-      - name: smoke-test macOS app bundle packaging
-        run: |
-          cargo build --locked -j 2 --features devtools
-          bash scripts/package-macos.sh 0.0.0-ci aarch64 target/debug/lumen "$RUNNER_TEMP/dist"
-          unzip -l "$RUNNER_TEMP/dist/lumen-v0.0.0-ci-aarch64-macos.zip" | grep -q "Lumen.app/Contents/Resources/Lumen.icns"
-          unzip -l "$RUNNER_TEMP/dist/lumen-v0.0.0-ci-aarch64-macos.zip" | grep -q "Lumen.app/Contents/Resources/cacert.pem"
-          mkdir -p "$RUNNER_TEMP/smoke"
-          ditto -x -k "$RUNNER_TEMP/dist/lumen-v0.0.0-ci-aarch64-macos.zip" "$RUNNER_TEMP/smoke"
-          "$RUNNER_TEMP/smoke/Lumen.app/Contents/MacOS/lumen" --list-scenes >/dev/null
 
   windows:
     name: windows (compile check)

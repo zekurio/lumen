@@ -87,7 +87,7 @@ fn main() {
     {
         eprintln!("lumen: {why}");
     }
-    App::new(AppSpec::<State> {
+    let mut app = App::new(AppSpec::<State> {
         #[cfg(any(debug_assertions, test))]
         scenes: scenes(),
         fonts: ui::font::FILES,
@@ -97,7 +97,16 @@ fn main() {
         on_key: Some(app::on_key),
         ..AppSpec::new(NAME, SIZE, State::default, ui::view)
     })
-    .init_send(app::Boot::prewarm, app::Boot::into_state)
+    .standard_menus();
+    let handle = app.handle();
+    for item in app::menu::initial_items() {
+        app = app.menu_item(item);
+    }
+    app.init_send(app::Boot::prewarm, move |boot| {
+        let mut state = boot.into_state();
+        state.menu.attach(handle);
+        state
+    })
     .present_mode(rune::wgpu::PresentMode::Mailbox)
     .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
     .prewarm_effects(rune::PrewarmEffects::ISOLATION)
@@ -113,6 +122,7 @@ fn main() {
     // tiles the window.
     .titlebar(
         rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
+            .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
             .controls(cfg!(target_os = "macos"))
             .own_frame(true),
     )

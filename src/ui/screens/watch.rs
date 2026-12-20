@@ -152,7 +152,7 @@ impl Screen {
         }
     }
 
-    pub(super) fn is_fullscreen(&self) -> bool {
+    pub(crate) fn is_fullscreen(&self) -> bool {
         self.fullscreen.get()
     }
 
@@ -599,6 +599,13 @@ fn switch(s: &mut State, to: String, tx: &mut Tx) {
 /// Closes the player: writes where playback stopped and returns to where it came from, or to
 /// Home.
 fn leave(s: &mut State, tx: &mut Tx) {
+    leave_for_route(s, tx);
+    s.back_or_home();
+}
+
+/// Cleans up the active player state before switching to another route (such as from the native
+/// menu bar) without changing `s.route` or `s.history`.
+pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
     if let Some(id) = s.screens.watch.id.take()
         && s.is_demo()
     {
@@ -609,7 +616,89 @@ fn leave(s: &mut State, tx: &mut Tx) {
     if s.screens.watch.take_fullscreen() {
         tx.set_full_screen(false);
     }
-    s.back_or_home();
+}
+
+/// Snapshot of the active player's state for the native menu bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MenuInfo {
+    pub paused: bool,
+    pub muted: bool,
+    pub speed_hundredths: u16,
+    pub has_previous: bool,
+    pub has_next: bool,
+    pub audio: Vec<String>,
+    pub active_audio: usize,
+    pub subtitles: Vec<(String, bool)>,
+    pub active_subtitle: Option<usize>,
+}
+
+fn format_track(label: &str, detail: &str, fallback_index: usize) -> String {
+    let label = label.trim();
+    let detail = detail.trim();
+    if label.is_empty() {
+        format!("Track {}", fallback_index + 1)
+    } else if detail.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label} ({detail})")
+    }
+}
+
+/// Current playback metadata for the native menu bar, or `None` when not on the player route.
+pub(crate) fn menu_info(s: &State) -> Option<MenuInfo> {
+    let id = routed(s)?;
+    let item = if s.is_demo() {
+        session::playable(&s.catalog, id)
+    } else {
+        s.catalog.item(id)
+    }?;
+    let w = screen_for(s, item);
+    let version = session::version(item);
+    let (previous, next) = session::neighbours(&s.catalog, item);
+    let info = s.player.as_ref().and_then(|p| p.info.as_ref());
+    let audio = session::audio_tracks(version)
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| format_track(&t.label, &t.detail, i))
+        .collect();
+    let subtitles = session::subtitle_tracks(version, info.map(|i| i.subtitle_tracks.as_slice()))
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| (format_track(&t.label, &t.detail, i), !t.unavailable))
+        .collect();
+    Some(MenuInfo {
+        paused: w.paused,
+        muted: w.muted,
+        speed_hundredths: (w.speed * 100.0).round().clamp(0.0, u16::MAX as f32) as u16,
+        has_previous: previous.is_some(),
+        has_next: next.is_some(),
+        audio,
+        active_audio: w.audio,
+        subtitles,
+        active_subtitle: w.subtitle,
+    })
+}
+
+/// Runs a player action from outside the watch view (such as the native menu bar).
+pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) {
+    act(s, action, tx);
+}
+
+/// Skips forward or backward by the standard seek step.
+pub(crate) fn skip(s: &mut State, forward: bool, tx: &mut Tx) {
+    act(s, Action::SeekBy(if forward { SKIP } else { -SKIP }), tx);
+}
+
+/// Raises or lowers playback volume by one step, unmuting when raising from mute.
+pub(crate) fn step_volume(s: &mut State, up: bool, tx: &mut Tx) {
+    let w = &s.screens.watch;
+    let level = if w.muted { 0.0 } else { w.volume };
+    let next = if up {
+        (level + VOLUME_STEP).min(1.0)
+    } else {
+        (level - VOLUME_STEP).max(0.0)
+    };
+    act(s, Action::SetVolume(next), tx);
 }
 
 /// The item came to its end: the next episode starts, or the page closes.

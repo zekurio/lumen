@@ -23,7 +23,11 @@ pub const PROFILE_MENU: &str = "shell-profile";
 pub const BELL_MENU: &str = "shell-bell";
 
 /// Element keys a test or a script can use.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const HOME_MARK: &str = "header-home";
+/// macOS keeps its native traffic lights in the top-left of the header, so the round app mark
+/// is omitted there to keep the leading chrome uncluttered.
+pub(super) const SHOW_MARK: bool = !cfg!(target_os = "macos");
 pub const BELL: &str = "header-bell";
 pub const AVATAR: &str = "header-avatar";
 pub const SEARCH_OPEN: &str = "header-search-open";
@@ -90,8 +94,9 @@ impl Look {
 /// macOS traffic lights) when present.
 pub(super) fn leading_pad(width: f32, insets: rune::ChromeInsets) -> f32 {
     let m = margin(width);
+    let clearance = if SHOW_MARK { 12.0 } else { 16.0 };
     if insets.leading > 0.0 {
-        m.max(insets.leading + 12.0)
+        m.max(insets.leading + clearance)
     } else {
         m
     }
@@ -156,15 +161,22 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         .gap(GAP)
         .items_center()
         .window_drag()
-        .role("banner")
-        .child(mark(t, look));
+        .role("banner");
+    if SHOW_MARK {
+        bar = bar.child(mark(t, look));
+    }
     if compact && s.shell.search_open {
         // The folded field opens across the bar, in place of the places and the spacer.
-        // What is left of the bar after the mark, a gap and 8, and the bell, the avatar and
+        // What is left of the bar after the leading chrome and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
         let rest = right_width(s, cx, false) - GAP - size::CONTROL;
-        let field = width - (left_pad + 28.0) - GAP - 8.0 - rest;
-        bar = bar.child(search::field(s, t, clear, field.max(120.0)).ml(8.0));
+        let leading = if SHOW_MARK {
+            left_pad + 28.0 + GAP + 8.0
+        } else {
+            left_pad
+        };
+        let field = search::field(s, t, clear, (width - leading - rest).max(120.0));
+        bar = bar.child(if SHOW_MARK { field.ml(8.0) } else { field });
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
         if matches!(s.route, Route::Detail(_)) {
@@ -224,7 +236,7 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
     let width = cx.window_width();
     let insets = cx.chrome_insets();
     let left_pad = if insets.leading > 0.0 {
-        (margin(width) - 8.0).max(insets.leading + 12.0)
+        (margin(width) - 8.0).max(insets.leading + 16.0)
     } else {
         margin(width) - 8.0
     };
@@ -305,6 +317,7 @@ pub(super) fn bare(t: &Theme, cx: &mut Cx<State>) -> El {
 
 /// The mark, which opens Home. It sits on the page margin, so its round press target reaches
 /// 4 points past it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn mark(t: &Theme, look: Look) -> El {
     kit::focus_ring(
         row()
@@ -471,6 +484,19 @@ pub(super) fn profile_entries(s: &State) -> Vec<Entry> {
     entries
 }
 
+pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
+    if !s.is_demo() {
+        crate::ui::screens::signin::select(s, id);
+        return;
+    }
+    if s.catalog.set_profile(id) {
+        let name = s.catalog.profile().map(|p| p.name.clone());
+        if let Some(name) = name {
+            s.toasts.push(Toast::new(format!("Switched to {name}")), tx);
+        }
+    }
+}
+
 fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "settings" => go(s, Route::Settings(SettingsPane::Appearance)),
@@ -478,18 +504,7 @@ fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
             s.shell.close_search(true);
             s.sign_out();
         }
-        other => {
-            if !s.is_demo() {
-                crate::ui::screens::signin::select(s, other);
-                return;
-            }
-            if s.catalog.set_profile(other) {
-                let name = s.catalog.profile().map(|p| p.name.clone());
-                if let Some(name) = name {
-                    s.toasts.push(Toast::new(format!("Switched to {name}")), tx);
-                }
-            }
-        }
+        other => switch_profile(s, other, tx),
     }
 }
 

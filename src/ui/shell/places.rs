@@ -71,9 +71,13 @@ pub fn shown_with_leading(
     if width < size::COMPACT_BELOW {
         return None;
     }
-    // The leading padding, the mark's press target less the 4 it reaches past the margin, a gap
-    // and the nav's own 14.
-    let left = left_pad + 28.0 + 4.0 + 14.0;
+    // With the mark: leading padding, the mark's press target less the 4 it reaches past the
+    // margin, a gap, and the nav's own 14. Without it (macOS): leading padding directly.
+    let left = if bar::SHOW_MARK {
+        left_pad + 28.0 + 4.0 + 14.0
+    } else {
+        left_pad
+    };
     let more = text_width("More", false) + 4.0 + 16.0 + 20.0 + 2.0;
     let room = width - left - link_width("Home", home_on) - 2.0 - 16.0 - right;
     let mut used = 0.;
@@ -181,9 +185,14 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
         .role("navigation")
         .label("Places")
         .gap(2.0)
-        .ml(14.0)
         .items_center()
         .child(link(t, look, HOME, "Home", current == Some(HOME)));
+    if bar::SHOW_MARK {
+        nav = nav.ml(14.0);
+    } else if cx.chrome_insets().leading == 0.0 {
+        // Align the Home label flush with the page margin when traffic lights are absent (full screen).
+        nav = nav.ml(-10.0);
+    }
     for l in &libs[..n] {
         nav = nav.child(link(
             t,
@@ -335,10 +344,9 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
         t.surface_3
     };
     let name = place_name(s, current);
-    let button = row()
+    let mut button = row()
         .key(PLACES)
         .h(36.0)
-        .ml(12.0)
         .pl(12.0)
         .pr(10.0)
         .gap(6.0)
@@ -371,6 +379,9 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
             .color(if look.clear { t.on_ink_2 } else { t.fg_3 })
             .a11y_hidden(),
         );
+    if bar::SHOW_MARK {
+        button = button.ml(12.0);
+    }
     menu::trigger(kit::focus_ring(button, t), PLACES_MENU, open).on_press(|s: &mut State| {
         let entries = place_entries(s);
         s.menus.toggle(PLACES_MENU, &entries);
