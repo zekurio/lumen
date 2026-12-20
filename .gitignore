@@ -1,6 +1,5 @@
 /target
 /result
-/.envrc
 /.direnv/
 /design/
 __pycache__/

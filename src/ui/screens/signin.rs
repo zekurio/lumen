@@ -225,9 +225,9 @@ fn load_profiles(s: &mut State, save: bool) {
             (saved, client.profiles())
         },
         |s, (saved, result), tx| {
-            let warn = saved.as_ref().is_some_and(|(_, stored)| !stored);
-            if let Some((server, stored)) = saved {
-                s.connection.set_server(Some(server), !stored);
+            let warn = saved.as_ref().and_then(|(_, res)| res.err());
+            if let Some((server, res)) = saved {
+                s.connection.set_server(Some(server), res.is_err());
             }
             let page = &mut s.screens.signin;
             page.busy = false;
@@ -251,11 +251,8 @@ fn load_profiles(s: &mut State, save: bool) {
                 }
                 Err(error) => page.fail(error),
             }
-            if warn {
-                s.toasts.push(
-                    Toast::new("Keyring unavailable. Sign in again next time."),
-                    tx,
-                );
+            if let Some(error) = warn {
+                s.toasts.push(Toast::new(error.toast_message()), tx);
             }
         },
     );
@@ -414,7 +411,9 @@ pub fn cancel_connect(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if key.key != Key::Escape && !(key.key == Key::Left && key.mods.alt) {
+    let escape = key.key == Key::Escape
+        && !(key.mods.ctrl || key.mods.cmd || key.mods.alt || key.mods.shift || key.mods.logo);
+    if !escape && !crate::ui::kit::controls::kbd::is_back_shortcut(key) {
         return false;
     }
     if s.server.is_none() {

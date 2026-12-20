@@ -23,7 +23,11 @@ pub const PROFILE_MENU: &str = "shell-profile";
 pub const BELL_MENU: &str = "shell-bell";
 
 /// Element keys a test or a script can use.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const HOME_MARK: &str = "header-home";
+/// macOS keeps its native traffic lights in the top-left of the header, so the round app mark
+/// is omitted there to keep the leading chrome uncluttered.
+pub(super) const SHOW_MARK: bool = !cfg!(target_os = "macos");
 pub const BELL: &str = "header-bell";
 pub const AVATAR: &str = "header-avatar";
 pub const SEARCH_OPEN: &str = "header-search-open";
@@ -86,6 +90,28 @@ impl Look {
     }
 }
 
+/// Leading padding for the header row, reserving room for native window controls (such as
+/// macOS traffic lights) when present.
+pub(super) fn leading_pad(width: f32, insets: rune::ChromeInsets) -> f32 {
+    let m = margin(width);
+    let clearance = if SHOW_MARK { 12.0 } else { 16.0 };
+    if insets.leading > 0.0 {
+        m.max(insets.leading + clearance)
+    } else {
+        m
+    }
+}
+
+/// Trailing padding for the header row, reserving room for native controls on the trailing edge
+/// when present.
+pub(super) fn trailing_pad(insets: rune::ChromeInsets) -> f32 {
+    if insets.trailing > 0.0 {
+        PAD_END.max(insets.trailing + 12.0)
+    } else {
+        PAD_END
+    }
+}
+
 /// How wide the part of the bar right of the spacer is, for the places to fit beside it.
 pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 {
     let back = if search_field && matches!(s.route, Route::Detail(_)) {
@@ -113,13 +139,16 @@ pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 
         + size::AVATAR
         + 4.0
         + buttons
-        + PAD_END
+        + trailing_pad(cx.chrome_insets())
 }
 
 /// The header for a solid or a clear bar.
 pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> El {
     let width = cx.window_width();
-    let m = margin(width);
+    let insets = cx.chrome_insets();
+    let left_pad = leading_pad(width, insets);
+    let right_pad = trailing_pad(insets);
+    let top = insets.top;
     let look = Look::new(t, clear);
     let compact = width < size::COMPACT_BELOW;
 
@@ -127,20 +156,27 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         .key("header")
         .h(size::HEADER)
         .w_full()
-        .pl(m)
-        .pr(PAD_END)
+        .pl(left_pad)
+        .pr(right_pad)
         .gap(GAP)
         .items_center()
         .window_drag()
-        .role("banner")
-        .child(mark(t, look));
+        .role("banner");
+    if SHOW_MARK {
+        bar = bar.child(mark(t, look));
+    }
     if compact && s.shell.search_open {
         // The folded field opens across the bar, in place of the places and the spacer.
-        // What is left of the bar after the mark, a gap and 8, and the bell, the avatar and
+        // What is left of the bar after the leading chrome and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
         let rest = right_width(s, cx, false) - GAP - size::CONTROL;
-        let field = width - (m + 28.0) - GAP - 8.0 - rest;
-        bar = bar.child(search::field(s, t, clear, field.max(120.0)).ml(8.0));
+        let leading = if SHOW_MARK {
+            left_pad + 28.0 + GAP + 8.0
+        } else {
+            left_pad
+        };
+        let field = search::field(s, t, clear, (width - leading - rest).max(120.0));
+        bar = bar.child(if SHOW_MARK { field.ml(8.0) } else { field });
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
         if matches!(s.route, Route::Detail(_)) {
@@ -156,7 +192,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         bar = if compact {
             bar.child(
                 icon_button(t, look, &icons::SEARCH, "Search", SEARCH_OPEN)
-                    .help_keys(["Ctrl", "K"])
+                    .help_keys(crate::ui::kit::controls::kbd::SEARCH_SHORTCUT_KEYS)
                     .on_press(|s: &mut State, tx: &mut Tx| search::focus(s, tx)),
             )
         } else {
@@ -168,21 +204,22 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         bar = bar.child(buttons);
     }
 
-    let mut band = col().w_full().h(size::HEADER);
+    let band_h = size::HEADER + top;
+    let mut band = col().w_full().h(band_h);
     band = if clear {
         // The scrim lets the bar read on any picture.
         band.child(
-            art::scrim::header(t, width, size::HEADER * 1.6)
+            art::scrim::header(t, width, size::HEADER * 1.6 + top)
                 .absolute(0.0, 0.0)
                 .a11y_hidden(),
         )
     } else {
         band.fill(t.bg)
     };
-    band = band.child(bar);
+    band = band.child(if top > 0.0 { bar.mt(top) } else { bar });
     if !clear {
         band = band.child(
-            el().absolute(0.0, size::HEADER - 1.0)
+            el().absolute(0.0, band_h - 1.0)
                 .w(width)
                 .h(1.0)
                 .fill(t.line)
@@ -197,6 +234,14 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
 /// the profile all need a server, so the bar leaves them out.
 pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
     let width = cx.window_width();
+    let insets = cx.chrome_insets();
+    let left_pad = if insets.leading > 0.0 {
+        (margin(width) - 8.0).max(insets.leading + 16.0)
+    } else {
+        margin(width) - 8.0
+    };
+    let top = insets.top;
+    let band_h = size::HEADER + top;
     let back = kit::Button::new("Back")
         .quiet()
         .sm()
@@ -220,8 +265,8 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
         .key("header")
         .h(size::HEADER)
         .w_full()
-        .pl(margin(width) - 8.0)
-        .pr(PAD_END)
+        .pl(left_pad)
+        .pr(trailing_pad(insets))
         .gap(space::S3)
         .items_center()
         .window_drag()
@@ -232,30 +277,47 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
     if let Some(buttons) = buttons(t, cx, false, true) {
         bar = bar.child(buttons);
     }
-    col().w_full().h(size::HEADER).fill(t.bg).child(bar).child(
-        el().absolute(0.0, size::HEADER - 1.0)
-            .w(width)
-            .h(1.0)
-            .fill(t.line)
-            .a11y_hidden(),
-    )
+    col()
+        .w_full()
+        .h(band_h)
+        .fill(t.bg)
+        .child(if top > 0.0 { bar.mt(top) } else { bar })
+        .child(
+            el().absolute(0.0, band_h - 1.0)
+                .w(width)
+                .h(1.0)
+                .fill(t.line)
+                .a11y_hidden(),
+        )
 }
 
 /// The start page supplies its own lockup, leaving the title bar free to drag.
 pub(super) fn bare(t: &Theme, cx: &mut Cx<State>) -> El {
-    row()
+    let insets = cx.chrome_insets();
+    let bar = row()
         .key("header")
         .h(size::HEADER)
         .w_full()
-        .pr(PAD_END)
+        .pl(insets.leading)
+        .pr(trailing_pad(insets))
         .items_center()
         .window_drag()
         .child(spacer())
-        .child(window_buttons(t, cx, true, false))
+        .child(window_buttons(t, cx, true, false));
+    if insets.top > 0.0 {
+        col()
+            .w_full()
+            .h(size::HEADER + insets.top)
+            .pt(insets.top)
+            .child(bar)
+    } else {
+        bar
+    }
 }
 
 /// The mark, which opens Home. It sits on the page margin, so its round press target reaches
 /// 4 points past it.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn mark(t: &Theme, look: Look) -> El {
     kit::focus_ring(
         row()
@@ -422,6 +484,19 @@ pub(super) fn profile_entries(s: &State) -> Vec<Entry> {
     entries
 }
 
+pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
+    if !s.is_demo() {
+        crate::ui::screens::signin::select(s, id);
+        return;
+    }
+    if s.catalog.set_profile(id) {
+        let name = s.catalog.profile().map(|p| p.name.clone());
+        if let Some(name) = name {
+            s.toasts.push(Toast::new(format!("Switched to {name}")), tx);
+        }
+    }
+}
+
 fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "settings" => go(s, Route::Settings(SettingsPane::Appearance)),
@@ -429,18 +504,7 @@ fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
             s.shell.close_search(true);
             s.sign_out();
         }
-        other => {
-            if !s.is_demo() {
-                crate::ui::screens::signin::select(s, other);
-                return;
-            }
-            if s.catalog.set_profile(other) {
-                let name = s.catalog.profile().map(|p| p.name.clone());
-                if let Some(name) = name {
-                    s.toasts.push(Toast::new(format!("Switched to {name}")), tx);
-                }
-            }
-        }
+        other => switch_profile(s, other, tx),
     }
 }
 
@@ -479,11 +543,11 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
 /// its own, not where Rune draws them over the bar, and not on a tiling window manager, which
 /// has none.
 pub(super) fn frame_buttons(cx: &Cx<State>) -> bool {
-    if cx.decoration_mode() == DecorationMode::Server {
+    if cfg!(target_os = "macos") || cx.decoration_mode() == DecorationMode::Server {
         return false;
     }
     let insets = cx.chrome_insets();
-    if insets.leading > 0.0 || insets.trailing > 0.0 {
+    if insets.leading > 0.0 || insets.trailing > 0.0 || insets.top > 0.0 {
         return false;
     }
     !(cx.tiled_edges() == Some(TiledEdges::ALL) && !cx.is_maximized())

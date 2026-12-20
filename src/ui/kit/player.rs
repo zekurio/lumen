@@ -24,7 +24,7 @@ mod gallery;
 #[cfg(test)]
 mod tests;
 
-pub use bars::{BAR_H, chrome};
+pub use bars::{BAR_H, chrome, chrome_with_insets};
 pub use lists::SPEEDS;
 pub use seek::seek_bar;
 

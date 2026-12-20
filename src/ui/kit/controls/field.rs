@@ -77,7 +77,7 @@ impl<'a> TextField<'a> {
         TextField {
             kind: Kind::Search,
             placeholder: "Search",
-            shortcut: Some("Ctrl K"),
+            shortcut: Some(super::kbd::SEARCH_SHORTCUT),
             width: Some(264.0),
             height: 36.0,
             ..TextField::new(key, "Search", edit, access)

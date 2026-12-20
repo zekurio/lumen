@@ -4,7 +4,6 @@
 use rune::{Color, Current, Cx, El, Icon, Tx, col, el, icon, row, text};
 
 use super::bar::{self, Look};
-use super::margin;
 use crate::app::{Route, State};
 use crate::model::{Library, LibraryKind};
 use crate::theme::{
@@ -57,13 +56,28 @@ fn link_width(name: &str, on: bool) -> f32 {
 
 /// How many library names fit in a bar this wide, beside `right` points of search, bell,
 /// avatar and window buttons. `None` below 960, where the places fold into one button.
+#[cfg(test)]
 pub fn shown(width: f32, names: &[(&str, bool)], home_on: bool, right: f32) -> Option<usize> {
+    shown_with_leading(width, super::margin(width), names, home_on, right)
+}
+
+pub fn shown_with_leading(
+    width: f32,
+    left_pad: f32,
+    names: &[(&str, bool)],
+    home_on: bool,
+    right: f32,
+) -> Option<usize> {
     if width < size::COMPACT_BELOW {
         return None;
     }
-    // The margin, the mark's press target less the 4 it reaches past the margin, a gap and
-    // the nav's own 14.
-    let left = margin(width) + 28.0 + 4.0 + 14.0;
+    // With the mark: leading padding, the mark's press target less the 4 it reaches past the
+    // margin, a gap, and the nav's own 14. Without it (macOS): leading padding directly.
+    let left = if bar::SHOW_MARK {
+        left_pad + 28.0 + 4.0 + 14.0
+    } else {
+        left_pad
+    };
     let more = text_width("More", false) + 4.0 + 16.0 + 20.0 + 2.0;
     let room = width - left - link_width("Home", home_on) - 2.0 - 16.0 - right;
     let mut used = 0.;
@@ -141,6 +155,7 @@ fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
 /// How many names the bar shows for this window and state. `None` when folded.
 pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
     let width = cx.window_width();
+    let left_pad = bar::leading_pad(width, cx.chrome_insets());
     let current = super::current_place(s);
     let libs = libraries(s);
     let names: Vec<(&str, bool)> = libs
@@ -148,7 +163,13 @@ pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
         .map(|l| (l.name.as_str(), current.as_deref() == Some(l.id.as_str())))
         .collect();
     let right = bar::right_width(s, cx, true);
-    shown(width, &names, current.as_deref() == Some(HOME), right)
+    shown_with_leading(
+        width,
+        left_pad,
+        &names,
+        current.as_deref() == Some(HOME),
+        right,
+    )
 }
 
 /// The places in the bar: names and More, or the folded button.
@@ -164,9 +185,14 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
         .role("navigation")
         .label("Places")
         .gap(2.0)
-        .ml(14.0)
         .items_center()
         .child(link(t, look, HOME, "Home", current == Some(HOME)));
+    if bar::SHOW_MARK {
+        nav = nav.ml(14.0);
+    } else if cx.chrome_insets().leading == 0.0 {
+        // Align the Home label flush with the page margin when traffic lights are absent (full screen).
+        nav = nav.ml(-10.0);
+    }
     for l in &libs[..n] {
         nav = nav.child(link(
             t,
@@ -318,10 +344,9 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
         t.surface_3
     };
     let name = place_name(s, current);
-    let button = row()
+    let mut button = row()
         .key(PLACES)
         .h(36.0)
-        .ml(12.0)
         .pl(12.0)
         .pr(10.0)
         .gap(6.0)
@@ -354,6 +379,9 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
             .color(if look.clear { t.on_ink_2 } else { t.fg_3 })
             .a11y_hidden(),
         );
+    if bar::SHOW_MARK {
+        button = button.ml(12.0);
+    }
     menu::trigger(kit::focus_ring(button, t), PLACES_MENU, open).on_press(|s: &mut State| {
         let entries = place_entries(s);
         s.menus.toggle(PLACES_MENU, &entries);

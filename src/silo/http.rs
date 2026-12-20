@@ -14,6 +14,115 @@ use super::auth::Credentials;
 // compare-and-replace atomic even when a previous sign-out is still running.
 static KEYRING: Mutex<()> = Mutex::new(());
 
+/// Classified keyring / Keychain failure without any credential material or raw URLs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyringError {
+    Denied,
+    Unavailable,
+    Other,
+}
+
+impl KeyringError {
+    fn from_keyring(error: &keyring::Error) -> Self {
+        match error {
+            keyring::Error::NoStorageAccess(inner) | keyring::Error::PlatformFailure(inner) => {
+                if looks_denied(&inner.to_string()) {
+                    Self::Denied
+                } else {
+                    Self::Unavailable
+                }
+            }
+            _ => Self::Other,
+        }
+    }
+
+    fn log_reason(self) -> &'static str {
+        match self {
+            Self::Denied => "access denied or cancelled",
+            Self::Unavailable => "secure storage unavailable",
+            Self::Other => "unexpected storage error",
+        }
+    }
+
+    pub fn toast_message(self) -> &'static str {
+        if cfg!(target_os = "macos") {
+            match self {
+                Self::Denied => "Keychain access was denied. Sign in again next time.",
+                Self::Unavailable | Self::Other => "Keychain unavailable. Sign in again next time.",
+            }
+        } else {
+            match self {
+                Self::Denied => "Keyring access was denied. Sign in again next time.",
+                Self::Unavailable | Self::Other => "Keyring unavailable. Sign in again next time.",
+            }
+        }
+    }
+}
+
+fn looks_denied(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    [
+        "denied",
+        "cancel",
+        "auth",
+        "not allowed",
+        "locked",
+        "permission",
+        "-25293", // errSecAuthFailed
+        "-128",   // errSecUserCanceled
+        "-25308", // errSecInteractionNotAllowed
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+fn log_keyring_error(action: &str, error: KeyringError) {
+    let store = if cfg!(target_os = "macos") {
+        "Keychain"
+    } else {
+        "keyring"
+    };
+    eprintln!(
+        "lumen: could not {action} saved session in {store}: {}",
+        error.log_reason()
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SecretChangeError {
+    Mismatch,
+    Keyring(KeyringError),
+}
+
+fn change_secret_on(
+    entry: &keyring::Entry,
+    expected: Option<&str>,
+    replacement: Option<&str>,
+) -> std::result::Result<(), SecretChangeError> {
+    if let Some(old) = expected {
+        match entry.get_password() {
+            Ok(current) if current == old => {}
+            Ok(_) | Err(keyring::Error::NoEntry) => return Err(SecretChangeError::Mismatch),
+            Err(error) => {
+                return Err(SecretChangeError::Keyring(KeyringError::from_keyring(
+                    &error,
+                )));
+            }
+        }
+    }
+    match replacement {
+        Some(secret) => entry
+            .set_password(secret)
+            .map_err(|error| SecretChangeError::Keyring(KeyringError::from_keyring(&error))),
+        None => match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(SecretChangeError::Keyring(KeyringError::from_keyring(
+                &error,
+            ))),
+        },
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Never pass raw HTTP errors, URLs, response bodies or credentials to the UI
@@ -154,8 +263,18 @@ fn read_saved(current: &keyring::Entry, previous: Option<&keyring::Entry>) -> Op
         Ok(saved) => Some(saved),
         Err(keyring::Error::NoEntry) => {
             let previous = previous?;
-            let secret = previous.get_password().ok()?;
-            current.set_password(&secret).ok()?;
+            let secret = match previous.get_password() {
+                Ok(secret) => secret,
+                Err(keyring::Error::NoEntry) => return None,
+                Err(error) => {
+                    log_keyring_error("read", KeyringError::from_keyring(&error));
+                    return None;
+                }
+            };
+            if let Err(error) = current.set_password(&secret) {
+                log_keyring_error("store", KeyringError::from_keyring(&error));
+                return None;
+            }
             if current.get_password().ok().as_ref() != Some(&secret) {
                 return None;
             }
@@ -164,7 +283,10 @@ fn read_saved(current: &keyring::Entry, previous: Option<&keyring::Entry>) -> Op
             }
             Some(secret)
         }
-        Err(_) => None,
+        Err(error) => {
+            log_keyring_error("read", KeyringError::from_keyring(&error));
+            None
+        }
     }
 }
 
@@ -240,27 +362,46 @@ impl Client {
 
     /// The keyring lookup is scoped to the exact saved server, including any
     /// reverse proxy prefix. Never send a saved credential to a discovered URL.
-    fn entry(&self) -> Result<keyring::Entry> {
+    fn entry(&self) -> std::result::Result<keyring::Entry, KeyringError> {
         keyring::Entry::new(&format!("{}.silo", crate::ID), self.base())
-            .map_err(|_| Error::Connection)
+            .map_err(|error| KeyringError::from_keyring(&error))
     }
 
     fn saved_secret(&self) -> Option<String> {
         let _guard = KEYRING.lock().unwrap();
-        let entry = self.entry().ok()?;
+        let entry = match self.entry() {
+            Ok(entry) => entry,
+            Err(error) => {
+                log_keyring_error("open", error);
+                return None;
+            }
+        };
         let previous = keyring::Entry::new("dev.zekurio.Korn", self.base()).ok();
         read_saved(&entry, previous.as_ref())
     }
 
-    pub fn remember(&self) -> bool {
+    pub fn remember(&self) -> std::result::Result<(), KeyringError> {
         let Some(login) = &self.login else {
-            return false;
+            return Err(KeyringError::Other);
         };
         let mut login = login.lock().unwrap();
-        if !login.ended {
-            login.remember = self.change_secret(None, Some(&login.tokens.refresh_token));
+        if login.ended {
+            return Err(KeyringError::Other);
         }
-        login.remember
+        match self.change_secret(None, Some(&login.tokens.refresh_token)) {
+            Ok(()) => {
+                login.remember = true;
+                Ok(())
+            }
+            Err(SecretChangeError::Keyring(error)) => {
+                login.remember = false;
+                Err(error)
+            }
+            Err(SecretChangeError::Mismatch) => {
+                login.remember = false;
+                Err(KeyringError::Other)
+            }
+        }
     }
 
     pub fn restore(&self) -> Result<Option<Self>> {
@@ -269,7 +410,7 @@ impl Client {
         };
         let credentials = match self.refresh(&secret) {
             Err(Error::Status(401, _)) => {
-                self.change_secret(Some(&secret), None);
+                let _ = self.change_secret(Some(&secret), None);
                 return Err(Error::Expired);
             }
             result => result?,
@@ -277,25 +418,33 @@ impl Client {
         let client = self.with_login(credentials)?;
         if let Some(login) = &client.login {
             let mut login = login.lock().unwrap();
-            login.remember = self.change_secret(Some(&secret), Some(&login.tokens.refresh_token));
+            login.remember = self
+                .change_secret(Some(&secret), Some(&login.tokens.refresh_token))
+                .is_ok();
         }
         Ok(Some(client))
     }
 
-    fn change_secret(&self, expected: Option<&str>, replacement: Option<&str>) -> bool {
+    fn change_secret(
+        &self,
+        expected: Option<&str>,
+        replacement: Option<&str>,
+    ) -> std::result::Result<(), SecretChangeError> {
         let _guard = KEYRING.lock().unwrap();
-        let Ok(entry) = self.entry() else {
-            return false;
+        let entry = self.entry().map_err(|error| {
+            log_keyring_error("open", error);
+            SecretChangeError::Keyring(error)
+        })?;
+        let action = if replacement.is_some() {
+            "store"
+        } else {
+            "remove"
         };
-        if let Some(old) = expected
-            && entry.get_password().ok().as_deref() != Some(old)
-        {
-            return false;
-        }
-        match replacement {
-            Some(secret) => entry.set_password(secret).is_ok(),
-            None => entry.delete_credential().is_ok(),
-        }
+        change_secret_on(&entry, expected, replacement).inspect_err(|err| {
+            if let SecretChangeError::Keyring(kind) = err {
+                log_keyring_error(action, *kind);
+            }
+        })
     }
 
     /// Serialize refresh, keyring rotation and sign-out. A second simultaneous
@@ -313,7 +462,7 @@ impl Client {
                 Err(Error::Status(401, _)) => {
                     login.ended = true;
                     if login.remember {
-                        self.change_secret(Some(&login.tokens.refresh_token), None);
+                        let _ = self.change_secret(Some(&login.tokens.refresh_token), None);
                     }
                     return Err(Error::Expired);
                 }
@@ -321,10 +470,12 @@ impl Client {
             };
             let mut renewed = Login::new(pair)?;
             renewed.remember = login.remember
-                && self.change_secret(
-                    Some(&login.tokens.refresh_token),
-                    Some(&renewed.tokens.refresh_token),
-                );
+                && self
+                    .change_secret(
+                        Some(&login.tokens.refresh_token),
+                        Some(&renewed.tokens.refresh_token),
+                    )
+                    .is_ok();
             *login = renewed;
         }
         Ok(Some(login.tokens.access_token.clone()))
@@ -343,7 +494,7 @@ impl Client {
         let mut login = login.lock().unwrap();
         login.ended = true;
         if login.remember {
-            self.change_secret(Some(&login.tokens.refresh_token), None);
+            let _ = self.change_secret(Some(&login.tokens.refresh_token), None);
             login.remember = false;
         }
         drop(login);
@@ -571,6 +722,49 @@ mod tests {
             .set_error(keyring::Error::BadEncoding(vec![]));
         assert!(read_saved(&new, Some(&old)).is_none());
         assert_eq!(old.get_password().unwrap(), "previous");
+    }
+
+    #[test]
+    fn change_secret_classifies_keyring_failures_and_handles_missing_deletes() {
+        let entry = mock_entry();
+        assert_eq!(change_secret_on(&entry, None, None), Ok(()));
+        assert_eq!(change_secret_on(&entry, None, Some("token-1")), Ok(()));
+        assert_eq!(
+            change_secret_on(&entry, Some("wrong"), Some("token-2")),
+            Err(SecretChangeError::Mismatch)
+        );
+        assert_eq!(
+            change_secret_on(&entry, Some("token-1"), Some("token-2")),
+            Ok(())
+        );
+        assert_eq!(entry.get_password().unwrap(), "token-2");
+
+        entry
+            .get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap()
+            .set_error(keyring::Error::PlatformFailure(Box::new(
+                std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "errSecAuthFailed (-25293)",
+                ),
+            )));
+        assert_eq!(
+            change_secret_on(&entry, None, Some("token-3")),
+            Err(SecretChangeError::Keyring(KeyringError::Denied))
+        );
+
+        entry
+            .get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap()
+            .set_error(keyring::Error::NoStorageAccess(Box::new(
+                std::io::Error::new(std::io::ErrorKind::NotFound, "no keychain service"),
+            )));
+        assert_eq!(
+            change_secret_on(&entry, None, Some("token-3")),
+            Err(SecretChangeError::Keyring(KeyringError::Unavailable))
+        );
     }
 
     fn account(server: &Server) -> Client {

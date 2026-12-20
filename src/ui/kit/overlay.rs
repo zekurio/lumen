@@ -225,7 +225,11 @@ mod gallery {
 
         let tooltips = kit::samples([
             tooltip(t, "Mark as watched", &["W"]),
-            tooltip(t, "Search", &["Ctrl", "K"]),
+            tooltip(
+                t,
+                "Search",
+                &crate::ui::kit::controls::kbd::SEARCH_SHORTCUT_KEYS,
+            ),
             tooltip(t, "Favourite", &[]),
             IconButton::new(&icons::EYE, "Mark as watched")
                 .build(t)

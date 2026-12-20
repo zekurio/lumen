@@ -3,9 +3,10 @@
 
 mod connection;
 mod jobs;
+pub mod menu;
 pub mod online;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
 use rune::{Color, KeyEvent, TextEdit, Tx};
@@ -202,6 +203,10 @@ pub struct State {
     pub shell: crate::ui::shell::Shell,
     /// What each page keeps between frames.
     pub screens: Screens,
+    /// Last full-screen state reported by Rune, shared with the native View menu.
+    pub fullscreen: Cell<bool>,
+    /// Native application menu bar handle and last published snapshot.
+    pub menu: menu::NativeMenu,
     #[cfg(any(debug_assertions, test))]
     pub debug_view: Option<DebugView>,
     #[cfg(any(debug_assertions, test))]
@@ -314,6 +319,8 @@ impl State {
             search: TextEdit::default(),
             shell: crate::ui::shell::Shell::default(),
             screens: Screens::default(),
+            fullscreen: Cell::new(false),
+            menu: menu::NativeMenu::default(),
             #[cfg(any(debug_assertions, test))]
             debug_view: None,
             #[cfg(any(debug_assertions, test))]
@@ -613,6 +620,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
         s.screens.signin.address = TextEdit::new(&server);
         crate::ui::screens::signin::connect(s, server);
     }
+    s.menu.sync(s, s.fullscreen.get());
 }
 
 /// Runs between frames. Picks up theme files that changed, saves the Appearance settings at

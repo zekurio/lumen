@@ -468,7 +468,7 @@ fn the_back_button_pops_each_title_even_after_scrolling() {
     rt.update(|s, _| s.go(Route::Detail("movie-salt-road".into())));
     rt.frame(0.);
     scroll_to(&mut rt, 900.);
-    assert!(shown(&rt, "header-home"));
+    assert!(shown(&rt, "header-place-home"));
     click(&mut rt, "detail-back");
     assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
     click(&mut rt, "detail-back");

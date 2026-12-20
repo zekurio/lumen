@@ -71,6 +71,7 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
         .on_press(move |s: &mut State| select.show(s, None));
     let context = choice.clone();
     let id = item.id.clone();
+    let menu_hint = crate::ui::kit::controls::kbd::CONTEXT_MENU_SHORTCUT;
     tile.more(menu::trigger(more, ACTIONS, false))
         .build(t)
         .key(key.to_owned())
@@ -80,20 +81,20 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
             if target.is_some() { "play" } else { "details" },
         )
         .description(if target.is_some() {
-            "P to play. Shift+F10 for more actions."
+            format!("P to play. {menu_hint} for more actions.")
         } else {
-            "Shift+F10 for more actions."
+            format!("{menu_hint} for more actions.")
         })
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             context.show(s, Some([at.x, at.y]))
         })
         .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
-            if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo {
-                return false;
-            }
-            if ev.mods.shift && ev.key == Key::Function(10) {
+            if crate::ui::kit::controls::kbd::is_context_menu_shortcut(ev) {
                 choice.show(s, None);
                 return true;
+            }
+            if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo {
+                return false;
             }
             if !ev.mods.shift
                 && matches!(&ev.key, Key::Text(k) if k == "p")
