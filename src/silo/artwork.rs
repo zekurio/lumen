@@ -295,23 +295,54 @@ impl DiskCache {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn cache_root_windows(
+    local_appdata: Option<PathBuf>,
+    userprofile: Option<PathBuf>,
+) -> Option<PathBuf> {
+    local_appdata
+        .or_else(|| userprofile.map(|home| home.join("AppData").join("Local")))
+        .map(|dir| dir.join("lumen").join("cache"))
+}
+
 fn cache_root() -> Option<PathBuf> {
     if rune::is_headless() {
         return None;
     }
-    let xdg = std::env::var_os("XDG_CACHE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    // In unit tests, do not pollute the user's real cache directory unless XDG_CACHE_HOME is set.
-    #[cfg(test)]
-    let home = None;
-    #[cfg(not(test))]
-    let home = std::env::var_os("HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
-    resolve_cache_root(xdg, home, cfg!(target_os = "macos"))
+    #[cfg(target_os = "windows")]
+    {
+        // In unit tests, do not pollute the user's real %LOCALAPPDATA%.
+        #[cfg(test)]
+        {
+            None
+        }
+        #[cfg(not(test))]
+        {
+            let absolute = |var: &str| {
+                std::env::var_os(var)
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute())
+            };
+            cache_root_windows(absolute("LOCALAPPDATA"), absolute("USERPROFILE"))
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let xdg = std::env::var_os("XDG_CACHE_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        // In unit tests, do not pollute the user's real cache directory unless XDG_CACHE_HOME is set.
+        #[cfg(test)]
+        let home = None;
+        #[cfg(not(test))]
+        let home = std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        resolve_cache_root(xdg, home, cfg!(target_os = "macos"))
+    }
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn resolve_cache_root(
     xdg_cache_home: Option<PathBuf>,
     home: Option<PathBuf>,
@@ -718,5 +749,26 @@ mod tests {
             Some(home.join(".cache").join("lumen"))
         );
         assert_eq!(resolve_cache_root(None, None, true), None);
+    }
+
+    #[test]
+    fn windows_cache_root_uses_local_appdata_with_userprofile_fallback() {
+        let local = PathBuf::from(r"C:\Users\Alice\AppData\Local");
+        let profile = PathBuf::from(r"C:\Users\Alice");
+        assert_eq!(
+            cache_root_windows(Some(local.clone()), Some(profile.clone())),
+            Some(local.join("lumen").join("cache"))
+        );
+        assert_eq!(
+            cache_root_windows(None, Some(profile.clone())),
+            Some(
+                profile
+                    .join("AppData")
+                    .join("Local")
+                    .join("lumen")
+                    .join("cache")
+            )
+        );
+        assert_eq!(cache_root_windows(None, None), None);
     }
 }

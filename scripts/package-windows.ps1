@@ -56,8 +56,8 @@ Lumen v$Version (Windows x86_64, preview)
 Extract this folder and run lumen.exe. Keep libmpv-2.dll beside lumen.exe.
 
 Windows support is currently a preview build. Track remaining platform work
-(AppData config/cache paths, Credential Manager limits, Snap Layouts, and
-code signing) in the Windows release readiness issue on GitHub.
+(installer, Authenticode code signing, and live hardware/TLS verification)
+in the Windows release readiness issue on GitHub.
 "@ | Set-Content -Encoding UTF8 -Path (Join-Path $pkgDir "README.txt")
 
     $archive = Join-Path $resolvedOut "$stem.zip"

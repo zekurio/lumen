@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -14,9 +15,18 @@ use super::auth::Credentials;
 // compare-and-replace atomic even when a previous sign-out is still running.
 static KEYRING: Mutex<()> = Mutex::new(());
 
+/// Windows Credential Manager caps `CREDENTIALW::UserName` at 513 UTF-16 code
+/// units (and `keyring` checks byte length against the same constant) and
+/// `CREDENTIALW::CredentialBlobSize` at 2,560 bytes (~1,280 UTF-16 code units).
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_MAX_USERNAME: usize = 513;
+#[cfg(any(target_os = "windows", test))]
+const WINDOWS_MAX_CREDENTIAL_BLOB_BYTES: usize = 2560;
+
 /// Classified keyring / Keychain failure without any credential material or raw URLs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyringError {
+    TooLong,
     Denied,
     Unavailable,
     Other,
@@ -25,6 +35,7 @@ pub enum KeyringError {
 impl KeyringError {
     fn from_keyring(error: &keyring::Error) -> Self {
         match error {
+            keyring::Error::TooLong(_, _) => Self::TooLong,
             keyring::Error::NoStorageAccess(inner) | keyring::Error::PlatformFailure(inner) => {
                 if looks_denied(&inner.to_string()) {
                     Self::Denied
@@ -38,6 +49,7 @@ impl KeyringError {
 
     fn log_reason(self) -> &'static str {
         match self {
+            Self::TooLong => "credential exceeds platform storage size limit",
             Self::Denied => "access denied or cancelled",
             Self::Unavailable => "secure storage unavailable",
             Self::Other => "unexpected storage error",
@@ -45,18 +57,40 @@ impl KeyringError {
     }
 
     pub fn toast_message(self) -> &'static str {
-        if cfg!(target_os = "macos") {
-            match self {
-                Self::Denied => "Keychain access was denied. Sign in again next time.",
-                Self::Unavailable | Self::Other => "Keychain unavailable. Sign in again next time.",
+        match self {
+            Self::TooLong => {
+                "Session token is too large for the system credential store. Sign in again next time."
             }
-        } else {
-            match self {
-                Self::Denied => "Keyring access was denied. Sign in again next time.",
-                Self::Unavailable | Self::Other => "Keyring unavailable. Sign in again next time.",
+            Self::Denied if cfg!(target_os = "macos") => {
+                "Keychain access was denied. Sign in again next time."
             }
+            Self::Denied => "Keyring access was denied. Sign in again next time.",
+            _ if cfg!(target_os = "macos") => "Keychain unavailable. Sign in again next time.",
+            _ => "Keyring unavailable. Sign in again next time.",
         }
     }
+}
+
+/// On Windows, keep human-readable exact URLs when they fit `CRED_MAX_USERNAME_LENGTH`
+/// and fall back to a deterministic SHA-256 key when a long reverse-proxy URL exceeds it.
+#[cfg(any(target_os = "windows", test))]
+fn windows_credential_account(base: &str) -> Cow<'_, str> {
+    if base.len() <= WINDOWS_MAX_USERNAME && base.encode_utf16().count() <= WINDOWS_MAX_USERNAME {
+        Cow::Borrowed(base)
+    } else {
+        Cow::Owned(format!("url-sha256:{}", sha256_hex(base.as_bytes())))
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_secret_fits(secret: &str) -> bool {
+    secret.encode_utf16().count().saturating_mul(2) <= WINDOWS_MAX_CREDENTIAL_BLOB_BYTES
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(data))
 }
 
 fn looks_denied(detail: &str) -> bool {
@@ -111,6 +145,10 @@ fn change_secret_on(
         }
     }
     match replacement {
+        #[cfg(target_os = "windows")]
+        Some(secret) if !windows_secret_fits(secret) => {
+            Err(SecretChangeError::Keyring(KeyringError::TooLong))
+        }
         Some(secret) => entry
             .set_password(secret)
             .map_err(|error| SecretChangeError::Keyring(KeyringError::from_keyring(&error))),
@@ -362,8 +400,19 @@ impl Client {
 
     /// The keyring lookup is scoped to the exact saved server, including any
     /// reverse proxy prefix. Never send a saved credential to a discovered URL.
+    fn credential_account(&self) -> Cow<'_, str> {
+        #[cfg(target_os = "windows")]
+        {
+            windows_credential_account(self.base())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Cow::Borrowed(self.base())
+        }
+    }
+
     fn entry(&self) -> std::result::Result<keyring::Entry, KeyringError> {
-        keyring::Entry::new(&format!("{}.silo", crate::ID), self.base())
+        keyring::Entry::new(&format!("{}.silo", crate::ID), &self.credential_account())
             .map_err(|error| KeyringError::from_keyring(&error))
     }
 
@@ -376,7 +425,7 @@ impl Client {
                 return None;
             }
         };
-        let previous = keyring::Entry::new("dev.zekurio.Korn", self.base()).ok();
+        let previous = keyring::Entry::new("dev.zekurio.Korn", &self.credential_account()).ok();
         read_saved(&entry, previous.as_ref())
     }
 
@@ -725,6 +774,36 @@ mod tests {
     }
 
     #[test]
+    fn windows_credential_limits_guard_long_urls_and_blobs() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+
+        let exact = format!("https://media.example.org/{}", "a".repeat(487));
+        assert_eq!(exact.len(), WINDOWS_MAX_USERNAME);
+        assert_eq!(windows_credential_account(&exact).as_ref(), exact);
+
+        let long_a = format!("{exact}x");
+        let long_b = format!("{exact}y");
+        let key_a = windows_credential_account(&long_a);
+        let key_b = windows_credential_account(&long_b);
+        assert!(key_a.starts_with("url-sha256:"));
+        assert!(key_a.len() <= WINDOWS_MAX_USERNAME);
+        assert_eq!(key_a, windows_credential_account(&long_a));
+        assert_ne!(key_a, key_b);
+
+        assert!(windows_secret_fits(&"a".repeat(1280)));
+        assert!(!windows_secret_fits(&"a".repeat(1281)));
+        // Surrogate pair (4 UTF-16 bytes) pushes 1,279 ASCII chars over 2,560 bytes.
+        assert!(!windows_secret_fits(&format!("{}😀", "a".repeat(1279))));
+    }
+
+    #[test]
     fn change_secret_classifies_keyring_failures_and_handles_missing_deletes() {
         let entry = mock_entry();
         assert_eq!(change_secret_on(&entry, None, None), Ok(()));
@@ -765,6 +844,18 @@ mod tests {
             change_secret_on(&entry, None, Some("token-3")),
             Err(SecretChangeError::Keyring(KeyringError::Unavailable))
         );
+
+        entry
+            .get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap()
+            .set_error(keyring::Error::TooLong("password".into(), 2560));
+        assert_eq!(
+            change_secret_on(&entry, None, Some("token-3")),
+            Err(SecretChangeError::Keyring(KeyringError::TooLong))
+        );
+        assert!(KeyringError::TooLong.toast_message().contains("too large"));
+        assert!(!KeyringError::TooLong.log_reason().contains("token-3"));
     }
 
     fn account(server: &Server) -> Client {

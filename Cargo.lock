@@ -12,6 +12,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "accesskit_consumer"
+version = "0.39.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3c24cf7f7bebc256ccf27aa3a1e41a3bac8c3ceb8f6a6a61ec987f9f0fca43d"
+dependencies = [
+ "accesskit",
+ "hashbrown",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1490,6 +1500,7 @@ dependencies = [
  "rune-kit",
  "serde",
  "serde_json",
+ "sha2",
  "time",
  "toml",
  "uuid",
@@ -2384,6 +2395,7 @@ dependencies = [
  "procwatch",
  "raw-window-handle",
  "rune-a11y",
+ "rune-accesskit-windows",
  "rune-core",
  "rune-edit",
  "rune-gpu",
@@ -2428,7 +2440,31 @@ version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=3c791263323adfbae011b066441ac582334d3971#3c791263323adfbae011b066441ac582334d3971"
 dependencies = [
  "accesskit",
+ "async-channel",
+ "async-executor",
+ "async-io",
+ "futures-lite",
+ "jni-sys 0.3.1",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rune-core",
+ "serde",
+ "zbus 5.19.0",
+ "zvariant 5.15.1",
+]
+
+[[package]]
+name = "rune-accesskit-windows"
+version = "0.35.2"
+source = "git+https://github.com/anomalyco/rune?rev=3c791263323adfbae011b066441ac582334d3971#3c791263323adfbae011b066441ac582334d3971"
+dependencies = [
+ "accesskit",
+ "accesskit_consumer",
+ "hashbrown",
+ "static_assertions",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]
