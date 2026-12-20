@@ -65,6 +65,7 @@ pub const fn num(style: TextStyle) -> TextStyle {
 }
 
 /// Every role with its name, for the gallery.
+#[cfg(any(debug_assertions, test))]
 pub const ROLES: &[(&str, TextStyle)] = &[
     ("display-xl", DISPLAY_XL),
     ("display-l", DISPLAY_L),

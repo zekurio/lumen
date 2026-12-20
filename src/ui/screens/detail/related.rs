@@ -156,7 +156,7 @@ pub(super) fn people_paging(item: &Item, cx: &Cx<State>) -> (bool, bool) {
 }
 
 pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
-    if s.demo {
+    if s.is_demo() {
         s.catalog
             .home()
             .into_iter()
@@ -175,7 +175,7 @@ pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
 }
 
 pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
-    let count = if s.demo {
+    let count = if s.is_demo() {
         if has_similar(s, subject) { 12 } else { 0 }
     } else {
         s.online.similar.get(&subject.id).map_or(0, Vec::len)
@@ -239,7 +239,7 @@ pub(super) fn similar(
     theme_fp: u64,
     catalog_seq: u64,
 ) -> Option<El> {
-    let similar_len = if s.demo {
+    let similar_len = if s.is_demo() {
         0
     } else {
         s.online.similar.get(&subject.id)?.len()
@@ -253,7 +253,7 @@ pub(super) fn similar(
         paging,
     );
     Some(memo("detail-similar", version, || {
-        let items: Vec<_> = if s.demo {
+        let items: Vec<_> = if s.is_demo() {
             let mut seen = HashSet::new();
             s.catalog
                 .home()

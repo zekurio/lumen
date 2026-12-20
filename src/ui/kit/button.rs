@@ -380,6 +380,7 @@ impl<'a> IconButton<'a> {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 pub fn gallery(t: &Theme) -> El {
     let kinds = [
         ("Tonal", Kind::Tonal),

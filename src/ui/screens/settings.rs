@@ -226,7 +226,7 @@ pub fn on_key(_s: &mut State, _key: &KeyEvent, _tx: &mut Tx) -> bool {
 pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
     if pane_of(s) == SettingsPane::Audio && s.screens.settings.outputs.is_none() {
         s.screens.settings.outputs = Some(Vec::new());
-        if !s.demo {
+        if !s.is_demo() {
             s.jobs.run(
                 || {
                     crate::mpv::Mpv::new()
