@@ -149,7 +149,7 @@ pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
         .iter()
         .map(|l| (l.name.as_str(), current.as_deref() == Some(l.id.as_str())))
         .collect();
-    let right = bar::right_width(cx, true);
+    let right = bar::right_width(s, cx, true);
     shown(width, &names, current.as_deref() == Some(HOME), right)
 }
 

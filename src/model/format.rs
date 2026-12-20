@@ -177,7 +177,8 @@ pub fn video_codec(codec: &str) -> String {
 
 /// An audio codec as the version card writes it: "TrueHD", "DD+", "DTS-HD MA".
 pub fn audio_codec(codec: &str) -> String {
-    match codec {
+    match codec.trim().to_ascii_lowercase().as_str() {
+        name if name.starts_with("pcm_") => "PCM".to_owned(),
         "truehd" => "TrueHD".to_owned(),
         "eac3" => "DD+".to_owned(),
         "ac3" => "DD".to_owned(),

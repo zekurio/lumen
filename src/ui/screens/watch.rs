@@ -246,7 +246,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let mut root = el()
         .key("watch")
         .size(w, h)
-        .fill(t.ink)
+        .fill(crate::theme::VIDEO_BLACK)
         .on_layout(|s: &mut State, rect| s.screens.watch.picture_height = rect[3])
         .on_key_preview(|s: &mut State, key, tx| {
             // Mouse focus on a track button must not eat the next Space or
@@ -367,7 +367,7 @@ fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| leave(s, tx));
     el().key("watch-unknown")
         .size(w, h)
-        .fill(t.ink)
+        .fill(crate::theme::VIDEO_BLACK)
         .child(drag_band(w))
         .child(
             col()

@@ -54,6 +54,7 @@ pub(super) struct Decoder {
     muted: bool,
     speed: f32,
     scale: f32,
+    style: super::SubtitleStyle,
     subtitle_position: u8,
     audio_device: String,
     changing: bool,
@@ -88,6 +89,7 @@ impl Decoder {
             muted: request.muted,
             speed: request.speed,
             scale: request.prefs.subtitle_scale,
+            style: request.prefs.subtitle_style.clone(),
             subtitle_position: 100,
             audio_device: request.prefs.audio_device.clone(),
             changing: true,
@@ -194,6 +196,11 @@ impl Decoder {
                 {
                     self.ui.push(Update::Warning(
                         "Audio device unavailable. Using the system output.".into(),
+                    ));
+                }
+                if core.subtitle_style(&self.style).is_err() {
+                    self.ui.push(Update::Warning(
+                        "Some subtitle settings could not be applied.".into(),
                     ));
                 }
                 self.core = Some(core);

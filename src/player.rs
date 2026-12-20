@@ -17,6 +17,24 @@ use crate::model::{Id, Item, PlayMethod, SubtitleTrack};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
+pub struct SubtitleStyle {
+    pub font: String,
+    pub color: String,
+    pub edge: String,
+}
+
+impl Default for SubtitleStyle {
+    fn default() -> Self {
+        Self {
+            font: "sans-serif".into(),
+            color: "white".into(),
+            edge: "outline".into(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Preferences {
     pub quality: String,
     pub next_episode: bool,
@@ -25,6 +43,7 @@ pub struct Preferences {
     pub audio_device: String,
     pub subtitle_language: String,
     pub subtitle_scale: f32,
+    pub subtitle_style: SubtitleStyle,
 }
 
 impl Default for Preferences {
@@ -37,6 +56,7 @@ impl Default for Preferences {
             audio_device: String::new(),
             subtitle_language: String::new(),
             subtitle_scale: 1.,
+            subtitle_style: SubtitleStyle::default(),
         }
     }
 }

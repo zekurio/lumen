@@ -8,6 +8,18 @@ fn titles<'a>(items: &[&'a Item]) -> Vec<&'a str> {
 // ---- integrity ---------------------------------------------------------------------------
 
 #[test]
+fn pcm_badges_do_not_claim_lossless_compression() {
+    let mut version = fixtures::catalog().item(BREAKWATER).unwrap().versions[0].clone();
+    version.resolution.clear();
+    version.audio_tracks.truncate(1);
+    version.audio_tracks[0].atmos = false;
+    version.audio_tracks[0].codec = "PCM_S16LE".into();
+    assert_eq!(version.quality_labels(), ["PCM"]);
+    version.audio_tracks[0].codec = "flac".into();
+    assert_eq!(version.quality_labels(), ["FLAC"]);
+}
+
+#[test]
 fn repeated_home_cards_keep_progress_only_within_the_same_response() {
     let mut catalog = Catalog::new(vec![], vec![], vec![], vec![]);
     let added = Item::new("one", Kind::Movie, MOVIES, "Signal Garden");

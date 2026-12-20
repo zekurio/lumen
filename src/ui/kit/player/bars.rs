@@ -47,11 +47,17 @@ pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
     )
     .key("back")
     .mt(2.0);
-    let mut title = col().pt(4.0).gap(3.0).shrink().min_w(0.0).child(
-        text(p.title.clone())
-            .font(if narrow { font::HEAD_S } else { font::HEAD_M })
-            .color(t.on_ink),
-    );
+    let mut title = col()
+        .h(44.0)
+        .justify_center()
+        .gap(3.0)
+        .shrink()
+        .min_w(0.0)
+        .child(
+            text(p.title.clone())
+                .font(if narrow { font::HEAD_S } else { font::HEAD_M })
+                .color(t.on_ink),
+        );
     if !p.episode.is_empty() {
         title = title.child(
             text(p.episode.clone())
@@ -68,7 +74,7 @@ pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
             end = end.child(Badge::new(b).on_art(true).build(t));
         }
     }
-    let shade = |a: f32| t.ink.alpha(a);
+    let shade = |a: f32| crate::theme::VIDEO_BLACK.alpha(a);
     row()
         .key("top-bar")
         .size(w, TOP_H)

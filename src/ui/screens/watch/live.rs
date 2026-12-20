@@ -326,7 +326,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     }
     Some(
         el().size(w, h)
-            .fill(t.ink)
+            .fill(crate::theme::VIDEO_BLACK)
             .child(body)
             .child(drag_band(w))
             .child(corner(t, cx, &[], w)),

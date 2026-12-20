@@ -227,6 +227,14 @@ fn playback_choices_drive_the_next_request() {
     click(&mut rt, "settings-sub-language-trigger");
     click(&mut rt, "settings-sub-language-item-3");
     assert_eq!(rt.state.connection.playback.subtitle_language, "de");
+    for key in ["font", "color", "edge"] {
+        click(&mut rt, &format!("settings-sub-{key}-trigger"));
+        click(&mut rt, &format!("settings-sub-{key}-item-1"));
+    }
+    let style = &rt.state.connection.playback.subtitle_style;
+    assert_eq!(style.font, "serif");
+    assert_eq!(style.color, "yellow");
+    assert_eq!(style.edge, "shadow");
     click(&mut rt, "settings-nav-3");
     click(&mut rt, "settings-audio-language-trigger");
     click(&mut rt, "settings-audio-language-item-1");
