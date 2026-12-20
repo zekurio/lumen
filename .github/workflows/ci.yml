@@ -89,24 +89,29 @@ jobs:
           cargo check --release --locked -j 2
           cargo check --release --tests --locked -j 2
 
-      - name: verify Windows binary resources and portable archive
+      - name: install Windows packaging tools
         shell: pwsh
         run: |
-          cargo build --locked -j 2
-          $exe = "target\debug\lumen.exe"
-          $info = (Get-Item $exe).VersionInfo
-          if ($info.ProductName -ne "Lumen") {
-            throw "Expected embedded ProductName 'Lumen', got '$($info.ProductName)'"
-          }
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          python -m pip install --require-hashes -r packaging/windows/requirements.txt
+
+      - name: build Windows binary
+        run: cargo build --locked -j 2
+
+      - name: verify resources, portable archive and installer
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
           scripts\package-windows.ps1 `
-            -Version "0.0.0-ci" `
-            -Binary $exe `
+            -Version $version `
+            -Binary "target\debug\lumen.exe" `
             -MpvDir "$env:LUMEN_MPV_LIB_DIR" `
             -OutDir "$env:RUNNER_TEMP\dist"
-          $zip = "$env:RUNNER_TEMP\dist\lumen-v0.0.0-ci-x86_64-windows.zip"
-          if (-not (Test-Path $zip)) {
-            throw "Expected archive $zip"
-          }
+          python scripts/check-windows-package.py "$env:RUNNER_TEMP\dist"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tests\windows-install.ps1 -Dist "$env:RUNNER_TEMP\dist"
 
   # Non-Nix distro packages must link against Ubuntu 24.04 glibc (2.39) and system libmpv2
   # rather than nixpkgs's /nix/store interpreter and RUNPATH.

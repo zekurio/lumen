@@ -21,7 +21,7 @@ Lumen uses whichever sign-in method your server offers.
 
 After sign-in, pick a profile and enter its PIN if it is locked. You can switch profiles later from the header avatar menu or **Settings → Profiles**.
 
-Lumen stores its refresh token in your desktop keyring through Secret Service. If no keyring daemon is running, you can still watch normally and sign in again on the next launch. **Sign out** in **Settings → Server** (or the avatar menu) clears the saved login.
+Lumen stores its refresh token in Windows Credential Manager, macOS Keychain or Linux Secret Service. If the credential store is unavailable, you can still watch normally and sign in again on the next launch. **Sign out** in **Settings → Server** (or the avatar menu) clears the saved login.
 
 ## Browse your library
 
@@ -31,9 +31,9 @@ Home follows the section order configured for your profile. Scroll vertically an
   <img src="images/home.png" width="840" alt="Lumen Home screen showing Tidewater in the hero banner and Continue Watching cards below." />
 </p>
 
-- **Search.** Press **Ctrl+K** (or click the search field in the header) to search across all libraries.
+- **Search.** Press **Ctrl+K** (**⌘K** on macOS) (or click the search field in the header) to search across all libraries.
 - **Libraries.** Open a library from the header to filter by genre or year, change sort order, or switch between grid and list views.
-- **Cards.** Click a poster or Continue Watching card to open details, or click the round play button over the artwork to start immediately. With a card focused, **Enter** opens details, **P** starts playback, and **Shift+F10** opens the same menu as a right-click.
+- **Cards.** Click a poster or Continue Watching card to open details, or click the round play button over the artwork to start immediately. With a card focused, **Enter** opens details, **P** starts playback, and **Shift+F10** (**Control+Return** on macOS) opens the same menu as a right-click.
 - **Details.** Add or remove from your watchlist, toggle favourite or watched state, switch files with **Change version**, and browse seasons and episodes horizontally. The episode row opens near your current episode. Cast, crew, and similar titles appear when Silo returns them.
 - **Pinned title bar.** As you scroll down a detail page, the title and **Play** or **Resume** button stay pinned under the header. Click the title to jump back to the top, or use the back arrow, **Alt+Left**, or **Escape** to return to the previous page.
 
@@ -60,16 +60,16 @@ The current software video renderer outputs SDR at up to 1920×1080. Higher-reso
 
 | Action | Shortcut |
 | --- | --- |
-| Search | `Ctrl+K` |
-| Go back | `Alt+Left` |
+| Search | `Ctrl+K` (macOS `⌘K`) |
+| Go back | `Alt+Left` (macOS also accepts `⌘[` and `⌘←`) |
 | Open focused item | `Enter` |
 | Play focused library title | `P` |
-| Card context menu | `Shift+F10` |
+| Card context menu | `Shift+F10` or the Menu key (macOS also accepts `Control+Return`) |
 | Play or pause | `Space` / `K` |
 | Seek back or forward 10 seconds | `Left` / `Right` |
 | Volume up or down | `Up` / `Down` |
 | Mute | `M` |
-| Full screen | `F` |
+| Full screen | `F` on all platforms, `F11` or `Alt+Enter` on Windows and Linux, `⌃⌘F` on macOS |
 | Audio tracks | `A` |
 | Subtitles | `C` |
 | Skip intro or credits | `S` |
@@ -80,7 +80,15 @@ The current software video renderer outputs SDR at up to 1920×1080. Higher-reso
 
 ## Local files
 
-Lumen keeps its configuration under `$XDG_CONFIG_HOME/lumen` (normally `~/.config/lumen`):
+| System | Configuration folder | Artwork cache |
+| --- | --- | --- |
+| Windows | `%APPDATA%\lumen` | `%LOCALAPPDATA%\lumen\cache\artwork` |
+| macOS | `~/Library/Application Support/dev.zekurio.Lumen` | `~/Library/Caches/dev.zekurio.Lumen/artwork` |
+| Linux | `~/.config/lumen` | `~/.cache/lumen/artwork` |
+
+On Windows, Lumen falls back to `%USERPROFILE%\AppData\Roaming` and `%USERPROFILE%\AppData\Local` if the corresponding AppData variable is missing. On macOS and Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` override the defaults with `$XDG_CONFIG_HOME/lumen` and `$XDG_CACHE_HOME/lumen/artwork`. macOS keeps using an existing `~/.config/lumen` until the Application Support folder exists.
+
+The configuration folder contains the following files.
 
 | Path | Contents |
 | --- | --- |
@@ -90,4 +98,4 @@ Lumen keeps its configuration under `$XDG_CONFIG_HOME/lumen` (normally `~/.confi
 
 Passwords, profile PINs, and refresh tokens are never written to these files. Refresh tokens live in your desktop keyring under `dev.zekurio.Lumen.silo`, scoped to the exact server URL.
 
-Cached poster and backdrop artwork is stored under `$XDG_CACHE_HOME/lumen/artwork` (normally `~/.cache/lumen/artwork`, bounded to 512 MiB). Presigned and token-bearing URLs are never written to disk.
+The artwork cache holds up to 512 MiB of posters and backdrops. Presigned and token-bearing URLs are never written to disk.

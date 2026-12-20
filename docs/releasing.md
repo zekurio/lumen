@@ -16,7 +16,7 @@ The workflow runs five steps:
    - `lumen-vX.Y.Z-x86_64.AppImage` (distro-agnostic, bundles `libmpv` and its non-system codecs via [scripts/package-appimage.sh](../scripts/package-appimage.sh))
    - `lumen-vX.Y.Z-x86_64-linux.tar.gz` (generic tarball with binary, desktop file, AppStream metainfo, icons, `LICENSE`, and `INSTALL.txt`)
    Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag, and [packaging/aur/PKGBUILD.in](../packaging/aur/PKGBUILD.in) provides a ready template for an AUR `lumen-bin` package.
-3. **Build Windows (`x86_64`).** Fetches the pinned, SHA-256-verified `libmpv` dev archive (`scripts/fetch-libmpv-windows.ps1`), builds `mpv.lib`, compiles `lumen.exe`, and packs `lumen.exe` + `libmpv-2.dll` into `lumen-vX.Y.Z-x86_64-windows.zip` (`scripts/package-windows.ps1`).
+3. **Build Windows (`x86_64`).** Fetch the pinned libmpv and LunarG Vulkan runtime archives, verify their SHA-256 digests and build the MSVC import library. Package Lumen, both DLLs and notices in a portable ZIP and a per-user NSIS installer. Signing applies to the app and setup EXE when configured.
 4. **Build macOS (`aarch64`).** Builds the standalone `Lumen.app` bundle via Nix (`nix build .#macos-app`, with `Info.plist`, `Lumen.icns`, `cacert.pem`, and relocated `Contents/Frameworks/` dylibs), signs it, and packages `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
 5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
 
@@ -79,5 +79,18 @@ Each platform script runs locally as well as in CI:
 - **Linux tarball:** `bash scripts/package-linux.sh 0.1.0 target/release/lumen dist`
 - **Linux `.deb`, `.rpm`, Arch `.pkg.tar.zst`:** `nix shell nixpkgs#nfpm -c bash scripts/package-linux-distros.sh 0.1.0 target/release/lumen dist`
 - **Linux AppImage (standard Linux host with `libmpv2`, `patchelf`, `file`):** `bash scripts/package-appimage.sh 0.1.0 target/release/lumen dist`
-- **Windows (PowerShell):** `scripts\fetch-libmpv-windows.ps1` then `scripts\package-windows.ps1 -Version 0.1.0 -Binary target\release\lumen.exe -MpvDir target\libmpv -OutDir dist`
+- **Windows x64.** Use PowerShell 7 with the MSVC toolchain, 7-Zip, Python 3.11+ and NSIS 3 (`makensis` on PATH). From the repository root run
+
+  ```powershell
+  .\scripts\fetch-libmpv-windows.ps1
+  $env:LUMEN_MPV_LIB_DIR = (Resolve-Path target\libmpv).Path
+  $env:PATH = "$env:LUMEN_MPV_LIB_DIR;$env:PATH"
+  cargo build --release --locked -j 1
+  $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+  .\scripts\package-windows.ps1 -Version $version -Binary target\release\lumen.exe -MpvDir $env:LUMEN_MPV_LIB_DIR -OutDir dist
+  python -m pip install --require-hashes -r packaging/windows/requirements.txt
+  python scripts/check-windows-package.py dist
+  ```
+
+  The ZIP and `-setup.exe` share the same payload. The pinned libmpv imports `vulkan-1.dll` even with software decoding. When updating the loader, use the x64 Components ZIP and digest from [LunarG](https://vulkan.lunarg.com/sdk/files.json) and retain its license. Windows CI verifies the Start Menu shortcut, compares the installed files to the ZIP and tests removal on a fresh runner.
 - **macOS (`Lumen.app`):** `nix build .#macos-app` (produces a self-contained `result/Lumen.app`)
