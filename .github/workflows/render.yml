@@ -72,11 +72,15 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: render all scenes at 1280x720 and 640x360
-        env:
-          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
         run: |
-          test -f "$VK_DRIVER_FILES"
-          ./tests/render.sh render-out
+          icd="$(find /usr/share/vulkan/icd.d /etc/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' 2>/dev/null | head -n 1 || true)"
+          if [[ -z "$icd" ]]; then
+            echo "Lavapipe ICD not found; available Vulkan ICDs:" >&2
+            ls -la /usr/share/vulkan/icd.d /etc/vulkan/icd.d 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using Lavapipe ICD: $icd"
+          VK_DRIVER_FILES="$icd" ./tests/render.sh render-out
 
       - name: upload rendered scenes
         if: failure() || (github.event_name == 'workflow_dispatch' && inputs.upload_artifacts)

@@ -51,6 +51,8 @@ The workflow converges on finishing an incomplete release instead of cutting a d
 
 Linux (`x86_64`) is the primary supported platform. Windows and macOS release archives are preview builds while platform integration items are tracked in [#1](https://github.com/zekurio/lumen/issues/1) (Windows) and [#2](https://github.com/zekurio/lumen/issues/2) (macOS).
 
+Lumen's own source code and binaries are licensed under the [MIT License](../LICENSE). Prebuilt Windows and macOS archives bundle upstream `libmpv` builds (LGPL/GPL depending on upstream build configuration); keep their upstream source references and notices alongside binary distributions.
+
 Signing and notarization are opt-in through repository secrets. When unset, Windows binaries remain unsigned and macOS bundles are ad-hoc signed so Apple Silicon can launch them locally.
 
 | Platform | Secret | Purpose |

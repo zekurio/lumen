@@ -72,6 +72,7 @@
 
         meta = {
           inherit description;
+          license = pkgs.lib.licenses.mit;
           mainProgram = manifest.name;
           platforms = [ system ];
         };

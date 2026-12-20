@@ -105,3 +105,7 @@ See the [User guide](docs/usage.md) for sign-in steps, playback controls, local 
 - [Releasing](docs/releasing.md) describes the release workflow, `changelog:*` PR labels, multi-platform packaging, and signing secrets.
 - [Security](SECURITY.md) explains how to report vulnerabilities privately.
 - [AGENTS.md](AGENTS.md) maps the codebase and links to upstream Silo playback docs.
+
+## License
+
+Lumen is released under the [MIT License](LICENSE). Bundled third-party `libmpv` libraries in Windows and macOS release archives remain under their own upstream licenses (LGPL/GPL).

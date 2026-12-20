@@ -22,6 +22,11 @@ New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
 try {
     $stagedExe = Join-Path $pkgDir "lumen.exe"
     Copy-Item -Force -Path $Binary -Destination $stagedExe
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    $licenseFile = Join-Path $repoRoot "LICENSE"
+    if (Test-Path $licenseFile) {
+        Copy-Item -Force -Path $licenseFile -Destination (Join-Path $pkgDir "LICENSE")
+    }
     Get-ChildItem -Path $MpvDir -Filter "*.dll" | ForEach-Object {
         Copy-Item -Force -Path $_.FullName -Destination (Join-Path $pkgDir $_.Name)
     }
