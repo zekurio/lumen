@@ -235,14 +235,14 @@ fn key_caps(t: &Theme) -> El {
         t,
         "Key caps",
         kit::samples([
-            Kbd::new("Ctrl K").build(t).key("kbd"),
+            Kbd::new(kbd::SEARCH_SHORTCUT).build(t).key("kbd"),
             Kbd::new("W").build(t),
             Kbd::new("Space").build(t),
             Kbd::new("Shift ←").build(t),
             tooltip,
             art(row()
                 .gap(space::S2)
-                .child(Kbd::new("Ctrl K").on_art(true).build(t))
+                .child(Kbd::new(kbd::SEARCH_SHORTCUT).on_art(true).build(t))
                 .child(Kbd::new("F").on_art(true).build(t))),
         ]),
     )

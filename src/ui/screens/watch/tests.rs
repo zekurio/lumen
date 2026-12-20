@@ -173,7 +173,7 @@ fn subtitle_search_keeps_keys_and_escape_inside_the_dialog() {
     assert!(rt.find("subtitle-save-2").is_some());
     rt.click("subtitle-language-input");
     press(&mut rt, typed("f"));
-    assert!(!screen(&rt).fullscreen);
+    assert!(!screen(&rt).is_fullscreen());
     assert!(
         rt.find("subtitle-save-2").is_none(),
         "clear results from the old language"
@@ -376,4 +376,83 @@ fn a_digit_jumps_to_that_tenth() {
     press(&mut rt, typed("5"));
     let length = session::duration(rt.state.catalog.item(BREAKWATER).unwrap());
     assert!((screen(&rt).position - length / 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn watch_chrome_reserves_leading_and_full_screen_top_insets() {
+    let mut rt = runtime(BREAKWATER);
+    let base_back = rt.presented("back").expect("back").0;
+    let base_corner = rt.presented("watch-corner").expect("corner").0;
+
+    let mut insets = rune::ChromeInsets::default();
+    insets.leading = 78.0;
+    rt.set_chrome_insets(insets);
+    rt.frame(0.5);
+    let inset_back = rt.presented("back").expect("back").0;
+    assert!(
+        inset_back[0] >= insets.leading,
+        "watch back x={} must clear leading inset {}",
+        inset_back[0],
+        insets.leading
+    );
+    assert!(inset_back[0] > base_back[0]);
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(rt.find(k).is_none(), "{k} hidden with native insets");
+    }
+
+    let mut fs_insets = rune::ChromeInsets::default();
+    fs_insets.top = 40.0;
+    rt.set_chrome_insets(fs_insets);
+    rt.frame(0.5);
+    let shifted_back = rt.presented("back").expect("back").0;
+    let shifted_corner = rt.presented("watch-corner").expect("corner").0;
+    assert!((shifted_back[1] - (base_back[1] + 40.0)).abs() < 1.0);
+    assert!((shifted_corner[1] - (base_corner[1] + 40.0)).abs() < 1.0);
+}
+
+#[test]
+fn os_driven_fullscreen_stays_in_sync_with_escape_and_toggle() {
+    let mut rt = runtime(BREAKWATER);
+    assert!(!screen(&rt).is_fullscreen());
+
+    // Simulate clicking macOS green traffic light or native Enter Full Screen.
+    rt.set_full_screen(true);
+    rt.frame(0.0);
+    assert!(screen(&rt).is_fullscreen());
+
+    // Escape exits full screen without leaving the player.
+    press(&mut rt, Key::Escape);
+    assert!(!screen(&rt).is_fullscreen());
+    assert_eq!(rt.state.route, Route::Player(BREAKWATER.to_owned()));
+
+    // Simulate OS confirming exit, then Escape leaves the player.
+    rt.set_full_screen(false);
+    rt.frame(0.0);
+    assert!(!screen(&rt).is_fullscreen());
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn ctrl_cmd_f_toggles_fullscreen_alongside_f() {
+    let mut rt = runtime(BREAKWATER);
+    assert!(!screen(&rt).is_fullscreen());
+    let ctrl_cmd = Mods {
+        ctrl: true,
+        cmd: true,
+        logo: true,
+        ..Mods::NONE
+    };
+    rt.key(KeyEvent {
+        key: Key::Command('f'),
+        mods: ctrl_cmd,
+    });
+    rt.frame(0.0);
+    assert!(screen(&rt).is_fullscreen());
+    rt.key(KeyEvent {
+        key: Key::Command('f'),
+        mods: ctrl_cmd,
+    });
+    rt.frame(0.0);
+    assert!(!screen(&rt).is_fullscreen());
 }

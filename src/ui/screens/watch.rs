@@ -4,6 +4,7 @@
 //! catalogue uses the stand-in clock and still artwork.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 #[cfg(any(debug_assertions, test))]
 use std::time::Duration;
 
@@ -77,9 +78,12 @@ pub struct Screen {
     pub last_activity: f64,
     /// The pointer rests on the top bar or the control bar, which keeps them showing.
     pub over_controls: bool,
-    /// The page asked for full screen. Rune answers whether the window is full screen only
-    /// while drawing, so the page keeps its own request to undo it.
-    pub fullscreen: bool,
+    /// Current full-screen state, kept in sync with `cx.is_full_screen()` on every OS
+    /// transition (such as macOS's green traffic light or `Ctrl+Cmd+F`) and updated when Lumen
+    /// requests a change.
+    pub fullscreen: Cell<bool>,
+    /// Last `cx.is_full_screen()` value reported by Rune, used to detect OS-driven changes.
+    os_fullscreen: Cell<bool>,
     #[cfg(any(debug_assertions, test))]
     pub clock: StandIn,
     pub skipped_intro: bool,
@@ -100,7 +104,8 @@ impl Default for Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
-            fullscreen: false,
+            fullscreen: Cell::new(false),
+            os_fullscreen: Cell::new(false),
             #[cfg(any(debug_assertions, test))]
             clock: StandIn::default(),
             skipped_intro: false,
@@ -138,12 +143,30 @@ impl Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
-            fullscreen: self.fullscreen,
+            fullscreen: self.fullscreen.clone(),
+            os_fullscreen: self.os_fullscreen.clone(),
             #[cfg(any(debug_assertions, test))]
             clock: StandIn::default(),
             skipped_intro: false,
             picture_height: self.picture_height,
         }
+    }
+
+    pub(crate) fn is_fullscreen(&self) -> bool {
+        self.fullscreen.get()
+    }
+
+    /// Reconciles local full-screen state with Rune's `cx.is_full_screen()` whenever the OS
+    /// transitions in or out of full screen.
+    pub(super) fn sync_fullscreen(&self, os_full: bool) {
+        if os_full != self.os_fullscreen.replace(os_full) {
+            self.fullscreen.set(os_full);
+        }
+    }
+
+    /// Clears full-screen tracking and reports whether full screen needs to be exited.
+    pub(super) fn take_fullscreen(&self) -> bool {
+        self.fullscreen.replace(false) || self.os_fullscreen.get()
     }
 }
 
@@ -244,6 +267,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let night = night(s);
     let t = &night;
     let (w, h) = (cx.window_width(), cx.window_height());
+    let insets = cx.chrome_insets();
+    let full = cx.is_full_screen();
+    s.screens.watch.sync_fullscreen(full);
     if !s.is_demo()
         && s.client.is_some()
         && let Some(pending) = live::pending(s, t, cx, w, h)
@@ -260,7 +286,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         return unknown(t, cx, w, h);
     };
     let screen = screen_for(s, item);
-    let p = playback(s, item, &screen, cx.is_full_screen());
+    let p = playback(s, item, &screen, full);
     let c = &screen.chrome;
     let on = on_action(act);
     let badges: Vec<&str> = s
@@ -269,6 +295,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .into_iter()
         .map(|b| b.label())
         .collect();
+    let top_band = TOP_BAND + insets.top;
     let mut root = el()
         .key("watch")
         .size(w, h)
@@ -282,7 +309,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 && on_key(s, key, tx)
         })
         .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {
-            pointer_moved(s, e.window_y, h, tx)
+            pointer_moved(s, e.window_y, top_band, h, tx)
         })
         .on_hover_change(|s: &mut State, inside: bool, _: &mut Tx| {
             if !inside {
@@ -294,11 +321,11 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         } else {
             picture(t, item, w, h)
         })
-        .child(drag_band(w))
+        .child(drag_band(w, insets.top))
         .child(
             el().key("watch-canvas")
-                .absolute(0., TOP_BAND)
-                .size(w, (h - TOP_BAND - BAR_INSET - BAR_H).max(0.))
+                .absolute(0., top_band)
+                .size(w, (h - top_band - BAR_INSET - BAR_H).max(0.))
                 .on_background_press(|s: &mut State, tx: &mut Tx| {
                     if s.screens.watch.chrome.open.is_some() {
                         act(s, Action::Open(None), tx);
@@ -308,7 +335,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 })
                 .on_double_press(|s: &mut State, tx: &mut Tx| act(s, Action::Fullscreen, tx)),
         )
-        .child(player::chrome(t, &p, c, w, h, &on).absolute(0.0, 0.0))
+        .child(player::chrome_with_insets(t, &p, c, w, h, insets, &on).absolute(0.0, 0.0))
         .child(fade(
             corner(t, cx, if s.is_demo() { &badges } else { &[] }, w),
             c.visible,
@@ -348,30 +375,38 @@ fn picture(t: &Theme, item: &Item, w: f32, h: f32) -> El {
 }
 
 /// The top of the window, under the top bar's controls, moves the window.
-fn drag_band(w: f32) -> El {
+fn drag_band(w: f32, top_inset: f32) -> El {
     el().key("watch-drag")
-        .size(w, TOP_BAND)
+        .size(w, TOP_BAND + top_inset)
         .absolute(0.0, 0.0)
         .window_drag()
 }
 
 /// The top right corner: the technical badges, then the window buttons.
 fn corner(t: &Theme, cx: &mut Cx<State>, badges: &[&str], w: f32) -> El {
+    let insets = cx.chrome_insets();
+    let pad_right = if insets.trailing > 0.0 {
+        12.0_f32.max(insets.trailing + 12.0)
+    } else {
+        12.0
+    };
     let mut end = row().gap(6.0).items_center();
     if w >= NARROW_BELOW {
         for b in badges {
             end = end.child(Badge::new(b).on_art(true).build(t));
         }
     }
-    end = end.child(shell::window_buttons(t, cx, true).ml(6.0));
+    if let Some(buttons) = shell::window_buttons(t, cx, true) {
+        end = end.child(buttons.ml(6.0));
+    }
     row()
         .key("watch-corner")
         .w(w)
         .h(48.0)
-        .pr(12.0)
+        .pr(pad_right)
         .justify_end()
         .items_center()
-        .absolute(0.0, 14.0)
+        .absolute(0.0, 14.0 + insets.top)
         .child(end)
 }
 
@@ -385,6 +420,7 @@ fn fade(el: El, visible: bool) -> El {
 
 /// An id that names nothing the player can play.
 fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
+    let top_inset = cx.chrome_insets().top;
     let back = Button::new("Go back")
         .on_art(true)
         .icon(&icons::ARROW_LEFT)
@@ -394,7 +430,7 @@ fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
     el().key("watch-unknown")
         .size(w, h)
         .fill(crate::theme::VIDEO_BLACK)
-        .child(drag_band(w))
+        .child(drag_band(w, top_inset))
         .child(
             col()
                 .size(w, h)
@@ -425,9 +461,9 @@ fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
 
 /// The pointer moved over the window: the controls come back, and they stay while the pointer
 /// rests on the top bar or the control bar.
-fn pointer_moved(s: &mut State, y: f32, h: f32, tx: &mut Tx) {
+fn pointer_moved(s: &mut State, y: f32, top_band: f32, h: f32, tx: &mut Tx) {
     let w = &mut s.screens.watch;
-    w.over_controls = y < TOP_BAND || y > h - BAR_INSET - BAR_H - 8.0;
+    w.over_controls = y < top_band || y > h - BAR_INSET - BAR_H - 8.0;
     activity(s, tx);
 }
 
@@ -496,9 +532,9 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
         }
         Action::Back => leave(s, tx),
         Action::Fullscreen => {
-            let w = &mut s.screens.watch;
-            w.fullscreen = !w.fullscreen;
-            tx.set_full_screen(w.fullscreen);
+            let next = !s.screens.watch.is_fullscreen();
+            s.screens.watch.fullscreen.set(next);
+            tx.set_full_screen(next);
         }
         Action::PictureInPicture => s
             .toasts
@@ -563,6 +599,13 @@ fn switch(s: &mut State, to: String, tx: &mut Tx) {
 /// Closes the player: writes where playback stopped and returns to where it came from, or to
 /// Home.
 fn leave(s: &mut State, tx: &mut Tx) {
+    leave_for_route(s, tx);
+    s.back_or_home();
+}
+
+/// Cleans up the active player state before switching to another route (such as from the native
+/// menu bar) without changing `s.route` or `s.history`.
+pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
     if let Some(id) = s.screens.watch.id.take()
         && s.is_demo()
     {
@@ -570,10 +613,92 @@ fn leave(s: &mut State, tx: &mut Tx) {
         session::record(&mut s.catalog, &id, s.screens.watch.position);
     }
     s.screens.watch.chrome = Chrome::default();
-    if std::mem::take(&mut s.screens.watch.fullscreen) {
+    if s.screens.watch.take_fullscreen() {
         tx.set_full_screen(false);
     }
-    s.back_or_home();
+}
+
+/// Snapshot of the active player's state for the native menu bar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MenuInfo {
+    pub paused: bool,
+    pub muted: bool,
+    pub speed_hundredths: u16,
+    pub has_previous: bool,
+    pub has_next: bool,
+    pub audio: Vec<String>,
+    pub active_audio: usize,
+    pub subtitles: Vec<(String, bool)>,
+    pub active_subtitle: Option<usize>,
+}
+
+fn format_track(label: &str, detail: &str, fallback_index: usize) -> String {
+    let label = label.trim();
+    let detail = detail.trim();
+    if label.is_empty() {
+        format!("Track {}", fallback_index + 1)
+    } else if detail.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label} ({detail})")
+    }
+}
+
+/// Current playback metadata for the native menu bar, or `None` when not on the player route.
+pub(crate) fn menu_info(s: &State) -> Option<MenuInfo> {
+    let id = routed(s)?;
+    let item = if s.is_demo() {
+        session::playable(&s.catalog, id)
+    } else {
+        s.catalog.item(id)
+    }?;
+    let w = screen_for(s, item);
+    let version = session::version(item);
+    let (previous, next) = session::neighbours(&s.catalog, item);
+    let info = s.player.as_ref().and_then(|p| p.info.as_ref());
+    let audio = session::audio_tracks(version)
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| format_track(&t.label, &t.detail, i))
+        .collect();
+    let subtitles = session::subtitle_tracks(version, info.map(|i| i.subtitle_tracks.as_slice()))
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| (format_track(&t.label, &t.detail, i), !t.unavailable))
+        .collect();
+    Some(MenuInfo {
+        paused: w.paused,
+        muted: w.muted,
+        speed_hundredths: (w.speed * 100.0).round().clamp(0.0, u16::MAX as f32) as u16,
+        has_previous: previous.is_some(),
+        has_next: next.is_some(),
+        audio,
+        active_audio: w.audio,
+        subtitles,
+        active_subtitle: w.subtitle,
+    })
+}
+
+/// Runs a player action from outside the watch view (such as the native menu bar).
+pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) {
+    act(s, action, tx);
+}
+
+/// Skips forward or backward by the standard seek step.
+pub(crate) fn skip(s: &mut State, forward: bool, tx: &mut Tx) {
+    act(s, Action::SeekBy(if forward { SKIP } else { -SKIP }), tx);
+}
+
+/// Raises or lowers playback volume by one step, unmuting when raising from mute.
+pub(crate) fn step_volume(s: &mut State, up: bool, tx: &mut Tx) {
+    let w = &s.screens.watch;
+    let level = if w.muted { 0.0 } else { w.volume };
+    let next = if up {
+        (level + VOLUME_STEP).min(1.0)
+    } else {
+        (level - VOLUME_STEP).max(0.0)
+    };
+    act(s, Action::SetVolume(next), tx);
 }
 
 /// The item came to its end: the next episode starts, or the page closes.
@@ -603,6 +728,15 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
+    if crate::ui::kit::controls::kbd::is_fullscreen_chord(key) {
+        let now = tx.clock();
+        ensure(s, now);
+        if s.screens.watch.id.is_some() && !s.player.as_ref().is_some_and(|p| p.error.is_some()) {
+            act(s, Action::Fullscreen, tx);
+            return true;
+        }
+        return false;
+    }
     if key.mods.cmd || key.mods.ctrl || key.mods.alt || key.mods.logo {
         return false;
     }
@@ -628,7 +762,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if w.chrome.open.is_some() {
                 Action::Open(None)
-            } else if w.fullscreen {
+            } else if w.is_fullscreen() {
                 Action::Fullscreen
             } else {
                 Action::Back

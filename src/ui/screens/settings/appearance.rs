@@ -197,7 +197,11 @@ fn copy_theme(s: &mut State, tx: &mut Tx) {
 fn open_folder(s: &mut State, tx: &mut Tx) {
     let Some(dir) = themefile::themes_dir() else {
         s.toasts.push(
-            Toast::error("Lumen could not find your config folder. Set HOME and try again."),
+            Toast::error(if cfg!(target_os = "macos") {
+                "Lumen could not find your Application Support folder. Set HOME and try again."
+            } else {
+                "Lumen could not find your config folder. Set HOME and try again."
+            }),
             tx,
         );
         return;
@@ -239,7 +243,8 @@ fn depth_text(depth: f32) -> String {
     format!("{depth:.2}")
 }
 
-/// `~/.config/lumen/themes` for a folder under the home folder.
+/// `~/...` for a folder under the home folder (such as `~/.config/lumen/themes` on Linux or
+/// `~/Library/Application Support/dev.zekurio.Lumen/themes` on macOS).
 fn display_dir(dir: &std::path::Path) -> String {
     if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         && let Ok(rest) = dir.strip_prefix(&home)
@@ -653,9 +658,14 @@ fn files(s: &State, t: &Theme) -> El {
             "Themes are small text files in {}. Changes apply as you save.",
             display_dir(&dir)
         ),
-        None => "Lumen could not find your config folder, so it cannot read theme files. Set \
-                 HOME and start Lumen again."
-            .to_owned(),
+        None => if cfg!(target_os = "macos") {
+            "Lumen could not find your Application Support folder, so it cannot read theme files. \
+             Set HOME and start Lumen again."
+        } else {
+            "Lumen could not find your config folder, so it cannot read theme files. Set \
+             HOME and start Lumen again."
+        }
+        .to_owned(),
     };
     let mut buttons = row()
         .w_full()

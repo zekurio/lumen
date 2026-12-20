@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -89,6 +90,14 @@ fn cstring(text: &str) -> Result<CString, String> {
     CString::new(text).map_err(|_| "Invalid NUL in a media parameter.".into())
 }
 
+/// Resolves a PEM CA bundle shipped inside a macOS app bundle (`Contents/Resources/cacert.pem`)
+/// relative to the running executable (`Contents/MacOS/lumen`).
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn bundled_ca_file(exe: &Path) -> Option<PathBuf> {
+    let candidate = exe.parent()?.parent()?.join("Resources").join("cacert.pem");
+    candidate.is_file().then_some(candidate)
+}
+
 pub struct Mpv {
     core: NonNull<Handle>,
     renderer: Option<Renderer>,
@@ -136,6 +145,15 @@ impl Mpv {
             (c"keep-open", c"no"),
         ] {
             mpv.option(name, value)?;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(ca) = std::env::current_exe()
+            .ok()
+            .as_deref()
+            .and_then(bundled_ca_file)
+            && let Some(path) = ca.to_str()
+        {
+            mpv.option(c"tls-ca-file", &cstring(path)?)?;
         }
         #[cfg(test)]
         mpv.option(c"ao", c"null")?;
@@ -657,6 +675,20 @@ mod tests {
         let mpv = Mpv::new().expect("libmpv starts");
         assert!(mpv.property(c"mpv-version").unwrap().starts_with("mpv "));
         assert_eq!(mpv.property(c"no-such-property"), None);
+    }
+
+    #[test]
+    fn bundled_ca_file_resolves_app_bundle_resources() {
+        let root = std::env::temp_dir().join(format!("lumen-ca-{}", uuid::Uuid::new_v4()));
+        let exe = root.join("Lumen.app/Contents/MacOS/lumen");
+        let ca = root.join("Lumen.app/Contents/Resources/cacert.pem");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        assert_eq!(bundled_ca_file(&exe), None);
+
+        std::fs::create_dir_all(ca.parent().unwrap()).unwrap();
+        std::fs::write(&ca, "-----BEGIN CERTIFICATE-----\n").unwrap();
+        assert_eq!(bundled_ca_file(&exe), Some(ca));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 

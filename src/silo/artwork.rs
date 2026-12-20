@@ -299,24 +299,32 @@ fn cache_root() -> Option<PathBuf> {
     if rune::is_headless() {
         return None;
     }
-    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME")
-        && !xdg.is_empty()
-    {
-        return Some(PathBuf::from(xdg).join("lumen"));
-    }
-    // In unit tests, do not pollute the user's real ~/.cache unless XDG_CACHE_HOME is set.
+    let xdg = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    // In unit tests, do not pollute the user's real cache directory unless XDG_CACHE_HOME is set.
     #[cfg(test)]
-    {
-        None
-    }
+    let home = None;
     #[cfg(not(test))]
-    {
-        let home = std::env::var("HOME").ok()?;
-        if home.is_empty() {
-            return None;
-        }
-        Some(PathBuf::from(home).join(".cache").join("lumen"))
+    let home = std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    resolve_cache_root(xdg, home, cfg!(target_os = "macos"))
+}
+
+fn resolve_cache_root(
+    xdg_cache_home: Option<PathBuf>,
+    home: Option<PathBuf>,
+    macos: bool,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_cache_home {
+        return Some(xdg.join("lumen"));
     }
+    let home = home?;
+    if macos {
+        return Some(home.join("Library").join("Caches").join(crate::ID));
+    }
+    Some(home.join(".cache").join("lumen"))
 }
 
 /// 128-bit opaque hex cache key from `(base, url)` using two independent 64-bit FNV-1a passes.
@@ -691,5 +699,24 @@ mod tests {
         cache.complete(&failed, 0);
         assert!(cache.entries["4"].retry.is_some());
         assert_eq!(cache.bytes, 3 * BUDGET / 4);
+    }
+
+    #[test]
+    fn cache_root_uses_macos_caches_and_respects_xdg_override() {
+        let home = PathBuf::from("/Users/lena");
+        let xdg = PathBuf::from("/tmp/lumen-xdg-cache");
+        assert_eq!(
+            resolve_cache_root(None, Some(home.clone()), true),
+            Some(home.join("Library").join("Caches").join(crate::ID))
+        );
+        assert_eq!(
+            resolve_cache_root(Some(xdg.clone()), Some(home.clone()), true),
+            Some(xdg.join("lumen"))
+        );
+        assert_eq!(
+            resolve_cache_root(None, Some(home.clone()), false),
+            Some(home.join(".cache").join("lumen"))
+        );
+        assert_eq!(resolve_cache_root(None, None, true), None);
     }
 }

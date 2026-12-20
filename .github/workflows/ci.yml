@@ -109,7 +109,7 @@ jobs:
         run: cargo audit
 
   macos:
-    name: macos (compile check)
+    name: macos (clippy, test, release check)
     runs-on: macos-latest
     timeout-minutes: 35
 
@@ -126,15 +126,21 @@ jobs:
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
+          components: clippy
 
       - name: cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: check debug, release, and test compilation
+      - name: run clippy
+        run: cargo clippy --locked -j 2 --all-targets -- -D warnings
+
+      - name: run tests
+        run: cargo test --locked -j 2
+
+      - name: check release build and release tests
         run: |
-          cargo check --locked -j 2
           cargo check --release --locked -j 2
-          cargo test --locked -j 2 --no-run
+          cargo check --release --tests --locked -j 2
 
   windows:
     name: windows (compile check)

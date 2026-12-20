@@ -38,8 +38,12 @@ concurrency:
 
 jobs:
   nix:
-    name: nix flake and package
-    runs-on: ubuntu-latest
+    name: nix (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
     steps:
@@ -60,18 +64,38 @@ jobs:
         uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
 
       - name: check nix flake
-        run: nix flake check --print-build-logs
+        run: nix flake check --all-systems --print-build-logs
 
       - name: verify dev shell
         run: |
-          # $LAVAPIPE_ICD is defined inside the Nix dev shell.
+          # $LAVAPIPE_ICD is defined inside the Nix dev shell on Linux.
           # shellcheck disable=SC2016
           nix develop --command bash -c '
             set -euo pipefail
             cargo --version
             pkg-config --modversion mpv
-            test -f "$LAVAPIPE_ICD"
+            if [ "$(uname -s)" = Linux ]; then
+              test -f "$LAVAPIPE_ICD"
+            fi
           '
 
       - name: build release package
         run: nix build --print-build-logs
+
+      - name: build and verify standalone macOS app bundle
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          nix build .#macos-app --print-build-logs -o result-macos-app
+          test -f result-macos-app/Lumen.app/Contents/Info.plist
+          test -f result-macos-app/Lumen.app/Contents/Resources/Lumen.icns
+          test -f result-macos-app/Lumen.app/Contents/Resources/cacert.pem
+          test -f result-macos-app/Lumen.app/Contents/Frameworks/libmpv.2.dylib
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp -R result-macos-app/Lumen.app "$stage/Lumen.app"
+          chmod -R u+w "$stage/Lumen.app"
+          find "$stage/Lumen.app/Contents/Frameworks" -type f -name '*.dylib' -print0 | \
+            xargs -0 -n 1 /usr/bin/codesign --force --sign -
+          /usr/bin/codesign --force --sign - "$stage/Lumen.app"
+          /usr/bin/codesign --verify --deep --strict "$stage/Lumen.app"

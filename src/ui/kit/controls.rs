@@ -12,7 +12,7 @@ use crate::ui::font;
 mod avatar;
 mod chip;
 mod field;
-mod kbd;
+pub mod kbd;
 mod segmented;
 mod setting;
 mod sidenav;

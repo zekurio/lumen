@@ -39,7 +39,30 @@ fn press(el: El, on: &OnAction, action: Action) -> El {
 /// The bar over the top of the picture: back, the title over the episode line, then the
 /// technical badges. `w` is the window's width.
 pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
+    top_bar_with_insets(t, p, w, rune::ChromeInsets::default(), on)
+}
+
+/// [`top_bar`] with window chrome insets for native controls (macOS traffic lights) and the
+/// revealed macOS full-screen menu bar.
+pub fn top_bar_with_insets(
+    t: &Theme,
+    p: &Playback,
+    w: f32,
+    insets: rune::ChromeInsets,
+    on: &OnAction,
+) -> El {
     let narrow = w < NARROW_BELOW;
+    let pad_left = if insets.leading > 0.0 {
+        20.0_f32.max(insets.leading + 12.0)
+    } else {
+        20.0
+    };
+    let pad_right = if insets.trailing > 0.0 {
+        20.0_f32.max(insets.trailing + 12.0)
+    } else {
+        20.0
+    };
+    let pad_top = 16.0 + insets.top;
     let back = press(
         controls::sized(t, &icons::ARROW_LEFT, "Back", 40.0, 24.0, false),
         on,
@@ -77,11 +100,13 @@ pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
     let shade = |a: f32| crate::theme::VIDEO_BLACK.alpha(a);
     row()
         .key("top-bar")
-        .size(w, TOP_H)
+        .size(w, TOP_H + insets.top)
         .items_start()
         .gap(12.0)
-        .px(20.0)
-        .py(16.0)
+        .pl(pad_left)
+        .pr(pad_right)
+        .pt(pad_top)
+        .pb(16.0)
         .linear_gradient(
             std::f32::consts::PI,
             [
@@ -181,6 +206,19 @@ fn button_from_right(p: &Playback, panel: Panel) -> f32 {
 /// The app fades the bars by setting `c.visible`: false once [`Chrome::should_hide`] holds,
 /// true on [`Action::Activity`] and on any key.
 pub fn chrome(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction) -> El {
+    chrome_with_insets(t, p, c, w, h, rune::ChromeInsets::default(), on)
+}
+
+/// [`chrome`] with window chrome insets for native controls and the macOS full-screen menu bar.
+pub fn chrome_with_insets(
+    t: &Theme,
+    p: &Playback,
+    c: &Chrome,
+    w: f32,
+    h: f32,
+    insets: rune::ChromeInsets,
+    on: &OnAction,
+) -> El {
     let narrow = w < NARROW_BELOW;
     let bar_w = w - 2.0 * INSET;
     let bar_y = h - INSET - BAR_H;
@@ -201,7 +239,9 @@ pub fn chrome(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction
             keys(s, Action::Activity, tx);
             false
         })
-        .child(fade(top_bar(t, p, w, on).absolute(0.0, 0.0)))
+        .child(fade(
+            top_bar_with_insets(t, p, w, insets, on).absolute(0.0, 0.0),
+        ))
         .child(fade(
             bottom_bar(t, p, c, bar_w, narrow, on).absolute(INSET, bar_y),
         ));
@@ -226,7 +266,7 @@ pub fn chrome(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction
         let x = (center - LIST_W / 2.0).clamp(INSET, (w - INSET - LIST_W).max(INSET));
         // A short window scrolls a long list instead of pushing it off the top. The first row
         // of the top bar stays clear, so Back and the window buttons can still be pressed.
-        let room = (bar_y - 2.0 * INSET - LIST_TOP).max(ROW_MIN);
+        let room = (bar_y - 2.0 * INSET - (LIST_TOP + insets.top)).max(ROW_MIN);
         let content = col()
             .max_h(room - 10.0)
             .min_h(0.0)

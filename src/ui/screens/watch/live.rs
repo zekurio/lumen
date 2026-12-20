@@ -31,7 +31,7 @@ pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
         .is_some_and(|p| Some(p.id.as_str()) != routed(s) || s.is_demo())
     {
         retire(s);
-        if routed(s).is_none() && std::mem::take(&mut s.screens.watch.fullscreen) {
+        if routed(s).is_none() && s.screens.watch.take_fullscreen() {
             tx.set_full_screen(false);
         }
     }
@@ -324,11 +324,12 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
             .child(text("Opening video…").font(font::BODY).color(t.on_ink_2))
             .child(back);
     }
+    let top_inset = cx.chrome_insets().top;
     Some(
         el().size(w, h)
             .fill(crate::theme::VIDEO_BLACK)
             .child(body)
-            .child(drag_band(w))
+            .child(drag_band(w, top_inset))
             .child(corner(t, cx, &[], w)),
     )
 }

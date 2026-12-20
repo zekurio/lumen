@@ -333,20 +333,50 @@ fn short(x: f32) -> String {
     }
 }
 
-/// `$XDG_CONFIG_HOME/lumen/themes`, else `~/.config/lumen/themes`.
+/// The themes folder inside [`config_dir`].
 pub fn themes_dir() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("themes"))
 }
 
+/// Resolves Lumen's configuration directory:
+/// - `$XDG_CONFIG_HOME/lumen` when `XDG_CONFIG_HOME` is explicitly set to an absolute path.
+/// - On macOS: `~/Library/Application Support/dev.zekurio.Lumen`, falling back to an existing
+///   `~/.config/lumen` directory so prior dev setups keep working until migrated.
+/// - Elsewhere: `~/.config/lumen`.
 pub(crate) fn config_dir() -> Option<PathBuf> {
     let absolute = |var: &str| {
         std::env::var_os(var)
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
-    absolute("XDG_CONFIG_HOME")
-        .or_else(|| absolute("HOME").map(|home| home.join(".config")))
-        .map(|dir| dir.join("lumen"))
+    resolve_config_dir(
+        absolute("XDG_CONFIG_HOME"),
+        absolute("HOME"),
+        cfg!(target_os = "macos"),
+    )
+}
+
+fn resolve_config_dir(
+    xdg_config_home: Option<PathBuf>,
+    home: Option<PathBuf>,
+    macos: bool,
+) -> Option<PathBuf> {
+    if let Some(xdg) = xdg_config_home {
+        return Some(xdg.join("lumen"));
+    }
+    let home = home?;
+    if macos {
+        let app_support = home
+            .join("Library")
+            .join("Application Support")
+            .join(crate::ID);
+        let legacy = home.join(".config").join("lumen");
+        if !app_support.exists() && legacy.is_dir() {
+            return Some(legacy);
+        }
+        return Some(app_support);
+    }
+    Some(home.join(".config").join("lumen"))
 }
 
 /// Only the real desktop launch imports preferences. Headless scenes may
@@ -1197,5 +1227,50 @@ depth = 0.150
         assert_eq!(short(0.0), "0");
         assert_eq!(short(262.0), "262");
         assert_eq!(short(0.0123), "0.0123");
+    }
+
+    #[test]
+    fn macos_config_dir_uses_application_support_with_xdg_override_and_legacy_fallback() {
+        let root = TempDir::new("macos-config");
+        let home = root.0.clone();
+        let xdg = home.join("custom-xdg");
+        let app_support = home
+            .join("Library")
+            .join("Application Support")
+            .join(crate::ID);
+        let legacy = home.join(".config").join("lumen");
+
+        // Fresh macOS install uses Application Support.
+        assert_eq!(
+            resolve_config_dir(None, Some(home.clone()), true),
+            Some(app_support.clone())
+        );
+
+        // Explicit XDG_CONFIG_HOME override wins on both macOS and Linux.
+        assert_eq!(
+            resolve_config_dir(Some(xdg.clone()), Some(home.clone()), true),
+            Some(xdg.join("lumen"))
+        );
+        assert_eq!(
+            resolve_config_dir(Some(xdg.clone()), Some(home.clone()), false),
+            Some(xdg.join("lumen"))
+        );
+
+        // Existing ~/.config/lumen on macOS is preserved when Application Support does not exist.
+        std::fs::create_dir_all(&legacy).unwrap();
+        assert_eq!(
+            resolve_config_dir(None, Some(home.clone()), true),
+            Some(legacy.clone())
+        );
+
+        // Once Application Support exists, macOS prefers it over legacy ~/.config/lumen.
+        std::fs::create_dir_all(&app_support).unwrap();
+        assert_eq!(
+            resolve_config_dir(None, Some(home.clone()), true),
+            Some(app_support)
+        );
+
+        // Non-macOS keeps ~/.config/lumen.
+        assert_eq!(resolve_config_dir(None, Some(home), false), Some(legacy));
     }
 }

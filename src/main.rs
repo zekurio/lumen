@@ -72,16 +72,22 @@ fn scenes() -> &'static [app::Scene] {
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    if !rune::is_headless() {
+        rune::set_gpu_memory_policy(rune::GpuMemoryPolicy::Performance);
+        rune::prewarm_gpu();
+    }
     rune::set_app_id(ID);
     if !rune::is_headless() {
         ui::screens::start::prepare();
     }
+    #[cfg(not(target_os = "macos"))]
     if let Err(why) =
         rune::set_app_icon(include_bytes!("../assets/logo/lumen-icon-256.png").as_slice())
     {
         eprintln!("lumen: {why}");
     }
-    App::new(AppSpec::<State> {
+    let mut app = App::new(AppSpec::<State> {
         #[cfg(any(debug_assertions, test))]
         scenes: scenes(),
         fonts: ui::font::FILES,
@@ -91,7 +97,16 @@ fn main() {
         on_key: Some(app::on_key),
         ..AppSpec::new(NAME, SIZE, State::default, ui::view)
     })
-    .init_send(app::Boot::prewarm, app::Boot::into_state)
+    .standard_menus();
+    let handle = app.handle();
+    for item in app::menu::initial_items() {
+        app = app.menu_item(item);
+    }
+    app.init_send(app::Boot::prewarm, move |boot| {
+        let mut state = boot.into_state();
+        state.menu.attach(handle);
+        state
+    })
     .present_mode(rune::wgpu::PresentMode::Mailbox)
     .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
     .prewarm_effects(rune::PrewarmEffects::ISOLATION)
@@ -102,11 +117,13 @@ fn main() {
         false
     })
     .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
-    // The header is the title bar. Lumen draws its own three window buttons in it, and hides
-    // them where the window manager draws a frame or tiles the window.
+    // The header is the title bar. macOS keeps its native traffic lights; elsewhere Lumen draws
+    // its own three window buttons and hides them where the window manager draws a frame or
+    // tiles the window.
     .titlebar(
         rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
-            .controls(false)
+            .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
+            .controls(cfg!(target_os = "macos"))
             .own_frame(true),
     )
     .run();

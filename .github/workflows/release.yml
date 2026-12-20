@@ -317,7 +317,7 @@ jobs:
     name: build macos (aarch64)
     needs: [preflight]
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: checkout release commit
@@ -326,19 +326,19 @@ jobs:
           persist-credentials: false
           ref: ${{ needs.preflight.outputs.ref }}
 
-      - name: install libmpv and dylibbundler
-        run: brew install mpv dylibbundler
-
-      - name: set up rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - name: install nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
-          toolchain: stable
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            ${{ vars.NIX_EXTRA_SUBSTITUTERS != '' && format('extra-substituters = {0}', vars.NIX_EXTRA_SUBSTITUTERS) || '' }}
+            ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS != '' && format('extra-trusted-public-keys = {0}', vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS) || '' }}
 
-      - name: cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: set up magic nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
 
-      - name: build release binary
-        run: cargo build --release --locked -j 2
+      - name: build standalone macOS app bundle
+        run: nix build .#macos-app --print-build-logs -o result-macos-app
 
       - name: import macOS signing certificate (when configured)
         env:
@@ -363,14 +363,69 @@ jobs:
           security list-keychains -d user -s "$keychain" login.keychain-db
           rm -f "$cert_p12"
 
-      - name: package macOS app bundle, DMG, and zip
+      - name: sign, package DMG and zip, and notarize
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_BASE64 }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-        run: bash scripts/package-macos.sh "$RELEASE_VERSION" aarch64 target/release/lumen dist
+        run: |
+          set -euo pipefail
+          stem="lumen-v${RELEASE_VERSION}-aarch64-macos"
+          mkdir -p dist
+          out_abs=$(cd dist && pwd)
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+
+          app="$stage/Lumen.app"
+          cp -RL result-macos-app/Lumen.app "$app"
+          chmod -R u+w "$app"
+
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            find "$app/Contents/Frameworks" -type f -name '*.dylib' -print0 | \
+              xargs -0 -n 1 /usr/bin/codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY"
+            /usr/bin/codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          else
+            find "$app/Contents/Frameworks" -type f -name '*.dylib' -print0 | \
+              xargs -0 -n 1 /usr/bin/codesign --force --sign -
+            /usr/bin/codesign --force --sign - "$app"
+          fi
+          /usr/bin/codesign --verify --deep --strict "$app"
+
+          zip_path="$out_abs/${stem}.zip"
+          rm -f "$zip_path"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip_path"
+
+          dmg_stage="$stage/dmg"
+          mkdir -p "$dmg_stage"
+          cp -R "$app" "$dmg_stage/Lumen.app"
+          ln -s /Applications "$dmg_stage/Applications"
+          dmg_path="$out_abs/${stem}.dmg"
+          rm -f "$dmg_path"
+          hdiutil create -volname "Lumen" -srcfolder "$dmg_stage" -ov -format UDZO "$dmg_path" >/dev/null
+
+          if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && \
+             [ -n "${APPLE_NOTARY_KEY_BASE64:-}" ] && \
+             [ -n "${APPLE_NOTARY_KEY_ID:-}" ] && \
+             [ -n "${APPLE_NOTARY_ISSUER_ID:-}" ]; then
+            notary_key="$stage/AuthKey.p8"
+            umask 077
+            printf '%s' "$APPLE_NOTARY_KEY_BASE64" | base64 --decode > "$notary_key"
+            xcrun notarytool submit "$dmg_path" \
+              --key "$notary_key" \
+              --key-id "$APPLE_NOTARY_KEY_ID" \
+              --issuer "$APPLE_NOTARY_ISSUER_ID" \
+              --wait
+            xcrun stapler staple "$dmg_path"
+            xcrun notarytool submit "$zip_path" \
+              --key "$notary_key" \
+              --key-id "$APPLE_NOTARY_KEY_ID" \
+              --issuer "$APPLE_NOTARY_ISSUER_ID" \
+              --wait
+          fi
+
+          echo "Wrote $dmg_path and $zip_path"
 
       - name: clean up signing keychain
         if: always()

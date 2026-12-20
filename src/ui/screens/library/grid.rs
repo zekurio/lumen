@@ -138,7 +138,7 @@ fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> 
 /// Moves focus between tiles with the arrow keys, `cols` to a row, and scrolls the tile it
 /// lands on into view.
 fn arrows(ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.shift {
+    if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.shift || ev.mods.logo {
         return false;
     }
     let n = ids.len();
