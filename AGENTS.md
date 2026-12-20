@@ -32,7 +32,7 @@ Build conventions:
 - Pass `--locked -j 1` to Cargo commands, as in alloy-sync.
 - `Cargo.toml` pins `rune`, `rune-kit` and the `parley_engine`, `wgpu`, `wgpu-hal` and `naga` patches to one git revision. To bump Rune, change all six, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `cargoLock.outputHashes` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
 - [build.rs](build.rs) lets non-Nix builds locate `libmpv` via `LUMEN_MPV_LIB_DIR` (or Homebrew prefixes on macOS).
-- The flake builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src` and `assets`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
+- The flake builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
 - `[profile.dev]` sets `debug = 0` to keep debug builds small.
 
 `nix build` produces the release package with a desktop launcher and the app icon. `nix run .` starts it.

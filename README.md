@@ -32,7 +32,22 @@
 
 ## Get started
 
-You need `x86_64` Linux with Nix flakes enabled and a [Silo](https://siloserver.org) server supporting the native v2 API and playback protocol v3.
+You need `x86_64` Linux and a [Silo](https://siloserver.org) server supporting the native v2 API and playback protocol v3.
+
+### Linux packages
+
+Download a package from [GitHub Releases](https://github.com/zekurio/lumen/releases):
+
+- **Debian / Ubuntu / Mint / Pop!_OS:** `sudo apt install ./lumen_*_amd64.deb`
+- **Fedora:** enable RPM Fusion for `mpv-libs`, then `sudo dnf install ./lumen-*.x86_64.rpm`
+- **openSUSE:** `sudo zypper install ./lumen-*.x86_64.rpm`
+- **Arch Linux / CachyOS / EndeavourOS:** `sudo pacman -U ./lumen-*.pkg.tar.zst`
+- **AppImage (bundles `libmpv`):** `chmod +x lumen-*-x86_64.AppImage && ./lumen-*-x86_64.AppImage`
+- **Tarball:** extract `lumen-*-x86_64-linux.tar.gz` and follow `INSTALL.txt` (requires system `libmpv`)
+
+Preview archives for Windows (`x86_64`) and macOS (Apple Silicon) are also attached to releases. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
+
+### Nix
 
 Run Lumen straight from GitHub:
 
@@ -57,8 +72,6 @@ Want to click around without a server? `--demo` boots offline with sample librar
 ```sh
 nix run github:zekurio/lumen -- --demo
 ```
-
-Prebuilt Linux tarballs and preview archives for Windows (`x86_64`) and macOS (Apple Silicon) are published on [GitHub Releases](https://github.com/zekurio/lumen/releases). Windows and macOS platform work is tracked in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
 ## Inside Lumen
 

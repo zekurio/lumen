@@ -10,6 +10,7 @@ on:
       - "flake.lock"
       - "src/**"
       - "assets/**"
+      - "packaging/**"
       - ".github/workflows/nix.yml"
       - "!**/*.md"
   push:
@@ -23,6 +24,7 @@ on:
       - "flake.lock"
       - "src/**"
       - "assets/**"
+      - "packaging/**"
       - ".github/workflows/nix.yml"
       - "!**/*.md"
   workflow_dispatch:

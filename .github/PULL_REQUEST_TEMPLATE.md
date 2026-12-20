@@ -1,33 +1,45 @@
-## Summary
+## What changed
 
-<!-- Describe what changed and why. Link related issues, e.g. Fixes #123. -->
+<!-- Summarize the key changes and affected modules or packages. -->
 
-## Verification
+## Why
 
-<!-- Keep the checks you ran and delete the rest, or note what you could not run and why. -->
+<!-- Explain the problem solved or goal achieved. Link related issues (e.g. Fixes #123 or Part of #1). -->
+
+## How to verify
+
+<!-- Describe steps to reproduce or verify, and check what you ran. -->
 
 - [ ] `python3 scripts/check-rune-pins.py`
-- [ ] `cargo fmt --check`
-- [ ] `cargo test --locked -j 1`
-- [ ] `cargo clippy --locked -j 1 --all-targets -- -D warnings`
-- [ ] `cargo check --release --locked -j 1`
-- [ ] `cargo check --release --tests --locked -j 1`
+- [ ] `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`
+- [ ] `cargo check --release --locked` and `cargo check --release --tests --locked`
 - [ ] `tests/render.sh` (for UI or layout changes)
-- [ ] `nix flake check` (when changing `flake.nix`, dependencies, or tracked assets)
+- [ ] `nix flake check` / Linux packaging checks (when changing `flake.nix`, dependencies, `packaging/`, or tracked assets)
+
+**Platforms verified:**
+
+- [ ] Linux
+- [ ] Windows
+- [ ] macOS
 
 ## Screenshots
 
-<!-- For UI changes, attach headless captures from `--demo` or a `--scene`. Never use screenshots containing personal server data, tokens, or private media libraries. Remove this section if the change is not visual. -->
+<!-- Optional for non-UI changes. Delete this section if it does not apply.
+     For UI changes, use headless captures from `--demo` or a `--scene`.
+     Never attach screenshots containing personal server data, tokens, or signed URLs. -->
 
-## Release notes label
+### Before
 
-Add one `changelog:*` label so the release notes pick up this PR correctly:
+### After
 
-- `changelog:breaking`
-- `changelog:feature`
-- `changelog:bugfix`
-- `changelog:performance`
-- `changelog:improvement`
-- `changelog:documentation`
-- `changelog:other`
-- `changelog:skip`
+## Notes
+
+<!-- Risks, follow-up items, or alternatives considered. Delete if none. -->
+
+<!--
+Apply one `changelog:*` label for generated release notes:
+  changelog:breaking | changelog:feature | changelog:bugfix | changelog:performance
+  changelog:improvement | changelog:documentation | changelog:other | changelog:skip
+Optionally add a platform label:
+  platform:linux | platform:windows | platform:macos
+-->

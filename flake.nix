@@ -30,7 +30,7 @@
         src = pkgs.lib.fileset.toSource {
           root = ./.;
           # The fonts and the app icon are compiled into the binary from ./assets.
-          fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src ./assets ];
+          fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src ./assets ./packaging ];
         };
 
         cargoLock = {
@@ -42,26 +42,17 @@
         nativeBuildInputs = with pkgs; [
           pkg-config
           makeWrapper
-          copyDesktopItems
         ];
         buildInputs = libraries ++ [ mpv ];
-
-        desktopItems = [
-          (pkgs.makeDesktopItem {
-            name = appId;
-            desktopName = "Lumen";
-            comment = description;
-            exec = manifest.name;
-            icon = appId;
-            startupWMClass = appId;
-            categories = [ "AudioVideo" "Video" "Player" ];
-          })
-        ];
 
         postInstall = ''
           wrapProgram "$out/bin/lumen" \
             --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath libraries}" \
             --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.xdg-utils ]}"
+          install -Dm644 "packaging/linux/${appId}.desktop" \
+            "$out/share/applications/${appId}.desktop"
+          install -Dm644 "packaging/linux/${appId}.metainfo.xml" \
+            "$out/share/metainfo/${appId}.metainfo.xml"
           for size in 512 256 128 64 48 32 24 16; do
             install -Dm644 "assets/logo/lumen-icon-$size.png" \
               "$out/share/icons/hicolor/''${size}x''${size}/apps/${appId}.png"

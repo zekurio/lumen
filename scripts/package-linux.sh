@@ -25,17 +25,10 @@ if command -v strip >/dev/null 2>&1; then
     strip --strip-unneeded "$pkg/bin/lumen" 2>/dev/null || true
 fi
 
-mkdir -p "$pkg/share/applications"
-cat > "$pkg/share/applications/${app_id}.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Lumen
-Comment=Browse and play films and series from your media server
-Exec=lumen
-Icon=dev.zekurio.Lumen
-StartupWMClass=dev.zekurio.Lumen
-Categories=AudioVideo;Video;Player;
-EOF
+install -Dm644 "$root/packaging/linux/${app_id}.desktop" \
+    "$pkg/share/applications/${app_id}.desktop"
+install -Dm644 "$root/packaging/linux/${app_id}.metainfo.xml" \
+    "$pkg/share/metainfo/${app_id}.metainfo.xml"
 
 for size in 512 256 128 64 48 32 24 16; do
     install -Dm644 "$root/assets/logo/lumen-icon-${size}.png" \
