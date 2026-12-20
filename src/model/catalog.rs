@@ -1,0 +1,724 @@
+//! The catalogue: everything the client knows, and the questions a screen asks of it.
+
+use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+
+use super::{
+    Availability, Badge, Date, Id, Item, Kind, Library, LibraryQuery, MediaVersion, Profile,
+    Section, SortBy, SortOrder, TimeOfDay, format,
+};
+
+/// Everything korn knows about one server for one profile. Owns the data and answers what a
+/// view asks, so a view never joins ids itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Catalog {
+    libraries: Vec<Library>,
+    items: Vec<Item>,
+    index: HashMap<Id, usize>,
+    sections: Vec<Section>,
+    /// The same title may appear in multiple libraries or saved lists.
+    pages: HashMap<Id, HashSet<Id>>,
+    pub revision: u64,
+    profiles: Vec<Profile>,
+    active_profile: usize,
+    /// The wall clock, for "Ends at 22:14". Fixed in fixtures so renders do not drift.
+    pub now: TimeOfDay,
+}
+
+/// One home row with its items resolved, in the server's order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HomeSection<'a> {
+    pub section: &'a Section,
+    pub items: Vec<&'a Item>,
+}
+
+/// One line of the billing block: a job in lower case and the names under it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BillingLine<'a> {
+    /// Such as "created by", "starring" or "music by".
+    pub job: &'static str,
+    pub names: Vec<&'a str>,
+}
+
+/// How many cast names the billing block shows after "starring".
+const STARRING: usize = 3;
+
+impl Catalog {
+    /// Builds a catalogue. Libraries are put in server order. Series and season roll-ups,
+    /// `unplayed_count` and `watched_count`, are counted from the episodes when the catalogue
+    /// holds any for them, and kept as the server sent them otherwise.
+    pub fn new(
+        mut libraries: Vec<Library>,
+        items: Vec<Item>,
+        sections: Vec<Section>,
+        profiles: Vec<Profile>,
+    ) -> Self {
+        libraries.sort_by_key(|l| l.sort_order);
+        let index = items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| (item.id.clone(), i))
+            .collect();
+        let active_profile = profiles.iter().position(|p| p.is_primary).unwrap_or(0);
+        let mut catalog = Catalog {
+            libraries,
+            items,
+            index,
+            sections,
+            pages: HashMap::new(),
+            revision: 0,
+            profiles,
+            active_profile,
+            now: TimeOfDay::new(21, 56),
+        };
+        catalog.roll_up();
+        catalog
+    }
+
+    pub fn replace_home(
+        &mut self,
+        mut libraries: Vec<Library>,
+        sections: Vec<Section>,
+        mut cards: Vec<Item>,
+    ) {
+        for lib in &mut libraries {
+            if let Some(old) = self.library(&lib.id) {
+                lib.total_count = old.total_count;
+            }
+        }
+        libraries.sort_by_key(|l| l.sort_order);
+        self.libraries = libraries;
+        self.sections = sections;
+        self.revision = self.revision.wrapping_add(1);
+        // A recently-added card can repeat a Continue Watching title without
+        // its position. Keep the richer card from this response, even when
+        // the shelf order changes. A later response can still clear progress.
+        // The layout order lives in the sections' item_ids.
+        cards.sort_by_key(|card| (card.is_in_progress(), card.user.progress_updated_at));
+        for card in cards {
+            self.insert(card, false);
+        }
+    }
+
+    pub fn append_page(
+        &mut self,
+        library: &str,
+        items: Vec<Item>,
+        total: Option<u32>,
+        first: bool,
+    ) {
+        let page = self.pages.entry(library.into()).or_default();
+        if first {
+            page.clear();
+        }
+        page.extend(items.iter().map(|item| item.id.clone()));
+        if let Some(lib) = self.libraries.iter_mut().find(|l| l.id == library) {
+            lib.total_count = total.unwrap_or(lib.total_count).max(page.len() as u32);
+        }
+        for item in items {
+            self.insert(item, false);
+        }
+    }
+
+    fn belongs(&self, item: &Item, library: &str) -> bool {
+        self.pages.get(library).map_or_else(
+            || item.library_id == library,
+            |page| page.contains(&item.id),
+        )
+    }
+
+    /// Keep rich details, episode links, and large artwork when smaller
+    /// representations of a title arrive later. Progress always comes from
+    /// the current profile.
+    pub fn insert(&mut self, mut item: Item, detailed: bool) {
+        if let Some(old) = self.item_mut(&item.id) {
+            if detailed {
+                if item.library_id.is_empty() {
+                    item.library_id.clone_from(&old.library_id);
+                }
+                item.season_id = item.season_id.or_else(|| old.season_id.clone());
+                item.series_id = item.series_id.or_else(|| old.series_id.clone());
+                item.series_title = item.series_title.or_else(|| old.series_title.clone());
+                if item.poster.remote.is_none() {
+                    item.poster = old.poster.clone();
+                }
+                if item.backdrop.remote.is_none() {
+                    item.backdrop = old.backdrop.clone();
+                }
+                if item.still.is_none() {
+                    item.still.clone_from(&old.still);
+                }
+                *old = item;
+            } else {
+                if old.library_id.is_empty() {
+                    old.library_id = item.library_id;
+                }
+                if old.versions.is_empty() && old.cast.is_empty() && old.crew.is_empty() {
+                    if item.poster.remote.is_some() {
+                        old.poster = item.poster;
+                    }
+                    if item.backdrop.remote.is_some() && old.backdrop.remote.is_none() {
+                        old.backdrop = item.backdrop;
+                    }
+                    if !item.summary_badges.is_empty() {
+                        old.summary_badges = item.summary_badges;
+                    }
+                    if item.added_at != Date::new(2000, 1, 1) {
+                        old.added_at = item.added_at;
+                    }
+                }
+                if item.play_content_id.is_some() {
+                    old.play_content_id = item.play_content_id;
+                }
+                old.runtime_seconds = item.runtime_seconds.or(old.runtime_seconds);
+                old.user = item.user;
+            }
+        } else {
+            self.index.insert(item.id.clone(), self.items.len());
+            self.items.push(item);
+        }
+    }
+
+    /// A watch response describes the media and resume point, not the
+    /// complete cast, shelf membership or favourite/watchlist state.
+    pub fn merge_watch(&mut self, item: Item) {
+        if let Some(old) = self.item_mut(&item.id) {
+            old.series_id = item.series_id.or_else(|| old.series_id.take());
+            old.series_title = item.series_title.or_else(|| old.series_title.take());
+            old.season_number = item.season_number.or(old.season_number);
+            old.episode_number = item.episode_number.or(old.episode_number);
+            old.versions = item.versions;
+            old.runtime_seconds = item.runtime_seconds.or(old.runtime_seconds);
+            old.user.position_seconds = item.user.position_seconds;
+            old.user.played = item.user.played;
+        } else {
+            self.insert(item, true);
+        }
+    }
+
+    fn roll_up(&mut self) {
+        let mut counts: HashMap<Id, (u32, u32)> = HashMap::new();
+        for ep in self.items.iter().filter(|i| i.kind == Kind::Episode) {
+            if ep.availability != Availability::Available {
+                continue;
+            }
+            for owner in [&ep.series_id, &ep.season_id].into_iter().flatten() {
+                let entry = counts.entry(owner.clone()).or_default();
+                if ep.user.played {
+                    entry.1 += 1;
+                } else {
+                    entry.0 += 1;
+                }
+            }
+        }
+        for item in &mut self.items {
+            if let Some(&(unplayed, watched)) = counts.get(&item.id) {
+                item.user.unplayed_count = Some(unplayed);
+                item.user.watched_count = Some(watched);
+                item.user.played = unplayed == 0 && watched > 0;
+            }
+        }
+    }
+
+    /// Every library, in the order the header lists them.
+    pub fn libraries(&self) -> &[Library] {
+        &self.libraries
+    }
+
+    pub fn library(&self, id: &str) -> Option<&Library> {
+        self.libraries.iter().find(|l| l.id == id)
+    }
+
+    /// Every item, in no particular order.
+    #[cfg(any(debug_assertions, test))]
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    /// Any item by id: a film, a series, a season or an episode.
+    pub fn item(&self, id: &str) -> Option<&Item> {
+        self.index.get(id).map(|&i| &self.items[i])
+    }
+
+    /// An item to change in place, such as its watched mark or its position. A real client
+    /// sends the change to Silo and applies the answer. The sample catalogue only changes here.
+    pub fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+        self.index.get(id).map(|&i| &mut self.items[i])
+    }
+
+    /// A mark on a season or series applies to all of its available episodes.
+    /// The authoritative rollups arrive with the refreshed detail.
+    pub fn mark_group(&mut self, id: &str, played: bool) {
+        for item in &mut self.items {
+            if item.availability == Availability::Available
+                && (item.id == id
+                    || item.series_id.as_deref() == Some(id)
+                    || item.season_id.as_deref() == Some(id))
+            {
+                item.user.played = played;
+                item.user.position_seconds = None;
+                if let (Some(a), Some(b)) = (item.user.unplayed_count, item.user.watched_count) {
+                    item.user.unplayed_count = Some(if played { 0 } else { a.saturating_add(b) });
+                    item.user.watched_count = Some(if played { a.saturating_add(b) } else { 0 });
+                }
+            }
+        }
+    }
+
+    /// Marks items played or not and forgets where they stopped. The counts on their series
+    /// and seasons follow.
+    pub fn set_played(&mut self, ids: &[Id], played: bool) {
+        for id in ids {
+            if let Some(item) = self.item_mut(id) {
+                item.user.played = played;
+                item.user.position_seconds = None;
+            }
+        }
+        self.roll_up();
+    }
+
+    /// Records where playback of an item stopped, as Silo does after a stop. `played` ends the
+    /// item and drops its resume point. Otherwise `position_seconds` becomes the resume point,
+    /// and a position of zero clears it. The change is stamped newest, so Continue watching
+    /// lists the item first. The counts on its series and season follow.
+    pub fn set_progress(&mut self, id: &str, position_seconds: u32, played: bool) {
+        let stamp = self
+            .items
+            .iter()
+            .filter_map(|i| i.user.progress_updated_at)
+            .max()
+            .map_or(1, |newest| newest + 1);
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        if played {
+            item.user.played = true;
+            item.user.position_seconds = None;
+        } else if position_seconds > 0 {
+            item.user.played = false;
+            item.user.position_seconds = Some(position_seconds);
+        } else {
+            item.user.position_seconds = None;
+        }
+        item.user.progress_updated_at = Some(stamp);
+        self.roll_up();
+    }
+
+    /// The home rows with their items, in the server's order. A row whose items all fail to
+    /// resolve is left out, as Silo asks of clients.
+    pub fn home(&self) -> Vec<HomeSection<'_>> {
+        self.sections
+            .iter()
+            .map(|section| HomeSection {
+                section,
+                items: section
+                    .item_ids
+                    .iter()
+                    .filter_map(|id| self.item(id))
+                    .collect(),
+            })
+            .filter(|s| !s.items.is_empty())
+            .collect()
+    }
+
+    /// The raw home rows, items unresolved.
+    #[cfg(any(debug_assertions, test))]
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
+    }
+
+    /// The series an episode or a season belongs to.
+    pub fn series_of(&self, item: &Item) -> Option<&Item> {
+        self.item(item.series_id.as_deref()?)
+    }
+
+    /// The seasons of a series: season 1 upwards, then the specials.
+    pub fn seasons(&self, series_id: &str) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::Season && i.series_id.as_deref() == Some(series_id))
+            .collect();
+        out.sort_by_key(|s| match s.season_number {
+            Some(0) | None => u32::MAX,
+            Some(n) => n,
+        });
+        out
+    }
+
+    /// One season of a series by number. 0 is the specials.
+    #[cfg(any(debug_assertions, test))]
+    pub fn season(&self, series_id: &str, number: u32) -> Option<&Item> {
+        self.seasons(series_id)
+            .into_iter()
+            .find(|s| s.season_number == Some(number))
+    }
+
+    /// How many seasons a series has, not counting the specials. "3 seasons".
+    pub fn season_count(&self, series_id: &str) -> u32 {
+        self.seasons(series_id)
+            .iter()
+            .filter(|s| s.season_number.is_some_and(|n| n > 0))
+            .count() as u32
+    }
+
+    /// The episodes of a season in order, upcoming and missing ones included.
+    pub fn episodes(&self, season_id: &str) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::Episode && i.season_id.as_deref() == Some(season_id))
+            .collect();
+        out.sort_by_key(|e| e.episode_number.unwrap_or(u32::MAX));
+        out
+    }
+
+    /// Every episode of a series in viewing order, specials left out.
+    pub fn series_episodes(&self, series_id: &str) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| {
+                i.kind == Kind::Episode
+                    && i.series_id.as_deref() == Some(series_id)
+                    && i.season_number.is_some_and(|n| n > 0)
+            })
+            .collect();
+        out.sort_by_key(|e| (e.season_number, e.episode_number));
+        out
+    }
+
+    /// The available episodes of a season and how many of them are played. Feeds
+    /// `format::season_progress`, "8 episodes, 6 watched".
+    pub fn season_tally(&self, season_id: &str) -> (u32, u32) {
+        let eps = self.episodes(season_id);
+        let available = eps
+            .iter()
+            .filter(|e| e.availability == Availability::Available);
+        let total = available.clone().count() as u32;
+        let watched = available.filter(|e| e.is_played()).count() as u32;
+        (total, watched)
+    }
+
+    /// The watched episodes that fold into one row, as a first and last episode number: the
+    /// unbroken run of played episodes from the start of the season, minus the last of them,
+    /// so the list opens on the last one finished. `None` when fewer than two would fold.
+    pub fn folded_watched(&self, season_id: &str) -> Option<(u32, u32)> {
+        let eps = self.episodes(season_id);
+        let run = eps.iter().take_while(|e| e.is_played()).count();
+        if run < 2 {
+            return None;
+        }
+        let first = eps[0].episode_number?;
+        let last = eps[run - 2].episode_number?;
+        Some((first, last))
+    }
+
+    /// The episode to play next for a series: the one in progress, else the one after the
+    /// last finished, else the first not played. `None` when everything is played.
+    pub fn next_up(&self, series_id: &str) -> Option<&Item> {
+        let eps = self.series_episodes(series_id);
+        let playable = |e: &Item| e.availability == Availability::Available;
+        if let Some(current) = eps
+            .iter()
+            .filter(|e| playable(e) && e.is_in_progress())
+            .max_by_key(|e| e.user.progress_updated_at)
+        {
+            return Some(current);
+        }
+        let last_done = eps
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.is_played())
+            .max_by_key(|(_, e)| e.user.progress_updated_at)
+            .map(|(i, _)| i);
+        let from = last_done.map_or(0, |i| i + 1);
+        eps[from..]
+            .iter()
+            .find(|e| playable(e) && !e.is_played())
+            .or_else(|| eps.iter().find(|e| playable(e) && !e.is_played()))
+            .copied()
+    }
+
+    /// What the profile is part way through, latest first: films and books in progress, and
+    /// for each series the episode in progress or the next one after a finished episode.
+    pub fn continue_watching(&self) -> Vec<&Item> {
+        if self.revision > 0 {
+            return self
+                .sections
+                .iter()
+                .filter(|s| s.section_type == super::SectionType::ContinueWatching)
+                .flat_map(|s| s.item_ids.iter().filter_map(|id| self.item(id)))
+                .collect();
+        }
+        let mut out: Vec<(i64, &Item)> = Vec::new();
+        for item in &self.items {
+            match item.kind {
+                Kind::Season | Kind::Episode => {}
+                Kind::Series => {
+                    let eps = self.series_episodes(&item.id);
+                    let started = eps.iter().filter_map(|e| {
+                        (e.is_played() || e.is_in_progress())
+                            .then_some(e.user.progress_updated_at)
+                            .flatten()
+                    });
+                    let Some(stamp) = started.max() else { continue };
+                    let Some(next) = self.next_up(&item.id) else {
+                        continue;
+                    };
+                    // A finished season with nothing after it is not "continuing".
+                    if next.is_in_progress() || eps.iter().any(|e| e.is_played()) {
+                        out.push((stamp, next));
+                    }
+                }
+                _ => {
+                    if item.is_in_progress() {
+                        out.push((item.user.progress_updated_at.unwrap_or(0), item));
+                    }
+                }
+            }
+        }
+        out.sort_by_key(|a| std::cmp::Reverse(a.0));
+        out.into_iter().map(|(_, i)| i).collect()
+    }
+
+    /// The top-level items of a library, filtered and sorted. Seasons and episodes never show
+    /// in a grid.
+    pub fn library_items(&self, library_id: &str, query: &LibraryQuery) -> Vec<&Item> {
+        let mut out: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
+            .filter(|i| query.filter.matches(i))
+            .collect();
+        let desc = query.order == SortOrder::Descending;
+        // Missing values sort last in both directions.
+        fn opt<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
+            match (a, b) {
+                (Some(a), Some(b)) => {
+                    let o = a.partial_cmp(&b).unwrap_or(Ordering::Equal);
+                    if desc { o.reverse() } else { o }
+                }
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        }
+        let by_title = |a: &&Item, b: &&Item| {
+            a.sort_title
+                .to_lowercase()
+                .cmp(&b.sort_title.to_lowercase())
+        };
+        match query.sort {
+            SortBy::DateAdded => out
+                .sort_by(|a, b| opt(Some(a.added_at), Some(b.added_at), desc).then(by_title(a, b))),
+            SortBy::Title => out.sort_by(|a, b| {
+                let o = by_title(a, b);
+                if desc { o.reverse() } else { o }
+            }),
+            SortBy::ReleaseDate => out.sort_by(|a, b| {
+                let key = |i: &Item| i.release_date.or(i.year.map(|y| Date::new(y, 1, 1)));
+                opt(key(a), key(b), desc).then(by_title(a, b))
+            }),
+            SortBy::Rating => {
+                out.sort_by(|a, b| opt(a.sort_rating(), b.sort_rating(), desc).then(by_title(a, b)))
+            }
+            SortBy::Runtime => out.sort_by(|a, b| {
+                opt(a.duration_seconds(), b.duration_seconds(), desc).then(by_title(a, b))
+            }),
+            SortBy::Random => out.sort_by_key(|i| shuffle_key(&i.id, query.seed)),
+        }
+        out
+    }
+
+    /// The genres in a library, for the Genre chip, sorted.
+    pub fn genres(&self, library_id: &str) -> Vec<&str> {
+        let mut out: Vec<&str> = self
+            .items
+            .iter()
+            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
+            .flat_map(|i| i.genres.iter().map(String::as_str))
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The earliest and latest year in a library, for the Year chip.
+    pub fn year_span(&self, library_id: &str) -> Option<(u16, u16)> {
+        let years = self
+            .items
+            .iter()
+            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
+            .filter_map(|i| i.year);
+        let (lo, hi) = years.fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        (hi > 0).then_some((lo, hi))
+    }
+
+    /// Top-level items whose title contains the text, case blind, for the search field.
+    pub fn search(&self, text: &str) -> Vec<&Item> {
+        let needle = text.trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| i.kind.is_top_level() && i.title.to_lowercase().contains(&needle))
+            .collect();
+        out.sort_by(|a, b| a.sort_title.cmp(&b.sort_title));
+        out
+    }
+
+    /// The facts line under a title, one entry per span: "2021 to 2024", "3 seasons",
+    /// "FSK 12", "Drama, Mystery" for a series; year, runtime, rating and genres for a film.
+    pub fn facts(&self, item: &Item) -> Vec<String> {
+        let mut out = Vec::new();
+        match item.kind {
+            Kind::Series => {
+                if let Some(start) = item.year {
+                    out.push(format::year_range(start, item.end_year));
+                }
+                let n = self.season_count(&item.id);
+                if n > 0 {
+                    out.push(format::count(n, "season", "seasons"));
+                }
+            }
+            Kind::Episode => {
+                if let Some(d) = item.release_date {
+                    out.push(format::date(d));
+                }
+                if let Some(len) = item.duration_seconds() {
+                    out.push(format::runtime(len));
+                }
+            }
+            _ => {
+                if let Some(y) = item.year {
+                    out.push(y.to_string());
+                }
+                if let Some(len) = item.duration_seconds() {
+                    out.push(format::runtime(len));
+                }
+            }
+        }
+        if let Some(r) = &item.content_rating {
+            out.push(r.clone());
+        }
+        if !item.genres.is_empty() {
+            out.push(item.genres.join(", "));
+        }
+        out
+    }
+
+    /// The billing block, in the order the board sets it: created by, directed by, starring,
+    /// read by, written by, music by. Lines with no names are left out.
+    pub fn billing<'a>(&self, item: &'a Item) -> Vec<BillingLine<'a>> {
+        let crew = |jobs: &[&str]| -> Vec<&'a str> {
+            let mut names: Vec<&'a str> = Vec::new();
+            for c in &item.crew {
+                if jobs.contains(&c.job.as_str()) && !names.contains(&c.name.as_str()) {
+                    names.push(&c.name);
+                }
+            }
+            names
+        };
+        let mut cast: Vec<_> = item.cast.iter().collect();
+        cast.sort_by_key(|c| c.order);
+        let starring: Vec<&'a str> = cast
+            .iter()
+            .take(STARRING)
+            .map(|c| c.name.as_str())
+            .collect();
+        let lines = [
+            ("created by", crew(&["Creator"])),
+            ("directed by", crew(&["Director"])),
+            ("starring", starring),
+            ("read by", crew(&["Narrator"])),
+            ("written by", crew(&["Author", "Writer", "Screenplay"])),
+            ("music by", crew(&["Original Music Composer", "Composer"])),
+        ];
+        lines
+            .into_iter()
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(job, names)| BillingLine { job, names })
+            .collect()
+    }
+
+    /// The version a page describes under "Your version". For a series or a season, the
+    /// version of the episode to play next, else of its first episode.
+    pub fn version<'a>(&'a self, item: &'a Item) -> Option<&'a MediaVersion> {
+        self.playable(item)?.versions.first()
+    }
+
+    /// The technical badges for a page or a tile. A series takes them from the episode it
+    /// would play, as Silo's `effective_version_*` fields do.
+    pub fn badges(&self, item: &Item) -> Vec<Badge> {
+        self.version(item)
+            .map(MediaVersion::badges)
+            .unwrap_or_else(|| item.summary_badges.clone())
+    }
+
+    pub fn play_id(&self, item: &Item) -> Option<Id> {
+        if !item.kind.is_video() || item.availability != Availability::Available {
+            return None;
+        }
+        item.play_content_id
+            .clone()
+            .or_else(|| self.playable(item).map(|p| p.id.clone()))
+    }
+
+    /// What pressing play on an item plays: the item itself, or for a series or a season the
+    /// next episode, else the first.
+    pub fn playable<'a>(&'a self, item: &'a Item) -> Option<&'a Item> {
+        if let Some(chosen) = &item.play_content_id
+            && let Some(target) = self.item(chosen)
+        {
+            return Some(target);
+        }
+        match item.kind {
+            Kind::Series => self
+                .next_up(&item.id)
+                .or_else(|| self.series_episodes(&item.id).into_iter().next()),
+            Kind::Season => {
+                let eps = self.episodes(&item.id);
+                let available = |e: &Item| e.availability == Availability::Available;
+                eps.iter()
+                    .find(|e| available(e) && !e.is_played())
+                    .or_else(|| eps.iter().find(|e| available(e)))
+                    .copied()
+            }
+            _ => Some(item),
+        }
+    }
+
+    /// Every profile on the account.
+    pub fn profiles(&self) -> &[Profile] {
+        &self.profiles
+    }
+
+    /// The profile in use.
+    pub fn profile(&self) -> Option<&Profile> {
+        self.profiles.get(self.active_profile)
+    }
+
+    /// Switches to another profile by id. Returns false when no profile has that id.
+    pub fn set_profile(&mut self, id: &str) -> bool {
+        match self.profiles.iter().position(|p| p.id == id) {
+            Some(i) => {
+                self.active_profile = i;
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// A stable shuffle position for an id under a seed: FNV-1a over both.
+fn shuffle_key(id: &str, seed: u64) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ seed;
+    for b in id.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}

@@ -1,0 +1,625 @@
+use std::io::Read;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use reqwest::blocking::{Client as Http, Response};
+use reqwest::{Method, Url, redirect};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use super::auth::Credentials;
+
+// Different logins for the same address have different Login locks. Keep
+// compare-and-replace atomic even when a previous sign-out is still running.
+static KEYRING: Mutex<()> = Mutex::new(());
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Never pass raw HTTP errors, URLs, response bodies or credentials to the UI
+/// or the log. Silo stream URLs can themselves contain a playback grant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    Address,
+    Connection,
+    Timeout,
+    Response,
+    Status(u16, Option<u64>),
+    Expired,
+    Locked,
+    InstallationChanged,
+    PausedTimeout,
+    Terminal(String),
+    Message(String),
+}
+
+impl Error {
+    pub fn message(&self) -> String {
+        match self {
+            Self::Address => {
+                "Enter an HTTP or HTTPS server address without credentials, a query or a fragment."
+            }
+            Self::Connection => {
+                "Could not connect. Check the address, your network and the server certificate."
+            }
+            Self::Timeout => "The server took too long to respond. Try again.",
+            Self::Response => {
+                "The response did not match Silo’s API. Check the server address and version."
+            }
+            Self::Expired => "Your session has expired. Sign in again.",
+            Self::Locked => "This profile needs to be unlocked. Enter its PIN again.",
+            Self::InstallationChanged => "The Silo installation changed. Start playback again.",
+            Self::PausedTimeout => "Silo stopped playback because it was paused too long.",
+            Self::Status(401, _) => "Sign-in failed. Check your username and password.",
+            Self::Status(403, _) => "This account or profile does not have permission.",
+            Self::Status(404, _) => "The server could not find this item or operation.",
+            Self::Status(410, _) => "The server ended this playback session.",
+            Self::Status(429, Some(seconds)) => {
+                return format!("Too many requests. Try again in {seconds} seconds.");
+            }
+            Self::Status(429, _) => "Too many requests. Wait a moment and try again.",
+            Self::Status(500.., _) => "Silo is unavailable right now. Try again shortly.",
+            Self::Status(code, _) => return format!("Silo declined this request (HTTP {code})."),
+            Self::Terminal(message) | Self::Message(message) => return message.clone(),
+        }
+        .into()
+    }
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::Connection
+        }
+    }
+}
+
+struct Site {
+    http: Http,
+    base: Url,
+    device: String,
+}
+
+struct Login {
+    tokens: Credentials,
+    expires: Instant,
+    /// Only interactive logins can enable the system credential store.
+    remember: bool,
+    ended: bool,
+}
+
+impl Login {
+    fn new(tokens: Credentials) -> Result<Self> {
+        if tokens.access_token.is_empty() || tokens.refresh_token.is_empty() {
+            return Err(Error::Response);
+        }
+        let seconds = tokens.expires_in.clamp(1, 86_400);
+        let expires = Instant::now() + Duration::from_secs(seconds - (seconds / 5).min(60));
+        Ok(Self {
+            tokens,
+            expires,
+            remember: false,
+            ended: false,
+        })
+    }
+}
+
+/// A profile selection is local to this handle. Switching profiles can never
+/// retarget a request that was queued for the previous one.
+#[derive(Clone)]
+pub struct Client {
+    site: Arc<Site>,
+    login: Option<Arc<Mutex<Login>>>,
+    profile: Option<(String, Option<String>)>,
+}
+
+pub fn address(input: &str) -> Result<Url> {
+    let input = input.trim();
+    if input.is_empty() || input.starts_with('/') || input.contains(['\\', '\n', '\r', '\t']) {
+        return Err(Error::Address);
+    }
+    let raw = if input.contains("://") {
+        input.to_owned()
+    } else {
+        format!("https://{input}")
+    };
+    let mut url = Url::parse(&raw).map_err(|_| Error::Address)?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::Address);
+    }
+    let path = url
+        .path()
+        .trim_end_matches('/')
+        .trim_end_matches("/api/v2")
+        .trim_end_matches('/');
+    url.set_path(&format!("{path}/"));
+    Ok(url)
+}
+
+impl Client {
+    pub fn new(input: &str, device: String) -> Result<Self> {
+        let base = address(input)?;
+        let http = Http::builder()
+            .redirect(redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .user_agent(concat!("Korn/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(60))
+            .build()?;
+        Ok(Self {
+            site: Arc::new(Site { http, base, device }),
+            login: None,
+            profile: None,
+        })
+    }
+
+    pub fn base(&self) -> &str {
+        self.site.base.as_str().trim_end_matches('/')
+    }
+
+    pub fn signed_in(&self) -> bool {
+        self.login.is_some()
+    }
+
+    pub fn profile(&self) -> Option<&str> {
+        self.profile.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    pub fn as_profile(&self, id: &str, token: Option<String>) -> Self {
+        let mut client = self.clone();
+        client.profile = Some((id.into(), token));
+        client
+    }
+
+    pub fn account(&self) -> Self {
+        let mut client = self.clone();
+        client.profile = None;
+        client
+    }
+
+    pub fn public(&self) -> Self {
+        Self {
+            site: self.site.clone(),
+            login: None,
+            profile: None,
+        }
+    }
+
+    pub(super) fn with_login(&self, tokens: Credentials) -> Result<Self> {
+        let mut client = self.public();
+        client.login = Some(Arc::new(Mutex::new(Login::new(tokens)?)));
+        Ok(client)
+    }
+
+    /// The keyring lookup is scoped to the exact saved server, including any
+    /// reverse proxy prefix. Never send a saved credential to a discovered URL.
+    fn entry(&self) -> Result<keyring::Entry> {
+        keyring::Entry::new(crate::ID, self.base()).map_err(|_| Error::Connection)
+    }
+
+    pub fn remember(&self) -> bool {
+        let Some(login) = &self.login else {
+            return false;
+        };
+        let mut login = login.lock().unwrap();
+        if !login.ended {
+            login.remember = self.change_secret(None, Some(&login.tokens.refresh_token));
+        }
+        login.remember
+    }
+
+    pub fn restore(&self) -> Result<Option<Self>> {
+        let Some(secret) = self.entry().ok().and_then(|e| e.get_password().ok()) else {
+            return Ok(None);
+        };
+        let credentials = match self.refresh(&secret) {
+            Err(Error::Status(401, _)) => {
+                self.change_secret(Some(&secret), None);
+                return Err(Error::Expired);
+            }
+            result => result?,
+        };
+        let client = self.with_login(credentials)?;
+        if let Some(login) = &client.login {
+            let mut login = login.lock().unwrap();
+            login.remember = self.change_secret(Some(&secret), Some(&login.tokens.refresh_token));
+        }
+        Ok(Some(client))
+    }
+
+    fn change_secret(&self, expected: Option<&str>, replacement: Option<&str>) -> bool {
+        let _guard = KEYRING.lock().unwrap();
+        let Ok(entry) = self.entry() else {
+            return false;
+        };
+        if let Some(old) = expected
+            && entry.get_password().ok().as_deref() != Some(old)
+        {
+            return false;
+        }
+        match replacement {
+            Some(secret) => entry.set_password(secret).is_ok(),
+            None => entry.delete_credential().is_ok(),
+        }
+    }
+
+    /// Serialize refresh, keyring rotation and sign-out. A second simultaneous
+    /// 401 uses the token already refreshed by the first reader.
+    fn bearer(&self, rejected: Option<&str>) -> Result<Option<String>> {
+        let Some(login) = &self.login else {
+            return Ok(None);
+        };
+        let mut login = login.lock().unwrap();
+        if login.ended {
+            return Err(Error::Expired);
+        }
+        if Instant::now() >= login.expires || rejected == Some(&login.tokens.access_token) {
+            let pair = match self.refresh(&login.tokens.refresh_token) {
+                Err(Error::Status(401, _)) => {
+                    login.ended = true;
+                    if login.remember {
+                        self.change_secret(Some(&login.tokens.refresh_token), None);
+                    }
+                    return Err(Error::Expired);
+                }
+                result => result?,
+            };
+            let mut renewed = Login::new(pair)?;
+            renewed.remember = login.remember
+                && self.change_secret(
+                    Some(&login.tokens.refresh_token),
+                    Some(&renewed.tokens.refresh_token),
+                );
+            *login = renewed;
+        }
+        Ok(Some(login.tokens.access_token.clone()))
+    }
+
+    fn refresh(&self, secret: &str) -> Result<Credentials> {
+        self.public()
+            .post(&["auth", "refresh"], json!({ "refresh_token": secret }))
+    }
+
+    pub fn logout(&self) -> Result<()> {
+        let Some(login) = &self.login else {
+            return Ok(());
+        };
+        let bearer = self.bearer(None);
+        let mut login = login.lock().unwrap();
+        login.ended = true;
+        if login.remember {
+            self.change_secret(Some(&login.tokens.refresh_token), None);
+            login.remember = false;
+        }
+        drop(login);
+        let Some(bearer) = bearer? else { return Ok(()) };
+        let url = self.endpoint(&["auth", "logout"])?;
+        check(self.site.http.post(url).bearer_auth(bearer).send()?)?;
+        Ok(())
+    }
+
+    /// Add each opaque Silo id as one path segment, even when it contains a
+    /// slash, query delimiter or percent escape.
+    pub fn endpoint(&self, path: &[&str]) -> Result<Url> {
+        let mut url = self.site.base.clone();
+        if path.iter().any(|s| matches!(*s, "" | "." | "..")) {
+            return Err(Error::Address);
+        }
+        url.path_segments_mut()
+            .map_err(|_| Error::Address)?
+            .pop_if_empty()
+            .extend(["api", "v2"])
+            .extend(path);
+        Ok(url)
+    }
+
+    /// Server-provided paths may already include the proxy prefix. Relative
+    /// API paths at a prefixed installation must keep that prefix.
+    pub fn resolve(&self, path: &str) -> Result<Url> {
+        let relative = if path.starts_with("/api/") {
+            &path[1..]
+        } else {
+            path
+        };
+        let url = self.site.base.join(relative).map_err(|_| Error::Address)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || (self.site.base.scheme() == "https" && url.scheme() != "https")
+        {
+            return Err(Error::Address);
+        }
+        Ok(url)
+    }
+
+    pub fn same_site(&self, url: &Url) -> bool {
+        url.origin() == self.site.base.origin() && url.path().starts_with(self.site.base.path())
+    }
+
+    fn request(&self, method: Method, url: Url, body: Option<Value>) -> Result<Response> {
+        if !self.same_site(&url) {
+            return Err(Error::Address);
+        }
+        let send = |bearer: Option<&str>| -> Result<Response> {
+            let mut req = self
+                .site
+                .http
+                .request(method.clone(), url.clone())
+                .header("X-Silo-Device-Id", &self.site.device)
+                .header("X-Silo-Device-Platform", std::env::consts::OS)
+                .header("X-Silo-Device-Name", "Korn")
+                .header("X-Device-ID", &self.site.device)
+                .header("X-Client-Name", "Korn")
+                .header("X-Client-Version", env!("CARGO_PKG_VERSION"));
+            if let Some(token) = bearer {
+                req = req.bearer_auth(token);
+            }
+            if let Some((id, pin)) = &self.profile {
+                req = req.header("X-Profile-Id", id);
+                if let Some(pin) = pin {
+                    req = req.header("X-Profile-Token", pin);
+                }
+            }
+            if let Some(json) = &body {
+                req = req.json(json);
+            }
+            if url.path().contains("/playback/") {
+                let seconds = match url.path().rsplit('/').next() {
+                    Some("route-events") => 3,
+                    Some("start" | "replan") => 45,
+                    Some("progress") => 8,
+                    _ if method == Method::DELETE => 8,
+                    _ => 20,
+                };
+                req = req.timeout(Duration::from_secs(seconds));
+            }
+            check(req.send()?)
+        };
+        let token = self.bearer(None)?;
+        let response = send(token.as_deref());
+        if matches!(response, Err(Error::Status(401, _))) && token.is_some() {
+            // A role change can invalidate an access token while leaving the
+            // session valid. Only a rejected refresh can end that session.
+            // Login, device approvals and refresh itself have no bearer.
+            let renewed = self.bearer(token.as_deref())?;
+            if url.path().ends_with("/verify-pin") {
+                return Err(Error::Message(
+                    "Session refreshed. Enter the profile PIN again.".into(),
+                ));
+            }
+            if url.path().ends_with("/subtitles/download") {
+                // This contacts a provider on every call, even if the same
+                // subtitle is already stored. Its contract forbids replay.
+                return Err(Error::Message(
+                    "Session refreshed. Check the subtitle list before downloading again.".into(),
+                ));
+            }
+            return match send(renewed.as_deref()) {
+                Err(Error::Status(401, _)) => Err(Error::Message(
+                    "Silo refused this request after refreshing your session.".into(),
+                )),
+                result => result,
+            };
+        }
+        response
+    }
+
+    pub fn get<T: DeserializeOwned>(&self, path: &[&str], query: &[(&str, &str)]) -> Result<T> {
+        let mut url = self.endpoint(path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        decode(self.request(Method::GET, url, None)?)
+    }
+
+    pub fn post<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
+        decode(self.request(Method::POST, self.endpoint(path)?, Some(body))?)
+    }
+
+    pub fn delete<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
+        decode(self.request(Method::DELETE, self.endpoint(path)?, Some(body))?)
+    }
+
+    pub fn mutate(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<()> {
+        self.request(method, self.endpoint(path)?, body)?;
+        Ok(())
+    }
+
+    pub fn bytes(&self, url: Url, limit: u64) -> Result<Vec<u8>> {
+        // S3-backed installations can hand us presigned artwork and sprite
+        // sheets. The URL is the grant. Never forward our Silo headers there.
+        let response = if self.same_site(&url) {
+            self.request(Method::GET, url, None)?
+        } else if url.scheme() == "https" && url.username().is_empty() && url.password().is_none() {
+            check(self.site.http.get(url).send()?)?
+        } else {
+            return Err(Error::Address);
+        };
+        read(response, limit)
+    }
+}
+
+fn read(response: Response, limit: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    response
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Connection)?;
+    if bytes.len() as u64 > limit {
+        return Err(Error::Response);
+    }
+    Ok(bytes)
+}
+
+fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
+    serde_json::from_slice(&read(response, 32 * 1024 * 1024)?).map_err(|_| Error::Response)
+}
+
+fn check(response: Response) -> Result<Response> {
+    let code = response.status();
+    if code.is_success() {
+        return Ok(response);
+    }
+    let retry = response
+        .headers()
+        .get("retry-after")
+        .and_then(|h| h.to_str().ok()?.parse().ok());
+    let status = code.as_u16();
+    if matches!(status, 403 | 409 | 410)
+        && let Ok(bytes) = read(response, 64 * 1024)
+        && let Ok(problem) = serde_json::from_slice::<Value>(&bytes)
+    {
+        let kind = problem["type"]
+            .as_str()
+            .and_then(|uri| uri.strip_prefix("https://siloserver.org/docs/api/v2/problems/"))
+            .or_else(|| problem["code"].as_str());
+        match (status, kind) {
+            (403, Some("profile_verification_required")) => return Err(Error::Locked),
+            (409, Some("installation_changed")) => return Err(Error::InstallationChanged),
+            (410, Some("playback_session_paused_timeout")) => return Err(Error::PausedTimeout),
+            _ => {}
+        }
+    }
+    Err(Error::Status(status, retry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::silo::test_server::Server;
+
+    fn account(server: &Server) -> Client {
+        Client::new(&server.url(), "device".into())
+            .unwrap()
+            .with_login(Credentials {
+                access_token: "old".into(),
+                refresh_token: "refresh".into(),
+                expires_in: 3600,
+            })
+            .unwrap()
+            .as_profile("viewer", Some("proof".into()))
+    }
+
+    #[test]
+    fn concurrent_rejections_share_one_refresh_and_keep_the_profile() {
+        let mut refreshed = false;
+        let server = Server::new(move |path, headers, body| {
+            let headers = headers.to_ascii_lowercase();
+            if path == "/api/v2/auth/refresh" {
+                assert!(
+                    !refreshed
+                        && !headers.contains("authorization:")
+                        && !headers.contains("x-profile-")
+                );
+                assert_eq!(
+                    serde_json::from_slice::<Value>(body).unwrap(),
+                    json!({"refresh_token":"refresh"})
+                );
+                refreshed = true;
+                return (
+                    200,
+                    json!({"access_token":"new","refresh_token":"rotation","expires_in":900})
+                        .to_string()
+                        .into_bytes(),
+                );
+            }
+            assert!(
+                headers.contains("x-profile-id: viewer")
+                    && headers.contains("x-profile-token: proof")
+            );
+            if headers.contains("authorization: bearer old") {
+                return (401, br#"{"code":"token_refresh_required"}"#.to_vec());
+            }
+            assert!(refreshed && headers.contains("authorization: bearer new"));
+            (200, br#"{"count":3}"#.to_vec())
+        });
+        let client = account(&server);
+        std::thread::scope(|scope| {
+            let reads: Vec<_> = (0..4).map(|_| scope.spawn(|| client.unread())).collect();
+            client
+                .mutate(Method::PUT, &["watchlist", "film"], None)
+                .unwrap();
+            for read in reads {
+                assert_eq!(read.join().unwrap(), Ok(3));
+            }
+        });
+    }
+
+    #[test]
+    fn only_a_rejected_refresh_ends_a_login() {
+        let mut refreshes = 0;
+        let server = Server::new(move |path, _, _| {
+            if path.ends_with("/refresh") {
+                refreshes += 1;
+                if refreshes == 1 {
+                    return (503, Vec::new());
+                }
+                assert_eq!(refreshes, 2);
+            }
+            (401, Vec::new())
+        });
+        let client = account(&server);
+        assert_eq!(client.unread(), Err(Error::Status(503, None)));
+        assert_eq!(client.unread(), Err(Error::Expired));
+        assert_eq!(client.unread(), Err(Error::Expired));
+    }
+
+    #[test]
+    fn a_profile_challenge_and_server_ended_playback_have_distinct_actions() {
+        let server = Server::new(|path, _, _| {
+            let (status, problem) = match path {
+                "/api/v2/profile" => (403, "profile_verification_required"),
+                "/api/v2/server" => (409, "installation_changed"),
+                "/api/v2/paused" => (410, "playback_session_paused_timeout"),
+                _ => (410, "playback_session_ended"),
+            };
+            (
+                status,
+                json!({"type":format!("https://siloserver.org/docs/api/v2/problems/{problem}")})
+                    .to_string()
+                    .into_bytes(),
+            )
+        });
+        let client = account(&server);
+        for (resource, expected) in [
+            ("profile", Error::Locked),
+            ("server", Error::InstallationChanged),
+            ("paused", Error::PausedTimeout),
+            ("admin", Error::Status(410, None)),
+        ] {
+            assert_eq!(client.get::<Value>(&[resource], &[]), Err(expected));
+        }
+    }
+
+    #[test]
+    fn addresses_and_ids_stay_under_the_selected_server() {
+        let client = Client::new(" media.example.org/silo/api/v2/ ", String::new()).unwrap();
+        assert_eq!(client.base(), "https://media.example.org/silo");
+        assert_eq!(
+            client.endpoint(&["catalog", "a/b?#"]).unwrap().as_str(),
+            "https://media.example.org/silo/api/v2/catalog/a%2Fb%3F%23"
+        );
+        assert!(client.same_site(&client.resolve("/api/v2/artwork/img").unwrap()));
+        assert!(!client.same_site(&client.resolve("//other.example/media").unwrap()));
+        assert!(client.resolve("http://media.example.org/silo/").is_err());
+        assert!(client.endpoint(&[".."]).is_err());
+        for address in [
+            "",
+            "/tmp/file",
+            "file:///etc",
+            "https://u:p@media.org",
+            "https://host/?key=x",
+            "ftp://server",
+        ] {
+            assert!(super::address(address).is_err(), "{address}");
+        }
+    }
+}

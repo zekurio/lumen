@@ -1,0 +1,227 @@
+//! Text fields: the plain field, the value field for a hex colour and the search field in the
+//! header. Rune's `text_input` does the editing: caret, selection, clipboard, undo and the
+//! input method.
+//!
+//! A field's text lives in app state as a `rune::TextEdit`. The field also writes
+//! `TextEdit::focused`, so the frame can show its focus look.
+
+use std::rc::Rc;
+
+use rune::{Color, El, Tx, icon, row, text_input};
+
+use crate::app::State;
+use crate::theme::{Theme, tok::radius};
+use crate::ui::{font, icons};
+
+use super::{Kbd, slider::ring, ui};
+
+/// Finds a field's `TextEdit` in the app state. A plain `fn`, so the field can hand it to
+/// several handlers.
+pub type EditAccess = fn(&mut State) -> &mut rune::TextEdit;
+
+type OnText = Rc<dyn Fn(&mut State, &mut Tx)>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Plain,
+    Search,
+}
+
+/// A one-line text field. `key` names its frame. The editor inside is keyed `{key}-input`.
+#[must_use]
+pub struct TextField<'a> {
+    key: &'a str,
+    edit: &'a rune::TextEdit,
+    access: EditAccess,
+    kind: Kind,
+    label: &'a str,
+    placeholder: &'a str,
+    shortcut: Option<&'a str>,
+    width: Option<f32>,
+    height: f32,
+    numeric: bool,
+    secret: bool,
+    on_art: bool,
+    disabled: bool,
+    focused: bool,
+    on_change: Option<OnText>,
+    on_submit: Option<OnText>,
+}
+
+impl<'a> TextField<'a> {
+    /// A field showing `edit`. `access` finds the same `TextEdit` in the state when the user
+    /// types. `label` is what a screen reader calls the field.
+    pub fn new(key: &'a str, label: &'a str, edit: &'a rune::TextEdit, access: EditAccess) -> Self {
+        TextField {
+            key,
+            edit,
+            access,
+            kind: Kind::Plain,
+            label,
+            placeholder: "",
+            shortcut: None,
+            width: None,
+            height: 32.0,
+            numeric: false,
+            secret: false,
+            on_art: false,
+            disabled: false,
+            focused: false,
+            on_change: None,
+            on_submit: None,
+        }
+    }
+
+    /// The search field of the header: round, 232 by 30, a search icon, "Search or jump to"
+    /// and the `Ctrl K` key cap.
+    pub fn search(key: &'a str, edit: &'a rune::TextEdit, access: EditAccess) -> Self {
+        TextField {
+            kind: Kind::Search,
+            placeholder: "Search or jump to",
+            shortcut: Some("Ctrl K"),
+            width: Some(232.0),
+            height: 30.0,
+            ..TextField::new(key, "Search", edit, access)
+        }
+    }
+
+    /// Grey text shown while the field is empty.
+    pub fn placeholder(mut self, text: &'a str) -> Self {
+        self.placeholder = text;
+        self
+    }
+
+    /// A fixed width. Without one the field fills its row.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// Tabular figures, for a value such as `#EF4444`.
+    pub fn numeric(mut self, numeric: bool) -> Self {
+        self.numeric = numeric;
+        self
+    }
+
+    /// Dots instead of the text, for a PIN or a password.
+    pub fn secret(mut self, secret: bool) -> Self {
+        self.secret = secret;
+        self
+    }
+
+    /// The field sits in the header over artwork and takes the night colours.
+    pub fn on_art(mut self, on_art: bool) -> Self {
+        self.on_art = on_art;
+        self
+    }
+
+    /// The field shows its text but takes no typing.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Shows the focus look without focus, for the gallery.
+    pub fn show_focus(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// Called after the text changes.
+    pub fn on_change(mut self, f: impl Fn(&mut State, &mut Tx) + 'static) -> Self {
+        self.on_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Called when Return submits the field.
+    pub fn on_submit(mut self, f: impl Fn(&mut State, &mut Tx) + 'static) -> Self {
+        self.on_submit = Some(Rc::new(f));
+        self
+    }
+
+    pub fn build(self, t: &Theme) -> El {
+        let focused = !self.disabled && (self.focused || self.edit.focused);
+        let (fill, edge, ink, hint) = if self.on_art {
+            (
+                Color::WHITE.alpha(0.08),
+                Color::WHITE.alpha(0.16),
+                t.on_ink,
+                t.on_ink_2,
+            )
+        } else if self.disabled {
+            (t.sunken, t.line, t.fg_4, t.fg_4)
+        } else {
+            (t.sunken, t.line_2, t.fg, t.fg_4)
+        };
+        let edge = if focused { t.accent_text } else { edge };
+        let mut style = rune::TextStyle {
+            line_height: 18.0,
+            ..ui(14.0, 400.0)
+        };
+        if self.numeric {
+            style = font::num(style);
+        }
+        let access = self.access;
+        let mut input = text_input(self.edit, style)
+            .key(format!("{}-input", self.key))
+            .single_line()
+            .placeholder(self.placeholder, hint)
+            .caret(ink, t.accent.alpha(0.32))
+            .label(self.label)
+            .color(ink)
+            .grow(1.0)
+            .shrink()
+            .disabled(self.disabled);
+        if self.secret {
+            input = input.secure();
+        }
+        if !self.disabled {
+            input = input.on_edit(move |s: &mut State| access(s));
+            if let Some(f) = self.on_change {
+                input = input.on_input_change(move |s: &mut State, tx: &mut Tx| f(s, tx));
+            }
+            if let Some(f) = self.on_submit {
+                input = input.on_submit(move |s: &mut State, tx: &mut Tx| f(s, tx));
+            }
+        }
+        let search = self.kind == Kind::Search;
+        let mut frame = row()
+            .key(self.key)
+            .h(self.height)
+            .px(if search { 12.0 } else { 10.0 })
+            .gap(8.0)
+            .items_center()
+            .radius(if search { radius::FULL } else { radius::R2 })
+            .fill(fill)
+            .border(1.0, edge);
+        frame = match self.width {
+            Some(w) => frame.w(w),
+            None => frame.w_full().shrink(),
+        };
+        if focused {
+            frame = frame.box_shadow(ring(3.0, t.accent.alpha(0.25)));
+        }
+        if search {
+            frame = frame.child(
+                icon(&icons::SEARCH, 16.0)
+                    .color(if self.on_art { t.on_ink_2 } else { ink })
+                    .a11y_hidden(),
+            );
+        }
+        frame = frame.child(input);
+        if let Some(keys) = self.shortcut {
+            frame = frame.child(Kbd::new(keys).on_art(self.on_art).build(t));
+        }
+        if !self.disabled {
+            frame = frame.on_focus_within_change(move |s: &mut State, on: bool, _tx: &mut Tx| {
+                access(s).focused = on;
+            });
+        }
+        frame
+    }
+}

@@ -1,0 +1,248 @@
+// `mpv` is the only module that may opt out.
+#![deny(unsafe_code)]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod app;
+mod model;
+mod mpv;
+mod player;
+mod silo;
+mod theme;
+mod ui;
+
+use app::State;
+use rune::{App, AppSpec};
+
+const SIZE: (f32, f32) = (1280., 720.);
+const MIN_SIZE: (f32, f32) = (640., 360.);
+const ID: &str = "dev.zekurio.Korn";
+
+/// Named states for headless renders. See AGENTS.md. Each page adds its own in its module.
+#[cfg(any(debug_assertions, test))]
+const SCENES: &[app::Scene] = &[
+    ("light", |s| s.appearance.mode = theme::Mode::Light),
+    ("engine-error", |s| {
+        s.engine = Err("mpv_initialize failed: unsupported".into())
+    }),
+    // The design kit as the app draws it. Each takes the demo server so the default theme
+    // shows the server's red, as the design boards do.
+    ("tokens", |s| gallery(s, ui::screens::gallery::tokens)),
+    ("kit", |s| gallery(s, ui::screens::gallery::kit)),
+    ("kit-art", |s| {
+        gallery(s, ui::art::gallery);
+        ui::art::gallery_setup(s);
+    }),
+    ("kit-brand", |s| {
+        gallery(s, ui::kit::brand::gallery);
+        ui::kit::brand::gallery_setup(s);
+    }),
+    ("kit-controls", |s| {
+        gallery(s, ui::kit::controls::gallery);
+        ui::kit::controls::gallery_setup(s);
+    }),
+    ("kit-overlay", |s| {
+        gallery(s, ui::kit::overlay::gallery);
+        ui::kit::overlay::gallery_setup(s);
+    }),
+    ("kit-tiles", |s| {
+        gallery(s, ui::kit::tile::gallery);
+        ui::kit::tile::gallery_setup(s);
+    }),
+    ("kit-player", |s| {
+        gallery(s, ui::kit::player::gallery);
+        ui::kit::player::gallery_setup(s);
+    }),
+];
+
+#[cfg(any(debug_assertions, test))]
+fn gallery(s: &mut State, view: app::DebugView) {
+    *s = std::mem::take(s).with_demo_server();
+    s.debug_view = Some(view);
+}
+
+/// The fixed scenes, then every page's own.
+#[cfg(any(debug_assertions, test))]
+fn scenes() -> &'static [app::Scene] {
+    let mut all = SCENES.to_vec();
+    all.extend(ui::screens::scenes());
+    Box::leak(all.into_boxed_slice())
+}
+
+/// The state the window opens with. A headless render or a scripted run starts fresh and
+/// never reads the user's settings. `--demo` fills the window with sample data.
+fn init() -> State {
+    if rune::is_headless() {
+        return State::default();
+    }
+    let mut state = State::from_disk();
+    if rune::extra_args().iter().any(|arg| arg == "--demo") {
+        state.enter_demo();
+    }
+    state
+}
+
+fn main() {
+    rune::set_app_id(ID);
+    if let Err(why) =
+        rune::set_app_icon(include_bytes!("../assets/logo/korn-icon-256.png").as_slice())
+    {
+        eprintln!("korn: {why}");
+    }
+    App::new(AppSpec::<State> {
+        #[cfg(any(debug_assertions, test))]
+        scenes: scenes(),
+        fonts: ui::font::FILES,
+        families: ui::font::FAMILIES,
+        setup: Some(app::setup),
+        poll: Some(app::poll),
+        on_key: Some(app::on_key),
+        ..AppSpec::new("Korn", SIZE, init, ui::view)
+    })
+    .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
+    // The header is the title bar. Korn draws its own three window buttons in it, and hides
+    // them where the window manager draws a frame or tiles the window.
+    .titlebar(
+        rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
+            .controls(false)
+            .own_frame(true),
+    )
+    .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn labels(state: State) -> Vec<String> {
+        let mut rt = Runtime::new(state, ui::view, SIZE, Env::default());
+        rt.frame(0.);
+        rt.elements().into_iter().filter_map(|e| e.text).collect()
+    }
+
+    #[test]
+    fn the_window_names_the_loaded_libmpv() {
+        let state = State::default();
+        let engine = state.engine.clone().expect("libmpv starts");
+        assert!(engine.starts_with("mpv "), "{engine}");
+        assert!(labels(state).contains(&engine));
+    }
+
+    #[test]
+    fn the_window_says_why_the_player_core_is_missing() {
+        let state = State {
+            engine: Err("no core".into()),
+            ..State::default()
+        };
+        assert!(labels(state).iter().any(|t| t.ends_with("no core")));
+    }
+
+    #[test]
+    fn every_scene_draws() {
+        for (name, scene) in scenes() {
+            let mut state = State::default();
+            scene(&mut state);
+            assert!(!labels(state).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_header_turns_solid_once_home_scrolls_past_its_hero() {
+        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
+        rt.poll = Some(app::poll);
+        rt.frame(0.);
+        assert!(!rt.state.shell.scrolled, "clear over the hero");
+        for _ in 0..20 {
+            rt.wheel(640., 500., -120.);
+            rt.frame(0.05);
+        }
+        rt.frame(0.5);
+        assert!(rt.state.shell.scrolled, "solid over the shelves");
+    }
+
+    #[test]
+    fn the_header_turns_solid_when_focus_scrolls_home() {
+        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
+        rt.poll = Some(app::poll);
+        rt.frame(0.);
+        rt.update(|_, tx| tx.scroll_to_instant(ui::shell::SCROLL_KEY, 0., 520.));
+        for _ in 0..10 {
+            rt.frame(0.05);
+        }
+        assert!(
+            rt.state.shell.scrolled,
+            "solid after a scroll no wheel made"
+        );
+    }
+
+    #[test]
+    fn a_page_that_opens_starts_under_a_clear_header() {
+        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
+        rt.poll = Some(app::poll);
+        rt.frame(0.);
+        rt.update(|_, tx| tx.scroll_to_instant(ui::shell::SCROLL_KEY, 0., 520.));
+        for _ in 0..10 {
+            rt.frame(0.05);
+        }
+        assert!(rt.state.shell.scrolled);
+        rt.update(|s, _| s.go(app::Route::Detail(crate::model::fixtures::TIDEWATER.into())));
+        assert!(!rt.state.shell.scrolled, "at once, not a frame later");
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
+        assert!(!rt.state.shell.scrolled);
+        // And back on Home, which opens at its top again.
+        rt.update(|s, _| {
+            s.back();
+        });
+        for _ in 0..4 {
+            rt.frame(0.05);
+        }
+        assert!(!rt.state.shell.scrolled);
+    }
+
+    #[test]
+    fn the_scrolled_home_scene_shows_a_solid_header() {
+        let mut state = State::default();
+        let scene = scenes()
+            .iter()
+            .find(|(name, _)| *name == "home-scrolled")
+            .expect("the scene exists")
+            .1;
+        scene(&mut state);
+        let mut rt = Runtime::new(state, ui::view, SIZE, Env::default());
+        rt.poll = Some(app::poll);
+        for _ in 0..6 {
+            rt.frame(0.05);
+        }
+        assert!(rt.state.shell.scrolled);
+    }
+
+    #[test]
+    fn settings_open_from_the_start_screen_and_lead_back_to_it() {
+        let mut rt = Runtime::new(State::default(), ui::view, SIZE, Env::default());
+        rt.frame(0.);
+        rt.click("start-appearance");
+        rt.frame(0.1);
+        assert!(matches!(rt.state.route, app::Route::Settings(_)));
+        // Nobody is signed in, so the header has no search, no bell and no profile.
+        let keys: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+        assert!(keys.iter().any(|k| k == "header-back"), "{keys:?}");
+        assert!(!keys.iter().any(|k| k == "header-avatar"));
+        assert!(!keys.iter().any(|k| k == "header-search"));
+        rt.click("header-back");
+        rt.frame(0.1);
+        assert_eq!(rt.state.route, app::Route::Start);
+    }
+
+    #[test]
+    fn the_demo_button_opens_home_on_sample_data() {
+        let mut rt = Runtime::new(State::default(), ui::view, SIZE, Env::default());
+        rt.frame(0.);
+        rt.click("start-demo");
+        rt.frame(0.1);
+        assert!(rt.state.demo);
+        assert_eq!(rt.state.route, app::Route::Home);
+        assert!(!rt.state.catalog.libraries().is_empty());
+    }
+}

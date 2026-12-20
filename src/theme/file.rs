@@ -1,0 +1,1065 @@
+//! Theme files: TOML in `~/.config/korn/themes`, read at start and again when they change.
+//!
+//! A theme file holds a name and the four seeds, and may pin roles by hand:
+//!
+//! ```toml
+//! name = "Server"
+//! mode = "dark"
+//! accent = "server"
+//! neutral = { hue = "accent", tint = 0.008 }
+//! depth = 0.150
+//!
+//! [roles]
+//! danger = "#ff8a70"
+//! ```
+//!
+//! Every key but `name` may be left out and falls back to [`Seeds::default`]. A key korn does
+//! not know is an error, so a typo never silently does nothing.
+//!
+//! The Appearance settings live next to the themes folder in `appearance.toml`. That file keeps
+//! a copy of the chosen theme, so a theme edited with the sliders survives a restart.
+
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use rune::Color;
+use toml::{Table, Value};
+
+use super::{Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef};
+use crate::app::Appearance;
+
+/// Why a theme file was not read. The message is one sentence a user can act on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error(String);
+
+impl Error {
+    fn new(message: impl Into<String>) -> Self {
+        Error(message.into())
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The keys a theme file may have, in the order [`to_toml`] writes them.
+const KEYS: &[&str] = &["name", "mode", "accent", "neutral", "depth", "roles"];
+const NEUTRAL_KEYS: &[&str] = &["hue", "tint"];
+const COLOUR_HELP: &str = "a colour such as \"#ef4444\", \"#e44\" or \"oklch(0.87 0.105 92)\"";
+
+/// Reads one theme file.
+pub fn parse(source: &str) -> Result<ThemeDef, Error> {
+    parse_table(&parse_toml(source)?)
+}
+
+fn parse_toml(source: &str) -> Result<Table, Error> {
+    source.parse::<Table>().map_err(|error| {
+        let line = error
+            .span()
+            .map(|span| 1 + source.as_bytes()[..span.start.min(source.len())].iter().filter(|b| **b == b'\n').count());
+        let reason = error.message().trim().trim_end_matches('.');
+        match line {
+            Some(line) => Error::new(format!(
+                "Line {line} is not valid TOML: {reason}. Check the quotes, the equals sign and the brackets."
+            )),
+            None => Error::new(format!("The file is not valid TOML: {reason}.")),
+        }
+    })
+}
+
+fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
+    unknown_keys(table, KEYS, "The theme", "Its keys are")?;
+    let name = match table.get("name") {
+        None => {
+            return Err(Error::new(
+                "The theme has no name. Add a line such as name = \"My theme\".",
+            ));
+        }
+        Some(Value::String(name)) if !name.trim().is_empty() => name.trim().to_owned(),
+        Some(value) => {
+            return Err(wrong(
+                "name",
+                value,
+                "a word in quotes, such as \"My theme\"",
+            ));
+        }
+    };
+    let scheme = match table.get("mode") {
+        None => None,
+        Some(Value::String(mode)) if mode == "dark" => Some(Scheme::Dark),
+        Some(Value::String(mode)) if mode == "light" => Some(Scheme::Light),
+        Some(value) => return Err(wrong("mode", value, "\"dark\" or \"light\"")),
+    };
+    let mut seeds = Seeds::default();
+    if let Some(value) = table.get("accent") {
+        seeds.accent = match value {
+            Value::String(text) if text.trim().eq_ignore_ascii_case("server") => Accent::Server,
+            Value::String(text) => match colour(text) {
+                Some(color) => Accent::Fixed(color),
+                None => {
+                    return Err(wrong(
+                        "accent",
+                        value,
+                        &format!("\"server\" or {COLOUR_HELP}"),
+                    ));
+                }
+            },
+            _ => {
+                return Err(wrong(
+                    "accent",
+                    value,
+                    &format!("\"server\" or {COLOUR_HELP}"),
+                ));
+            }
+        };
+    }
+    if let Some(value) = table.get("neutral") {
+        let Value::Table(neutral) = value else {
+            return Err(wrong(
+                "neutral",
+                value,
+                "a table such as { hue = \"accent\", tint = 0.008 }",
+            ));
+        };
+        unknown_keys(neutral, NEUTRAL_KEYS, "neutral", "Its keys are")?;
+        if let Some(value) = neutral.get("hue") {
+            seeds.hue = match value {
+                Value::String(text) if text == "accent" => NeutralHue::Accent,
+                _ => match number(value).filter(|hue| (0.0..=360.0).contains(hue)) {
+                    Some(hue) => NeutralHue::Degrees(hue as f32),
+                    None => {
+                        return Err(wrong(
+                            "neutral.hue",
+                            value,
+                            "\"accent\" or a number of degrees from 0 to 360",
+                        ));
+                    }
+                },
+            };
+        }
+        if let Some(value) = neutral.get("tint") {
+            seeds.tint = ranged("neutral.tint", value, TINT_MAX)?;
+        }
+    }
+    if let Some(value) = table.get("depth") {
+        seeds.depth = ranged("depth", value, DEPTH_MAX)?;
+    }
+    let mut pins = Vec::new();
+    if let Some(value) = table.get("roles") {
+        let Value::Table(roles) = value else {
+            return Err(wrong(
+                "roles",
+                value,
+                "a table such as [roles] with lines like danger = \"#ff8a70\"",
+            ));
+        };
+        unknown_keys(roles, Theme::ROLES, "roles", "The roles are")?;
+        for role in Theme::ROLES {
+            let Some(value) = roles.get(*role) else {
+                continue;
+            };
+            match value.as_str().and_then(colour) {
+                Some(color) => pins.push(((*role).to_owned(), color)),
+                None => return Err(wrong(&format!("roles.{role}"), value, COLOUR_HELP)),
+            }
+        }
+    }
+    Ok(ThemeDef {
+        name,
+        scheme,
+        seeds,
+        pins,
+    })
+}
+
+fn unknown_keys(table: &Table, known: &[&str], owner: &str, list: &str) -> Result<(), Error> {
+    match table.keys().find(|key| !known.contains(&key.as_str())) {
+        None => Ok(()),
+        Some(key) => Err(Error::new(format!(
+            "{owner} has no key called \"{key}\". {list} {}.",
+            and_list(known)
+        ))),
+    }
+}
+
+fn and_list(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+fn wrong(key: &str, value: &Value, allowed: &str) -> Error {
+    Error::new(format!(
+        "{key} is {}, but it must be {allowed}.",
+        value.to_string().trim()
+    ))
+}
+
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Float(x) if x.is_finite() => Some(*x),
+        Value::Integer(x) => Some(*x as f64),
+        _ => None,
+    }
+}
+
+fn ranged(key: &str, value: &Value, max: f32) -> Result<f32, Error> {
+    // A tolerance so a value written with fewer digits than the limit still passes.
+    match number(value).filter(|x| (0.0..=f64::from(max) + 1e-9).contains(x)) {
+        Some(x) => Ok((x as f32).min(max)),
+        None => Err(wrong(
+            key,
+            value,
+            &format!("a number from 0 to {}", short(max)),
+        )),
+    }
+}
+
+/// `#rgb`, `#rrggbb`, `#rrggbbaa` or `oklch(L C H)`, with an optional `/ alpha` and `L` as a
+/// fraction or a percentage.
+fn colour(text: &str) -> Option<Color> {
+    let text = text.trim();
+    if text.starts_with('#') {
+        return rune::hex(text);
+    }
+    let inner = text
+        .strip_prefix("oklch(")
+        .or_else(|| text.strip_prefix("OKLCH("))?
+        .strip_suffix(')')?;
+    let (channels, alpha) = match inner.split_once('/') {
+        Some((channels, alpha)) => (channels, Some(alpha.trim())),
+        None => (inner, None),
+    };
+    let parts: Vec<&str> = channels.split_whitespace().collect();
+    let [l, c, h] = parts[..] else {
+        return None;
+    };
+    let l = match l.strip_suffix('%') {
+        Some(percent) => percent.parse::<f32>().ok()? / 100.0,
+        None => l.parse::<f32>().ok()?,
+    };
+    let c = c.parse::<f32>().ok()?;
+    let h = h.strip_suffix("deg").unwrap_or(h).parse::<f32>().ok()?;
+    let a = match alpha {
+        None => 1.0,
+        Some(a) => match a.strip_suffix('%') {
+            Some(percent) => percent.parse::<f32>().ok()? / 100.0,
+            None => a.parse::<f32>().ok()?,
+        },
+    };
+    let ok = (0.0..=1.0).contains(&l)
+        && (0.0..=0.5).contains(&c)
+        && h.is_finite()
+        && (0.0..=1.0).contains(&a);
+    ok.then(|| rune::oklch(l, c, h).alpha(a))
+}
+
+/// The theme as a theme file. What "Copy theme code" puts on the clipboard.
+pub fn to_toml(def: &ThemeDef) -> String {
+    let mut out = String::new();
+    write_def(&mut out, def, "roles");
+    out
+}
+
+fn write_def(out: &mut String, def: &ThemeDef, roles: &str) {
+    let seeds = &def.seeds;
+    out.push_str(&format!("name = {}\n", quote(&def.name)));
+    match def.scheme {
+        Some(Scheme::Dark) => out.push_str("mode = \"dark\"\n"),
+        Some(Scheme::Light) => out.push_str("mode = \"light\"\n"),
+        None => {}
+    }
+    let accent = match seeds.accent {
+        Accent::Server => "server".to_owned(),
+        Accent::Fixed(color) => hex(color),
+    };
+    out.push_str(&format!("accent = \"{accent}\"\n"));
+    let hue = match seeds.hue {
+        NeutralHue::Accent => "\"accent\"".to_owned(),
+        NeutralHue::Degrees(hue) => short(hue),
+    };
+    out.push_str(&format!(
+        "neutral = {{ hue = {hue}, tint = {} }}\n",
+        short(seeds.tint)
+    ));
+    out.push_str(&format!("depth = {}\n", short(seeds.depth)));
+    if !def.pins.is_empty() {
+        out.push_str(&format!("\n[{roles}]\n"));
+        for role in Theme::ROLES {
+            if let Some((_, color)) = def.pins.iter().rev().find(|(name, _)| name == role) {
+                out.push_str(&format!("{role} = \"{}\"\n", hex(*color)));
+            }
+        }
+    }
+}
+
+fn quote(text: &str) -> String {
+    Value::String(text.to_owned()).to_string()
+}
+
+/// `#rrggbb`, with alpha only when the colour has some.
+fn hex(color: Color) -> String {
+    let hex = color.hex();
+    if hex.ends_with("ff") {
+        hex[..7].to_owned()
+    } else {
+        hex
+    }
+}
+
+/// A number with at most four decimals and no trailing zeros.
+fn short(x: f32) -> String {
+    let text = format!("{x:.4}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.into()
+    }
+}
+
+/// `$XDG_CONFIG_HOME/korn/themes`, else `~/.config/korn/themes`.
+pub fn themes_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("themes"))
+}
+
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    let absolute = |var: &str| {
+        std::env::var_os(var)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    absolute("XDG_CONFIG_HOME")
+        .or_else(|| absolute("HOME").map(|home| home.join(".config")))
+        .map(|dir| dir.join("korn"))
+}
+
+/// The theme files of one folder.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Loaded {
+    /// The themes that read cleanly, sorted by file name.
+    pub themes: Vec<ThemeDef>,
+    /// The files that did not, and why.
+    pub problems: Vec<Problem>,
+}
+
+/// A theme file korn could not use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+/// The `*.toml` files of `dir`, sorted by file name. Hidden files are skipped.
+fn theme_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            let toml = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"));
+            toml && !name.starts_with('.') && path.is_file()
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Reads every theme file in `dir`. A missing folder gives an empty result. A theme whose name
+/// a preset or an earlier file already uses is reported and left out.
+pub fn load_dir(dir: &Path) -> Loaded {
+    let presets = super::presets();
+    let mut loaded = Loaded::default();
+    let mut owners: Vec<(String, PathBuf)> = Vec::new();
+    for path in theme_files(dir) {
+        let def = std::fs::read(&path)
+            .map_err(|error| Error::new(format!("korn could not read this file: {error}.")))
+            .and_then(|bytes| {
+                String::from_utf8(bytes)
+                    .map_err(|_| Error::new("The file is not UTF-8 text. Save it as UTF-8."))
+            })
+            .and_then(|source| parse(&source));
+        let def = match def {
+            Ok(def) => def,
+            Err(error) => {
+                loaded.problems.push(Problem {
+                    path,
+                    message: error.0,
+                });
+                continue;
+            }
+        };
+        let clash = if def.name.eq_ignore_ascii_case(super::OWN_THEME) {
+            Some(format!(
+                "The name \"{}\" is the one korn gives the theme you make in Settings. Give this theme another name.",
+                def.name
+            ))
+        } else if presets
+            .iter()
+            .any(|preset| preset.name.eq_ignore_ascii_case(&def.name))
+        {
+            Some(format!(
+                "The name \"{}\" belongs to a built-in theme. Give this theme another name.",
+                def.name
+            ))
+        } else {
+            owners
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&def.name))
+                .map(|(_, other)| {
+                    format!(
+                        "The name \"{}\" is already used by {}. Give one of them another name.",
+                        def.name,
+                        other.file_name().unwrap_or_default().to_string_lossy()
+                    )
+                })
+        };
+        match clash {
+            Some(message) => loaded.problems.push(Problem { path, message }),
+            None => {
+                owners.push((def.name.clone(), path));
+                loaded.themes.push(def);
+            }
+        }
+    }
+    loaded
+}
+
+/// What a scan saw of one file.
+type Stamp = (PathBuf, Option<SystemTime>, u64);
+
+fn stamps(dir: &Path) -> Vec<Stamp> {
+    theme_files(dir)
+        .into_iter()
+        .map(|path| {
+            let meta = std::fs::metadata(&path).ok();
+            let modified = meta.as_ref().and_then(|meta| meta.modified().ok());
+            let len = meta.map_or(0, |meta| meta.len());
+            (path, modified, len)
+        })
+        .collect()
+}
+
+/// Watches the themes folder by looking at it at most once a second.
+#[derive(Debug)]
+pub struct Watch {
+    dir: PathBuf,
+    seen: Vec<Stamp>,
+    last: Option<f64>,
+}
+
+impl Watch {
+    /// Seconds between two looks at the folder.
+    pub const INTERVAL: f64 = 1.0;
+
+    /// Starts watching `dir` as it is now. Read it with [`load_dir`] alongside.
+    pub fn new(dir: PathBuf) -> Watch {
+        let seen = stamps(&dir);
+        Watch {
+            dir,
+            seen,
+            last: None,
+        }
+    }
+
+    /// When the next look is due, on the same clock as `now` in [`Watch::poll`].
+    pub fn due(&self) -> f64 {
+        self.last.map_or(0.0, |last| last + Self::INTERVAL)
+    }
+
+    /// The folder read again when a file came, went or changed since the last look. `now` is
+    /// seconds on a monotonic clock.
+    pub fn poll(&mut self, now: f64) -> Option<Loaded> {
+        if self
+            .last
+            .is_some_and(|last| now - last < Self::INTERVAL && now >= last)
+        {
+            return None;
+        }
+        self.last = Some(now);
+        let seen = stamps(&self.dir);
+        if seen == self.seen {
+            return None;
+        }
+        self.seen = seen;
+        Some(load_dir(&self.dir))
+    }
+}
+
+/// `appearance.toml`, next to the themes folder.
+pub fn appearance_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("appearance.toml"))
+}
+
+/// The saved Appearance settings. `themes` are the themes korn knows. The copy of the theme in
+/// the file wins, so edits made with the sliders survive; the theme of that name stands in when
+/// the copy is missing or broken. None when the file is missing or is not TOML. A key with a
+/// bad value keeps its default.
+pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
+    let source = std::fs::read_to_string(path).ok()?;
+    let table = source.parse::<Table>().ok()?;
+    let mut appearance = Appearance::default();
+    match table.get("mode").and_then(Value::as_str) {
+        Some("system") => appearance.mode = Mode::System,
+        Some("dark") => appearance.mode = Mode::Dark,
+        Some("light") => appearance.mode = Mode::Light,
+        _ => {}
+    }
+    if let Some(on) = table.get("tint_with_artwork").and_then(Value::as_bool) {
+        appearance.tint_with_artwork = on;
+    }
+    if let Some(on) = table.get("grain").and_then(Value::as_bool) {
+        appearance.grain = on;
+    }
+    if let Some(Value::Table(theme)) = table.get("theme") {
+        let named = theme.get("name").and_then(Value::as_str).and_then(|name| {
+            themes
+                .iter()
+                .find(|def| def.name.eq_ignore_ascii_case(name.trim()))
+        });
+        match (parse_table(theme), named) {
+            (Ok(def), _) => appearance.theme = def,
+            (Err(_), Some(def)) => appearance.theme = def.clone(),
+            (Err(_), None) => {}
+        }
+    }
+    Some(appearance)
+}
+
+/// Saves the Appearance settings. Writes a temporary file and renames it over the old one, so a
+/// crash never leaves half a file. Creates the folder.
+pub fn save_appearance(path: &Path, appearance: &Appearance) -> io::Result<()> {
+    let mode = match appearance.mode {
+        Mode::System => "system",
+        Mode::Dark => "dark",
+        Mode::Light => "light",
+    };
+    let mut out = format!(
+        "# korn's Appearance settings. korn rewrites this file when they change.\n\
+         mode = \"{mode}\"\n\
+         tint_with_artwork = {}\n\
+         grain = {}\n\n\
+         # The theme in use, as it was on screen.\n\
+         [theme]\n",
+        appearance.tint_with_artwork, appearance.grain
+    );
+    write_def(&mut out, &appearance.theme, "theme.roles");
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(format!(".{}.tmp", std::process::id()));
+    let temp = PathBuf::from(temp);
+    std::fs::write(&temp, out)
+        .and_then(|()| std::fs::rename(&temp, path))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&temp);
+        })
+}
+
+/// Creates `dir` and writes a commented `example.toml` into it, unless it already holds a theme
+/// file. "Open themes folder" calls this first.
+pub fn write_example(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    if !theme_files(dir).is_empty() {
+        return Ok(());
+    }
+    std::fs::write(dir.join("example.toml"), example())
+}
+
+fn example() -> String {
+    let mut roles = String::new();
+    let mut line = String::from("#");
+    for role in Theme::ROLES {
+        if line.len() + role.len() > 90 {
+            roles.push_str(&line);
+            roles.push('\n');
+            line = String::from("#");
+        }
+        line.push(' ');
+        line.push_str(role);
+    }
+    roles.push_str(&line);
+    format!(
+        r##"# A korn theme. Copy this file, change the name and the values, and save it. korn reads
+# every .toml file in this folder and picks up changes while it runs. Each theme appears under
+# Settings, Appearance. Every key except name may be left out.
+
+# The name in the theme list. It must differ from the built-in themes and from other files.
+name = "Example"
+
+# Optional. The scheme the theme was made for, "dark" or "light". Choosing the theme
+# switches to it. Leave it out to keep following the system.
+mode = "dark"
+
+# The accent. "server" follows the colour of the server you are signed in to. A colour can be
+# written "#3b82f6", "#38f", "#3b82f6cc" or "oklch(0.70 0.15 268)".
+accent = "oklch(0.70 0.15 268)"
+
+# The greys. hue is the hue they lean towards: "accent" for the accent's own hue, or degrees
+# from 0 to 360. tint is how much of it they carry, from 0 for pure grey to 0.03.
+neutral = {{ hue = "accent", tint = 0.012 }}
+
+# How light the window is in dark mode, from 0 for black to 0.25. Light mode ignores it.
+depth = 0.15
+
+# Optional. Set single colours by hand. They win over the ones korn derives. The roles are:
+{roles}
+[roles]
+danger = "#ff8a70"
+"##
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn hex8(color: Color) -> String {
+        color.hex()
+    }
+
+    /// Compares two themes with colours rounded to 8 bits.
+    fn same(a: &ThemeDef, b: &ThemeDef) -> bool {
+        let accent = |s: &Seeds| match s.accent {
+            Accent::Server => None,
+            Accent::Fixed(c) => Some(hex8(c)),
+        };
+        let pins = |d: &ThemeDef| {
+            d.pins
+                .iter()
+                .map(|(n, c)| (n.clone(), hex8(*c)))
+                .collect::<Vec<_>>()
+        };
+        a.name == b.name
+            && a.scheme == b.scheme
+            && accent(&a.seeds) == accent(&b.seeds)
+            && a.seeds.hue == b.seeds.hue
+            && a.seeds.tint == b.seeds.tint
+            && a.seeds.depth == b.seeds.depth
+            && pins(a) == pins(b)
+    }
+
+    /// A folder under the system temp dir that is removed when dropped.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir()
+                .join(format!("korn-themefile-{}-{label}-{n}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            TempDir(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn err(source: &str) -> String {
+        parse(source).expect_err(source).0
+    }
+
+    #[test]
+    fn every_preset_round_trips() {
+        for def in super::super::presets() {
+            let text = to_toml(&def);
+            let back = parse(&text).unwrap_or_else(|e| panic!("{}: {e}\n{text}", def.name));
+            assert!(same(&def, &back), "{}:\n{text}\n{back:?}", def.name);
+            assert_eq!(to_toml(&back), text, "stable");
+        }
+    }
+
+    #[test]
+    fn a_preset_writes_short_code() {
+        let kornblume = super::super::presets().remove(2);
+        let text = to_toml(&kornblume);
+        let Accent::Fixed(accent) = kornblume.seeds.accent else {
+            panic!("Kornblume has a fixed accent");
+        };
+        let accent = hex(accent);
+        assert_eq!(
+            text,
+            format!(
+                "name = \"Kornblume\"\naccent = \"{accent}\"\nneutral = {{ hue = 262, tint = 0.012 }}\ndepth = 0.155\n"
+            )
+        );
+        let server = to_toml(&super::super::presets()[0]);
+        assert_eq!(
+            server,
+            "name = \"Server\"\naccent = \"server\"\nneutral = { hue = \"accent\", tint = 0.008 }\ndepth = 0.15\n"
+        );
+    }
+
+    #[test]
+    fn the_settled_example_parses() {
+        let source = r##"
+name = "Server"
+mode = "dark"                                  # optional
+accent = "server"
+neutral = { hue = "accent", tint = 0.008 }
+depth = 0.150
+
+[roles]
+danger = "#ff8a70"
+"##;
+        let def = parse(source).unwrap();
+        assert_eq!(
+            def,
+            ThemeDef {
+                name: "Server".into(),
+                scheme: Some(Scheme::Dark),
+                seeds: Seeds::default(),
+                pins: vec![("danger".into(), rune::hex("#ff8a70").unwrap())],
+            }
+        );
+        assert!(same(&parse(&to_toml(&def)).unwrap(), &def));
+    }
+
+    /// The file README.md shows. Change both together.
+    #[test]
+    fn the_readme_example_parses() {
+        let source = r##"
+name = "Heide"
+mode = "dark"
+accent = "#b06ab3"
+neutral = { hue = "accent", tint = 0.008 }
+depth = 0.150
+"##;
+        let def = parse(source).unwrap();
+        assert_eq!(def.name, "Heide");
+        assert_eq!(def.scheme, Some(Scheme::Dark));
+        assert_eq!(
+            def.seeds.accent,
+            Accent::Fixed(rune::hex("#b06ab3").unwrap())
+        );
+    }
+
+    #[test]
+    fn only_the_name_is_required() {
+        let def = parse("name = \"  Mine  \"").unwrap();
+        assert_eq!(def, ThemeDef::new("Mine", Seeds::default()));
+        let def = parse("name = \"Mine\"\nneutral = { hue = 200 }\ndepth = 0").unwrap();
+        assert_eq!(def.seeds.hue, NeutralHue::Degrees(200.0));
+        assert_eq!(def.seeds.tint, Seeds::default().tint);
+        assert_eq!(def.seeds.depth, 0.0);
+        let table = parse("name = \"T\"\n[neutral]\nhue = 12.5\ntint = 0.03").unwrap();
+        assert_eq!(table.seeds.hue, NeutralHue::Degrees(12.5));
+        assert_eq!(table.seeds.tint, TINT_MAX);
+    }
+
+    #[test]
+    fn every_colour_syntax_reads() {
+        let accent = |value: &str| {
+            let def = parse(&format!("name = \"T\"\naccent = \"{value}\"")).unwrap();
+            match def.seeds.accent {
+                Accent::Fixed(c) => c.hex(),
+                Accent::Server => "server".into(),
+            }
+        };
+        assert_eq!(accent("#ef4444"), "#ef4444ff");
+        assert_eq!(accent("#EF4444"), "#ef4444ff");
+        assert_eq!(accent("#e44"), "#ee4444ff");
+        assert_eq!(accent("#ef444480"), "#ef444480");
+        assert_eq!(accent("server"), "server");
+        assert_eq!(accent("Server"), "server");
+        let wheat = super::super::WEIZEN.color().hex();
+        assert_eq!(accent("oklch(0.87 0.105 92)"), wheat);
+        assert_eq!(accent("oklch(87% 0.105 92deg)"), wheat);
+        assert_eq!(accent(" oklch( 0.87  0.105 92 ) "), wheat);
+        assert_eq!(
+            accent("oklch(0.87 0.105 92 / 0.5)"),
+            super::super::WEIZEN.color().alpha(0.5).hex()
+        );
+        assert_eq!(
+            accent("oklch(0.87 0.105 92 / 50%)"),
+            super::super::WEIZEN.color().alpha(0.5).hex()
+        );
+        let pin = parse("name = \"T\"\n[roles]\nscrim = \"#00000080\"").unwrap();
+        assert_eq!(pin.pins[0].1.hex(), "#00000080");
+        assert!(to_toml(&pin).contains("scrim = \"#00000080\""));
+    }
+
+    #[test]
+    fn every_error_says_what_is_allowed() {
+        assert_eq!(
+            err("mode = \"dark\""),
+            "The theme has no name. Add a line such as name = \"My theme\"."
+        );
+        assert_eq!(
+            err("name = \"\""),
+            "name is \"\", but it must be a word in quotes, such as \"My theme\"."
+        );
+        assert_eq!(
+            err("name = 3"),
+            "name is 3, but it must be a word in quotes, such as \"My theme\"."
+        );
+        assert_eq!(
+            err("name = \"T\"\nmode = \"dusk\""),
+            "mode is \"dusk\", but it must be \"dark\" or \"light\"."
+        );
+        let colours = "\"#ef4444\", \"#e44\" or \"oklch(0.87 0.105 92)\"";
+        assert_eq!(
+            err("name = \"T\"\naccent = \"blue\""),
+            format!("accent is \"blue\", but it must be \"server\" or a colour such as {colours}.")
+        );
+        assert_eq!(
+            err("name = \"T\"\naccent = \"#ef44\""),
+            format!(
+                "accent is \"#ef44\", but it must be \"server\" or a colour such as {colours}."
+            )
+        );
+        assert!(err("name = \"T\"\naccent = \"oklch(1.2 0.1 20)\"").starts_with("accent is"));
+        assert!(err("name = \"T\"\naccent = 5").starts_with("accent is 5, but"));
+        assert_eq!(
+            err("name = \"T\"\nneutral = \"warm\""),
+            "neutral is \"warm\", but it must be a table such as { hue = \"accent\", tint = 0.008 }."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { hue = 400 }"),
+            "neutral.hue is 400, but it must be \"accent\" or a number of degrees from 0 to 360."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { hue = \"red\" }"),
+            "neutral.hue is \"red\", but it must be \"accent\" or a number of degrees from 0 to 360."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { tint = 0.05 }"),
+            "neutral.tint is 0.05, but it must be a number from 0 to 0.03."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { tint = -0.01 }"),
+            "neutral.tint is -0.01, but it must be a number from 0 to 0.03."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { tnt = 0.01 }"),
+            "neutral has no key called \"tnt\". Its keys are hue and tint."
+        );
+        assert_eq!(
+            err("name = \"T\"\ndepth = 0.4"),
+            "depth is 0.4, but it must be a number from 0 to 0.25."
+        );
+        assert_eq!(
+            err("name = \"T\"\ndepth = \"deep\""),
+            "depth is \"deep\", but it must be a number from 0 to 0.25."
+        );
+        assert_eq!(
+            err("name = \"T\"\nacent = \"server\""),
+            "The theme has no key called \"acent\". Its keys are name, mode, accent, neutral, depth and roles."
+        );
+        let roles = err("name = \"T\"\n[roles]\ndnager = \"#fff\"");
+        assert!(
+            roles.starts_with(
+                "roles has no key called \"dnager\". The roles are sunken, bg, surface-1,"
+            ),
+            "{roles}"
+        );
+        assert!(roles.ends_with(", shadow-far and shadow-near."), "{roles}");
+        assert_eq!(
+            err("name = \"T\"\n[roles]\ndanger = \"tomato\""),
+            format!("roles.danger is \"tomato\", but it must be a colour such as {colours}.")
+        );
+        assert_eq!(
+            err("name = \"T\"\nroles = 1"),
+            "roles is 1, but it must be a table such as [roles] with lines like danger = \"#ff8a70\"."
+        );
+        let syntax = err("name = \"T\"\n\naccent = #ef4444");
+        assert!(syntax.starts_with("Line 3 is not valid TOML: "), "{syntax}");
+        assert!(syntax.ends_with("Check the quotes, the equals sign and the brackets."));
+        assert!(err("name = \"T\"\nname = \"U\"").starts_with("Line 2 is not valid TOML: "));
+    }
+
+    #[test]
+    fn the_example_file_parses_and_is_written_once() {
+        let def = parse(&example()).unwrap();
+        assert_eq!(def.name, "Example");
+        assert_eq!(def.scheme, Some(Scheme::Dark));
+        assert_eq!(def.pins.len(), 1);
+        for role in Theme::ROLES {
+            assert!(example().contains(role), "the example lists {role}");
+        }
+
+        let dir = TempDir::new("example");
+        let themes = dir.0.join("nested").join("themes");
+        write_example(&themes).unwrap();
+        assert_eq!(load_dir(&themes).themes, vec![def]);
+        std::fs::write(themes.join("example.toml"), "name = \"Edited\"").unwrap();
+        write_example(&themes).unwrap();
+        assert_eq!(load_dir(&themes).themes[0].name, "Edited");
+    }
+
+    #[test]
+    fn load_dir_reads_sorted_files_and_reports_problems() {
+        let dir = TempDir::new("load");
+        assert_eq!(load_dir(&dir.0.join("missing")), Loaded::default());
+        let write = |name: &str, text: &str| std::fs::write(dir.0.join(name), text).unwrap();
+        write("b.toml", "name = \"Beta\"");
+        write("a.toml", "name = \"Alpha\"\ndepth = 0.1");
+        write("c.toml", "name = \"beta\"");
+        write("d.toml", "name = \"Mohn\"");
+        write("e.toml", "name = \"Broken\"\ndepth = 1");
+        write("notes.txt", "name = \"Ignored\"");
+        write(".hidden.toml", "name = \"Hidden\"");
+        std::fs::create_dir(dir.0.join("dir.toml")).unwrap();
+        std::fs::write(dir.0.join("f.toml"), [0xff, 0xfe]).unwrap();
+
+        let loaded = load_dir(&dir.0);
+        let names: Vec<_> = loaded.themes.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["Alpha", "Beta"]);
+        let problems: Vec<_> = loaded
+            .problems
+            .iter()
+            .map(|p| {
+                (
+                    p.path.file_name().unwrap().to_str().unwrap(),
+                    p.message.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                (
+                    "c.toml",
+                    "The name \"beta\" is already used by b.toml. Give one of them another name."
+                ),
+                (
+                    "d.toml",
+                    "The name \"Mohn\" belongs to a built-in theme. Give this theme another name."
+                ),
+                (
+                    "e.toml",
+                    "depth is 1, but it must be a number from 0 to 0.25."
+                ),
+                ("f.toml", "The file is not UTF-8 text. Save it as UTF-8."),
+            ]
+        );
+    }
+
+    #[test]
+    fn watch_notices_changes_and_stays_quiet_otherwise() {
+        let dir = TempDir::new("watch");
+        std::fs::write(dir.0.join("a.toml"), "name = \"A\"").unwrap();
+        let mut watch = Watch::new(dir.0.clone());
+        assert_eq!(watch.poll(0.0), None, "nothing changed since new");
+        assert_eq!(watch.due(), 1.0);
+
+        std::fs::write(dir.0.join("b.toml"), "name = \"B\"").unwrap();
+        assert_eq!(watch.poll(0.5), None, "too soon to look");
+        let loaded = watch.poll(1.0).expect("a new file");
+        assert_eq!(loaded.themes.len(), 2);
+        assert_eq!(watch.poll(2.0), None);
+        assert_eq!(watch.poll(3.0), None);
+
+        std::fs::write(dir.0.join("b.toml"), "name = \"Bee\"\ndepth = 0.1").unwrap();
+        let loaded = watch.poll(4.0).expect("an edit");
+        assert_eq!(loaded.themes[1].name, "Bee");
+        assert_eq!(watch.poll(5.0), None);
+
+        std::fs::write(dir.0.join("notes.txt"), "not a theme").unwrap();
+        assert_eq!(watch.poll(6.0), None, "other files do not count");
+
+        std::fs::remove_file(dir.0.join("a.toml")).unwrap();
+        let loaded = watch.poll(7.0).expect("a deletion");
+        assert_eq!(loaded.themes.len(), 1);
+        assert_eq!(watch.poll(8.0), None);
+
+        std::fs::remove_dir_all(&dir.0).unwrap();
+        assert_eq!(watch.poll(9.0), Some(Loaded::default()), "the folder went");
+        assert_eq!(watch.poll(10.0), None);
+    }
+
+    #[test]
+    fn the_appearance_round_trips() {
+        let dir = TempDir::new("appearance");
+        let path = dir.0.join("korn").join("appearance.toml");
+        assert_eq!(load_appearance(&path, &[]), None);
+
+        let mut theme = super::super::presets().remove(3);
+        theme.seeds.tint = 0.0213;
+        theme.seeds.depth = 0.2;
+        theme.scheme = Some(Scheme::Light);
+        theme
+            .pins
+            .push(("danger".into(), rune::hex("#ff8a70").unwrap()));
+        theme
+            .pins
+            .push(("scrim".into(), rune::hex("#00000080").unwrap()));
+        let appearance = Appearance {
+            mode: Mode::Light,
+            theme,
+            tint_with_artwork: true,
+            grain: false,
+        };
+        save_appearance(&path, &appearance).unwrap();
+        let back = load_appearance(&path, &[]).unwrap();
+        assert_eq!(back.mode, appearance.mode);
+        assert!(back.tint_with_artwork);
+        assert!(!back.grain);
+        assert!(same(&back.theme, &appearance.theme), "{back:?}");
+        let files: Vec<_> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(files, ["appearance.toml"], "no temporary file is left");
+
+        save_appearance(&path, &Appearance::default()).unwrap();
+        assert_eq!(
+            load_appearance(&path, &[]),
+            Some(Appearance::default()),
+            "overwrites"
+        );
+    }
+
+    #[test]
+    fn a_broken_appearance_falls_back() {
+        let dir = TempDir::new("broken");
+        let path = dir.0.join("appearance.toml");
+        std::fs::write(&path, "mode = ").unwrap();
+        assert_eq!(load_appearance(&path, &[]), None);
+
+        std::fs::write(
+            &path,
+            "mode = \"sideways\"\ngrain = \"yes\"\n[theme]\nname = \"Mohn\"\ndepth = 9",
+        )
+        .unwrap();
+        let presets = super::super::presets();
+        let back = load_appearance(&path, &presets).unwrap();
+        assert_eq!(back.mode, Mode::System);
+        assert!(back.grain);
+        assert_eq!(back.theme, presets[3], "the theme of that name stands in");
+        assert_eq!(
+            load_appearance(&path, &[]).unwrap().theme,
+            Appearance::default().theme
+        );
+    }
+
+    #[test]
+    fn short_numbers() {
+        assert_eq!(short(0.15), "0.15");
+        assert_eq!(short(0.0), "0");
+        assert_eq!(short(262.0), "262");
+        assert_eq!(short(0.0123), "0.0123");
+    }
+}

@@ -1,0 +1,272 @@
+//! The shell every page sits in: the header, which is the navigation and the title bar in one
+//! 48 point row, the page under or below it, and the page's overlays on top.
+//!
+//! The header has three looks, set by the page with [`Chrome`]. Its parts live in submodules:
+//! [`places`] for Home and the libraries, [`search`] for the field and its jump list, [`bar`]
+//! for the row itself, the bell, the avatar and the window buttons.
+
+use rune::{Cx, El, IntersectionEntry, IntersectionSpec, Key, KeyEvent, ScrollSpec, Tx, col, el};
+
+use crate::app::{Route, Session, State};
+use crate::theme::{Theme, tok::size};
+
+mod bar;
+mod inbox;
+pub use inbox::Notifications;
+mod places;
+mod search;
+
+#[cfg(any(debug_assertions, test))]
+mod scenes;
+#[cfg(test)]
+mod tests;
+
+/// How the header sits on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chrome {
+    /// A solid bar above the page. The page starts below it.
+    Solid,
+    /// A clear bar laid over the top of the page, in the night colours. For a page that opens
+    /// on a hero picture. The page starts at the top of the window, under the bar.
+    OverArt,
+    /// Only the mark and the window buttons, laid over the page. For sign in.
+    Bare,
+}
+
+/// A page handed to [`page`].
+pub struct Page {
+    pub chrome: Chrome,
+    /// The page's content, full width. It sets its own side margins with [`margin`].
+    pub body: El,
+    /// Menus, popovers and dialogs the page owns. They draw above the page and the header.
+    pub overlays: Vec<El>,
+    /// The body scrolls by itself, as a virtual grid does. Otherwise the shell scrolls it.
+    pub own_scroll: bool,
+    /// For [`Chrome::OverArt`]: how far down the page its hero picture reaches. Once the page
+    /// has scrolled that far, less the header, the bar turns solid.
+    pub hero: f32,
+}
+
+/// How tall a hero is when the page does not say: the detail hero is 380 and Home's 400.
+pub const HERO: f32 = 380.0;
+
+impl Page {
+    pub fn new(body: El) -> Self {
+        Page {
+            chrome: Chrome::Solid,
+            body,
+            overlays: Vec::new(),
+            own_scroll: false,
+            hero: HERO,
+        }
+    }
+
+    pub fn chrome(mut self, chrome: Chrome) -> Self {
+        self.chrome = chrome;
+        self
+    }
+
+    pub fn overlays(mut self, overlays: impl IntoIterator<Item = El>) -> Self {
+        self.overlays.extend(overlays);
+        self
+    }
+
+    pub fn own_scroll(mut self) -> Self {
+        self.own_scroll = true;
+        self
+    }
+
+    /// How far down the page the hero reaches, for [`Chrome::OverArt`].
+    pub fn hero(mut self, height: f32) -> Self {
+        self.hero = height;
+        self
+    }
+}
+
+/// What the shell keeps between frames. `State::shell` holds one.
+#[derive(Default)]
+pub struct Shell {
+    /// The page under a clear bar has scrolled its hero away, so the bar is solid.
+    pub scrolled: bool,
+    /// Below 960 wide the search field is folded into an icon. True while it is open across
+    /// the bar.
+    pub search_open: bool,
+    /// The jump list under the search field is open.
+    pub jump: bool,
+    /// Which result of the jump list is highlighted.
+    pub highlight: usize,
+}
+
+impl Shell {
+    /// Closes the search field's jump list, and the folded field when it holds no text.
+    fn close_search(&mut self, empty: bool) {
+        self.jump = false;
+        self.highlight = 0;
+        if empty {
+            self.search_open = false;
+        }
+    }
+}
+
+/// Keys no focused control and no page took, window-wide. True when the key was used.
+///
+/// Ctrl K focuses search, Alt Left goes back, Escape closes an open menu or the jump list.
+pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    // Search needs a catalogue, so the shortcut waits for a profile.
+    let signed_in = s.session == Session::SignedIn;
+    if signed_in && key.is_command('k') && !key.mods.alt && !key.mods.shift {
+        search::focus(s, tx);
+        return true;
+    }
+    let plain = !(key.mods.ctrl || key.mods.cmd || key.mods.shift || key.mods.logo);
+    match &key.key {
+        Key::Left if key.mods.alt && plain => {
+            if s.back() {
+                s.shell.close_search(true);
+            }
+            true
+        }
+        Key::Escape if !key.mods.alt && plain => {
+            if s.menus.menu.is_some() {
+                s.menus.close();
+                true
+            } else if s.shell.jump || s.shell.search_open {
+                let empty = s.search.text.is_empty();
+                s.shell.close_search(empty);
+                true
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+/// The shell's turn between frames. True when it changed something.
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    inbox::poll(s, now, tx);
+    false
+}
+
+/// How tall the header is, for the window's title bar band.
+pub const HEADER_HEIGHT: f32 = size::HEADER;
+
+/// The key of the element that scrolls a page the shell scrolls.
+pub const SCROLL_KEY: &str = "page-scroll";
+
+/// The page margin for a window this wide: 32, or 24 below 960.
+pub fn margin(window_width: f32) -> f32 {
+    if window_width < size::COMPACT_BELOW {
+        size::MARGIN_COMPACT
+    } else {
+        size::MARGIN
+    }
+}
+
+/// The header's scenes: every look and every menu, over a sample page.
+#[cfg(any(debug_assertions, test))]
+pub const SCENES: &[crate::app::Scene] = scenes::SCENES;
+
+/// Minimise, maximise and close, for a page that draws its own top bar. Empty where the
+/// window manager draws none.
+pub fn window_buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool) -> El {
+    bar::window_buttons(t, cx, on_art, false)
+}
+
+/// The window: the header, the page under or below it, and the page's overlays on top.
+pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
+    let over = page.chrome != Chrome::Solid;
+    // A clear bar turns solid once its page has scrolled the hero away.
+    let solid = match page.chrome {
+        Chrome::Solid => true,
+        Chrome::OverArt => s.shell.scrolled && !page.own_scroll,
+        Chrome::Bare => false,
+    };
+    // Nobody is signed in: the bar offers only the way back. It is solid whatever the page
+    // asked for, because no page with a hero opens without a profile.
+    let guest = page.chrome != Chrome::Bare && s.session != Session::SignedIn;
+    let (over, solid) = if guest { (false, true) } else { (over, solid) };
+    let header = match page.chrome {
+        Chrome::Bare => bar::bare(t, cx),
+        _ if guest => bar::guest(t, cx),
+        _ => bar::header(s, t, cx, !solid),
+    };
+
+    let body = if page.own_scroll {
+        page.body.grow(1.0).min_h(0.0)
+    } else {
+        let mut content = col().w_full().child(page.body);
+        if page.chrome == Chrome::OverArt {
+            content = content.child(fold_watch(page.hero));
+        }
+        col()
+            .key(SCROLL_KEY)
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(ScrollSpec::default())
+            .child(content)
+    };
+    // Each page gets a slot of its own, so that one page's scroll offset and focus never
+    // pass to the next, and a page that opens starts at its top.
+    let body = col()
+        .key(slot_key(&s.route))
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(body);
+    let root = col().key("shell").w_full().h_full().min_h(0.0).fill(t.bg);
+    let root = if over {
+        root.child(body).child(header.absolute(0.0, 0.0))
+    } else {
+        root.child(header).child(body)
+    };
+    let mut layer = page.overlays;
+    if page.chrome != Chrome::Bare && !guest {
+        layer.extend(bar::overlays(s, t, cx, !solid));
+    }
+    root.children(layer)
+}
+
+/// The key of the slot a route's page sits in. The panes of Settings share one, so the pane
+/// list keeps its focus when the pane changes.
+fn slot_key(route: &Route) -> String {
+    match route {
+        Route::Start => "page-start".to_owned(),
+        Route::SignIn => "page-signin".to_owned(),
+        Route::Home => "page-home".to_owned(),
+        Route::Library(id) => format!("page-library-{id}"),
+        Route::Detail(id) => format!("page-detail-{id}"),
+        Route::Player(id) => format!("page-player-{id}"),
+        Route::Settings(_) => "page-settings".to_owned(),
+    }
+}
+
+/// A line laid over the top of the page, as tall as the hero less the header. While any of
+/// it shows below the header the bar stays clear; once it has scrolled under, the bar turns
+/// solid.
+fn fold_watch(hero: f32) -> El {
+    let spec = IntersectionSpec::new()
+        .root(SCROLL_KEY)
+        .root_margin([-size::HEADER, 0.0, 0.0, 0.0]);
+    el().key("header-fold")
+        .absolute(0.0, 0.0)
+        .w(1.0)
+        .h((hero - size::HEADER).max(1.0))
+        .a11y_hidden()
+        .on_intersection(spec, |s: &mut State, e: IntersectionEntry, _: &mut Tx| {
+            s.shell.scrolled = !e.is_intersecting;
+        })
+}
+
+/// The place the route belongs to, for the header's marker: Home, a library, or none.
+pub(crate) fn current_place(s: &State) -> Option<String> {
+    match &s.route {
+        Route::Home => Some(places::HOME.to_owned()),
+        Route::Library(id) => Some(id.clone()),
+        Route::Detail(id) | Route::Player(id) => {
+            s.catalog.item(id).map(|item| item.library_id.clone())
+        }
+        _ => None,
+    }
+}
