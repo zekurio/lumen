@@ -1,0 +1,661 @@
+//! The menu, `.k-menu`: a raised list of actions or choices that opens next to its trigger.
+//!
+//! Menus take their items as data and report the chosen item's id to one handler. Which menu
+//! is open and which item is highlighted live in [`Open`], which the app keeps in its state.
+
+use std::rc::Rc;
+
+use rune::{
+    Align, Color, El, HasPopup, Icon, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, text,
+};
+
+use super::{Lens, keycap, surface};
+use crate::app::State;
+use crate::theme::{
+    Theme,
+    tok::{motion, radius, space},
+};
+use crate::ui::{font, icons};
+
+/// What the trailing part of a menu item shows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum End {
+    #[default]
+    None,
+    /// A keyboard shortcut, drawn as key caps: `["Ctrl", "K"]`.
+    Keys(Vec<String>),
+    /// A short quiet word, such as a subtitle format: "SRT".
+    Hint(String),
+    /// A chevron: the item opens more.
+    More,
+}
+
+/// One action or choice in a menu.
+#[derive(Clone, Debug)]
+pub struct Item {
+    /// What the handler receives when this item is chosen.
+    pub id: String,
+    pub label: String,
+    pub icon: Option<&'static Icon>,
+    pub end: End,
+    /// `Some` for a choice among others. `Some(true)` is the current one and shows a check.
+    pub checked: Option<bool>,
+    pub disabled: bool,
+    /// Removes or forgets something. Drawn in the danger colour with its icon.
+    pub danger: bool,
+}
+
+impl Item {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Item {
+            id: id.into(),
+            label: label.into(),
+            icon: None,
+            end: End::None,
+            checked: None,
+            disabled: false,
+            danger: false,
+        }
+    }
+
+    pub fn icon(mut self, icon: &'static Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// A shortcut shown as key caps after the label.
+    pub fn keys<S: Into<String>>(mut self, keys: impl IntoIterator<Item = S>) -> Self {
+        self.end = End::Keys(keys.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// A quiet word after the label.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.end = End::Hint(hint.into());
+        self
+    }
+
+    /// A chevron after the label, for an item that leads on.
+    pub fn more(mut self) -> Self {
+        self.end = End::More;
+        self
+    }
+
+    /// The item is one of several choices. `on` marks the current one with a check.
+    pub fn checked(mut self, on: bool) -> Self {
+        self.checked = Some(on);
+        self
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// A destructive action. Give it an icon: with a red accent, colour alone does not tell it
+    /// apart.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+}
+
+/// A row of a menu.
+#[derive(Clone, Debug)]
+pub enum Entry {
+    Item(Item),
+    /// A hairline between groups.
+    Separator,
+    /// A small heading over a group, such as "Sort by".
+    Heading(String),
+}
+
+impl Entry {
+    pub fn heading(label: impl Into<String>) -> Self {
+        Entry::Heading(label.into())
+    }
+
+    fn enabled_item(&self) -> Option<&Item> {
+        match self {
+            Entry::Item(item) if !item.disabled => Some(item),
+            _ => None,
+        }
+    }
+}
+
+impl From<Item> for Entry {
+    fn from(item: Item) -> Self {
+        Entry::Item(item)
+    }
+}
+
+/// Which menu is open and which of its items is highlighted. The app keeps one in its state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Open {
+    /// The key of the open menu.
+    pub menu: Option<String>,
+    /// Index into the open menu's entries.
+    pub highlight: Option<usize>,
+    /// Where a context menu opens, in window points. `None` opens it next to its trigger.
+    pub at: Option<[f32; 2]>,
+}
+
+impl Open {
+    pub fn is(&self, menu: &str) -> bool {
+        self.menu.as_deref() == Some(menu)
+    }
+
+    /// Opens `menu` with its current choice highlighted, or its first item that can be chosen.
+    pub fn show(&mut self, menu: &str, entries: &[Entry]) {
+        self.menu = Some(menu.to_owned());
+        self.at = None;
+        self.highlight = entries
+            .iter()
+            .position(|e| e.enabled_item().is_some_and(|i| i.checked == Some(true)))
+            .or_else(|| first(entries));
+    }
+
+    /// Opens `menu` at a point, as a context menu does.
+    pub fn show_at(&mut self, menu: &str, entries: &[Entry], at: [f32; 2]) {
+        self.show(menu, entries);
+        self.at = Some(at);
+    }
+
+    /// Opens `menu`, or closes it when it is already open.
+    pub fn toggle(&mut self, menu: &str, entries: &[Entry]) {
+        if self.is(menu) {
+            self.close();
+        } else {
+            self.show(menu, entries);
+        }
+    }
+
+    pub fn close(&mut self) {
+        *self = Open::default();
+    }
+}
+
+fn first(entries: &[Entry]) -> Option<usize> {
+    entries.iter().position(|e| e.enabled_item().is_some())
+}
+
+fn last(entries: &[Entry]) -> Option<usize> {
+    entries.iter().rposition(|e| e.enabled_item().is_some())
+}
+
+/// The next item that can be chosen after `from`, `step` 1 or -1, wrapping around.
+fn step(entries: &[Entry], from: Option<usize>, step: isize) -> Option<usize> {
+    let n = entries.len() as isize;
+    if n == 0 {
+        return None;
+    }
+    let start = match from {
+        Some(i) => i as isize,
+        None if step > 0 => -1,
+        None => n,
+    };
+    (1..=n)
+        .map(|k| (start + step * k).rem_euclid(n) as usize)
+        .find(|&i| entries[i].enabled_item().is_some())
+}
+
+/// The next item after `from` whose label starts with `c`, wrapping around.
+fn typeahead(entries: &[Entry], from: Option<usize>, c: char) -> Option<usize> {
+    let n = entries.len();
+    let start = from.map_or(0, |i| i + 1);
+    let c = c.to_lowercase().next().unwrap_or(c);
+    (0..n).map(|k| (start + k) % n).find(|&i| {
+        entries[i].enabled_item().is_some_and(|item| {
+            item.label
+                .chars()
+                .next()
+                .and_then(|f| f.to_lowercase().next())
+                == Some(c)
+        })
+    })
+}
+
+/// The element key of the item `id` in the menu keyed `menu`.
+pub fn item_key(menu: &str, id: &str) -> String {
+    format!("{menu}-item-{id}")
+}
+
+/// The element key of the open surface of the menu keyed `menu`.
+pub fn surface_key(menu: &str) -> String {
+    format!("{menu}-menu")
+}
+
+/// Marks `trigger` as the button that opens the menu keyed `menu`, for assistive technology.
+pub fn trigger(trigger: El, menu: &str, open: bool) -> El {
+    trigger
+        .has_popup(HasPopup::Menu)
+        .expanded(open)
+        .controls(surface_key(menu))
+}
+
+/// A menu's colours.
+struct Look {
+    fill: Color,
+    edge: Color,
+    ink: Color,
+    icon: Color,
+    quiet: Color,
+    on: Color,
+    hover: Color,
+    off: Color,
+    danger: Color,
+    line: Color,
+}
+
+fn look(t: &Theme, on_art: bool) -> Look {
+    if on_art {
+        // Over a picture the menu is a pane of night, whatever the theme.
+        let pane = |a: f32| Color::WHITE.alpha(a);
+        return Look {
+            fill: t.scrim,
+            edge: pane(0.12),
+            ink: t.on_ink,
+            icon: t.on_ink_2,
+            quiet: t.on_ink_2,
+            on: t.on_ink,
+            hover: pane(0.16),
+            off: pane(0.36),
+            danger: t.danger,
+            line: pane(0.12),
+        };
+    }
+    Look {
+        fill: t.surface_2,
+        edge: t.line_2,
+        ink: t.fg,
+        icon: t.fg_3,
+        quiet: t.fg_3,
+        on: t.accent_text,
+        hover: t.line_2,
+        off: t.fg_4,
+        danger: t.danger,
+        line: t.line,
+    }
+}
+
+/// A menu. Draw it open in place with [`Menu::surface`], or let it float next to its trigger
+/// with [`Menu::build`].
+#[must_use]
+pub struct Menu<'a> {
+    key: &'a str,
+    anchor: &'a str,
+    entries: &'a [Entry],
+    label: &'a str,
+    on_art: bool,
+    width: Option<f32>,
+    side: Side,
+    align: Align,
+}
+
+impl<'a> Menu<'a> {
+    /// The menu keyed `key`, opened by the element keyed `anchor`.
+    pub fn new(key: &'a str, anchor: &'a str, entries: &'a [Entry]) -> Self {
+        Menu {
+            key,
+            anchor,
+            entries,
+            label: "",
+            on_art: false,
+            width: None,
+            side: Side::Bottom,
+            align: Align::Start,
+        }
+    }
+
+    /// What assistive technology calls the menu.
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = label;
+        self
+    }
+
+    /// The menu floats over artwork, in the player, and takes the night colours.
+    pub fn on_art(mut self, on_art: bool) -> Self {
+        self.on_art = on_art;
+        self
+    }
+
+    /// A fixed width. Without one the menu is at least 200 points and fits its items.
+    pub fn width(mut self, w: f32) -> Self {
+        self.width = Some(w);
+        self
+    }
+
+    /// The side of the trigger it opens on and how it lines up. It flips when it would leave
+    /// the window. Under the trigger, start-aligned by default.
+    pub fn place(mut self, side: Side, align: Align) -> Self {
+        self.side = side;
+        self.align = align;
+        self
+    }
+
+    /// The menu drawn open, with `highlight` highlighted, and without behaviour. For still
+    /// renders and the gallery.
+    pub fn surface(&self, t: &Theme, highlight: Option<usize>) -> El {
+        self.draw(t, highlight, None)
+    }
+
+    /// The open menu as an overlay next to its anchor, or `None` while it is closed. Put it in
+    /// the overlay layer at the end of the root view. `lens` finds the [`Open`] in the state,
+    /// and `on_pick` receives the id of the chosen item after the menu closes.
+    pub fn build(
+        self,
+        t: &Theme,
+        open: &Open,
+        lens: Lens<Open>,
+        on_pick: impl Fn(&mut State, &str, &mut Tx) + 'static,
+    ) -> Option<El> {
+        if !open.is(self.key) {
+            return None;
+        }
+        let wiring = Wiring {
+            menu: self.key.to_owned(),
+            lens,
+            entries: Rc::new(self.entries.to_vec()),
+            pick: Rc::new(on_pick),
+        };
+        let keys = wiring.clone();
+        let surface = self
+            .draw(t, open.highlight, Some(&wiring))
+            .modal(true, move |s: &mut State| lens(s).close())
+            .focus_return(self.anchor)
+            .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx))
+            .transition_motion(motion::SNAP, motion::SNAP);
+        let gap = space::S1 + 2.0;
+        // The `_fit` forms keep the menu inside the window: it goes to the side with more room
+        // and is at most that room long. Its items then scroll.
+        Some(match open.at {
+            Some([x, y]) => surface
+                .anchored_rect_fit([x, y, 0.0, 0.0], Side::Bottom, Align::Start, 0.0)
+                .anchored_scope(self.anchor),
+            None => surface
+                .anchored_fit(self.anchor, self.side, self.align, gap)
+                .anchored_round(),
+        })
+    }
+
+    fn draw(&self, t: &Theme, highlight: Option<usize>, wiring: Option<&Wiring>) -> El {
+        let look = look(t, self.on_art);
+        // Every item keeps a column for an icon or check when any item has one.
+        let slot = self
+            .entries
+            .iter()
+            .any(|e| matches!(e, Entry::Item(i) if i.icon.is_some() || i.checked.is_some()));
+        let mut body = col()
+            .key(surface_key(self.key))
+            .role("menu")
+            .label(self.label)
+            .padding(space::S1)
+            .radius(radius::R3)
+            .fill(look.fill)
+            .border(1.0, look.edge);
+        body = match self.width {
+            Some(w) => body.w(w),
+            None => body.min_w(200.0),
+        };
+        if self.on_art {
+            body = body.backdrop_blur(20.0);
+        }
+        // The live menu scrolls when the window is too short for it. The still for the gallery
+        // sits in the page's flow and keeps its full height.
+        if wiring.is_some() {
+            body = body.scroll(ScrollSpec::default());
+        }
+        body = surface::pop(body, t);
+        body.children(self.entries.iter().enumerate().map(|(i, entry)| {
+            match entry {
+                Entry::Item(item) => {
+                    self.item(t, &look, item, i, highlight == Some(i), slot, wiring)
+                }
+                Entry::Separator => el()
+                    .h(1.0)
+                    .mx(6.0)
+                    .my(space::S1)
+                    .fill(look.line)
+                    .role("separator")
+                    .a11y_hidden(),
+                Entry::Heading(label) => text(label.clone())
+                    .font(rune::TextStyle::new(12.0, 500.0).lh(12.0))
+                    .color(look.quiet)
+                    .px(10.0)
+                    .pt(6.0)
+                    .pb(space::S1)
+                    .role("heading"),
+            }
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn item(
+        &self,
+        t: &Theme,
+        look: &Look,
+        item: &Item,
+        index: usize,
+        lit: bool,
+        slot: bool,
+        wiring: Option<&Wiring>,
+    ) -> El {
+        let on = item.checked == Some(true);
+        let (ink, glyph) = if item.disabled {
+            (look.off, look.off)
+        } else if item.danger {
+            (look.danger, look.danger)
+        } else if on {
+            (look.on, look.on)
+        } else {
+            (look.ink, look.icon)
+        };
+        let style = rune::TextStyle {
+            size: 14.0,
+            line_height: 14.0,
+            ..font::BODY
+        };
+        let lead = match (on, item.icon) {
+            (true, _) => Some(&icons::CHECK),
+            (false, Some(i)) => Some(i),
+            (false, None) => None,
+        };
+        let mut el = row()
+            .key(item_key(self.key, &item.id))
+            .h(30.0)
+            .px(10.0)
+            .gap(10.0)
+            .items_center()
+            .radius(radius::R2)
+            .role(if item.checked.is_some() {
+                "menuitemradio"
+            } else {
+                "menuitem"
+            })
+            .label(item.label.clone())
+            .disabled(item.disabled);
+        if item.checked.is_some() {
+            el = el.checked(on);
+        }
+        if let Some(i) = lead {
+            el = el.child(icon(i, 16.0).color(glyph).a11y_hidden());
+        } else if slot {
+            el = el.child(el_spacer(16.0));
+        }
+        el = el.child(
+            text(item.label.clone())
+                .font(style)
+                .color(ink)
+                .grow(1.0)
+                .a11y_hidden(),
+        );
+        el = match &item.end {
+            End::None => el,
+            End::Keys(keys) => el.child(
+                row()
+                    .gap(space::S1)
+                    .ml(space::S4)
+                    .children(keys.iter().map(|k| keycap(t, k, look.quiet, look.edge)))
+                    .a11y_hidden(),
+            ),
+            End::Hint(hint) => el.child(
+                text(hint.clone())
+                    .font(rune::TextStyle {
+                        size: 12.0,
+                        line_height: 12.0,
+                        ..font::BODY
+                    })
+                    .color(look.quiet)
+                    .ml(space::S4)
+                    .a11y_hidden(),
+            ),
+            End::More => el.child(
+                icon(&icons::CHEVRON_RIGHT, 14.0)
+                    .color(look.quiet)
+                    .ml(space::S4)
+                    .a11y_hidden(),
+            ),
+        };
+        if lit && !item.disabled {
+            el = el.fill(look.hover);
+        }
+        let Some(wiring) = wiring else {
+            return el;
+        };
+        if item.disabled {
+            return el;
+        }
+        let pick = wiring.clone();
+        let id = item.id.clone();
+        let hover = wiring.lens;
+        let mut el = el
+            .focusable(true)
+            .no_focus_ring()
+            .hover_fill(look.hover)
+            .hover_motion(motion::SNAP, motion::SNAP)
+            .on_hover(move |s: &mut State| hover(s).highlight = Some(index))
+            .on_press(move |s: &mut State, tx: &mut Tx| pick.pick(s, &id, tx));
+        if lit {
+            el = el.autofocus();
+        }
+        el
+    }
+}
+
+fn el_spacer(w: f32) -> El {
+    el().w(w).h(1.0).a11y_hidden()
+}
+
+/// The handler that receives the chosen item's id.
+type Pick = dyn Fn(&mut State, &str, &mut Tx);
+
+/// What the open menu's handlers share.
+#[derive(Clone)]
+struct Wiring {
+    menu: String,
+    lens: Lens<Open>,
+    entries: Rc<Vec<Entry>>,
+    pick: Rc<Pick>,
+}
+
+impl Wiring {
+    fn pick(&self, s: &mut State, id: &str, tx: &mut Tx) {
+        (self.lens)(s).close();
+        (self.pick)(s, id, tx);
+    }
+
+    fn highlight(&self, s: &mut State, to: Option<usize>, tx: &mut Tx) -> bool {
+        let Some(i) = to else {
+            return true;
+        };
+        (self.lens)(s).highlight = Some(i);
+        if let Entry::Item(item) = &self.entries[i] {
+            tx.focus(item_key(&self.menu, &item.id), false);
+        }
+        true
+    }
+
+    fn key(&self, s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
+            return false;
+        }
+        let entries = &self.entries;
+        let now = (self.lens)(s).highlight;
+        match &ev.key {
+            Key::Down => self.highlight(s, step(entries, now, 1), tx),
+            Key::Up => self.highlight(s, step(entries, now, -1), tx),
+            Key::Home | Key::PageUp => self.highlight(s, first(entries), tx),
+            Key::End | Key::PageDown => self.highlight(s, last(entries), tx),
+            Key::Enter => self.activate(s, now, tx),
+            Key::Text(t) if t == " " => self.activate(s, now, tx),
+            Key::Text(t) => match t.chars().next() {
+                Some(c) if c.is_alphanumeric() && t.chars().count() == 1 => {
+                    self.highlight(s, typeahead(entries, now, c), tx)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn activate(&self, s: &mut State, at: Option<usize>, tx: &mut Tx) -> bool {
+        if let Some(item) = at.and_then(|i| self.entries.get(i)?.enabled_item()) {
+            let id = item.id.clone();
+            self.pick(s, &id, tx);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entries() -> Vec<Entry> {
+        vec![
+            Entry::heading("Sort by"),
+            Item::new("a", "Alpha").into(),
+            Entry::Separator,
+            Item::new("b", "Beta").disabled(true).into(),
+            Item::new("c", "Charlie").into(),
+            Item::new("c2", "Cobalt").into(),
+        ]
+    }
+
+    #[test]
+    fn steps_skip_what_cannot_be_chosen() {
+        let e = entries();
+        assert_eq!(first(&e), Some(1));
+        assert_eq!(last(&e), Some(5));
+        assert_eq!(step(&e, Some(1), 1), Some(4));
+        assert_eq!(step(&e, Some(4), -1), Some(1));
+        assert_eq!(step(&e, Some(5), 1), Some(1), "wraps");
+        assert_eq!(step(&e, None, -1), Some(5));
+    }
+
+    #[test]
+    fn typing_jumps_to_the_next_item_with_that_letter() {
+        let e = entries();
+        assert_eq!(typeahead(&e, Some(1), 'c'), Some(4));
+        assert_eq!(typeahead(&e, Some(4), 'C'), Some(5));
+        assert_eq!(typeahead(&e, Some(5), 'c'), Some(4), "wraps");
+        assert_eq!(
+            typeahead(&e, Some(1), 'b'),
+            None,
+            "disabled items are skipped"
+        );
+    }
+
+    #[test]
+    fn opening_highlights_the_current_choice() {
+        let e = vec![
+            Item::new("x", "X").checked(false).into(),
+            Item::new("y", "Y").checked(true).into(),
+        ];
+        let mut open = Open::default();
+        open.show("m", &e);
+        assert_eq!(open.highlight, Some(1));
+        open.toggle("m", &e);
+        assert_eq!(open, Open::default());
+    }
+}

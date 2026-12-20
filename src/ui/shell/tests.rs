@@ -1,0 +1,306 @@
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+use super::{bar, places, search};
+use crate::app::{self, Route, State};
+use crate::model::fixtures;
+use crate::ui;
+
+fn runtime_at(width: f32, setup: impl FnOnce(&mut State)) -> Runtime<State> {
+    let mut s = State::demo();
+    setup(&mut s);
+    let mut rt = Runtime::new(s, ui::view, (width, 720.0), Env::default());
+    rt.on_key = Some(app::on_key);
+    rt.poll = Some(app::poll);
+    rt.frame(0.0);
+    rt
+}
+
+fn runtime(width: f32) -> Runtime<State> {
+    runtime_at(width, |_| {})
+}
+
+fn press(rt: &mut Runtime<State>, key: Key, mods: Mods) {
+    rt.key(KeyEvent { key, mods });
+    rt.frame(0.05);
+}
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    press(rt, key, Mods::default());
+}
+
+fn ctrl_k(rt: &mut Runtime<State>) {
+    let mods = Mods {
+        ctrl: true,
+        cmd: true,
+        ..Mods::default()
+    };
+    press(rt, Key::Command('k'), mods);
+}
+
+fn click(rt: &mut Runtime<State>, k: &str) {
+    rt.click(k);
+    rt.frame(0.05);
+}
+
+fn shown(rt: &Runtime<State>, k: &str) -> bool {
+    rt.find(k).is_some()
+}
+
+fn focused(rt: &Runtime<State>) -> Option<String> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused)
+        .and_then(|e| e.key)
+}
+
+/// How many library names the bar shows.
+fn names(rt: &Runtime<State>) -> usize {
+    rt.elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("header-place-lib-"))
+        .count()
+}
+
+#[test]
+fn pressing_a_library_opens_it() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, &places::key(fixtures::SERIES));
+    assert_eq!(rt.state.route, Route::Library(fixtures::SERIES.into()));
+    click(&mut rt, bar::HOME_MARK);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn the_places_fold_at_960_and_1280() {
+    let wide = runtime(1920.0);
+    assert_eq!(names(&wide), 8, "Home and eight names at 1920");
+    assert!(shown(&wide, places::MORE));
+
+    let at_1280 = runtime(1280.0);
+    let n = names(&at_1280);
+    assert!(n > 4 && n <= 8, "{n} names at 1280");
+    assert!(shown(&at_1280, places::MORE));
+
+    for width in [1279.0, 1100.0, 960.0] {
+        let rt = runtime(width);
+        assert_eq!(names(&rt), 4, "four names at {width}");
+        assert!(shown(&rt, places::MORE), "More at {width}");
+        assert!(shown(&rt, search::FIELD), "the field at {width}");
+        assert!(!shown(&rt, places::PLACES));
+    }
+
+    let narrow = runtime(959.0);
+    assert_eq!(names(&narrow), 0);
+    assert!(!shown(&narrow, places::MORE));
+    assert!(shown(&narrow, places::PLACES), "one place button below 960");
+    assert!(!shown(&narrow, search::FIELD));
+    assert!(
+        shown(&narrow, bar::SEARCH_OPEN),
+        "search is an icon below 960"
+    );
+}
+
+#[test]
+fn more_opens_the_libraries_that_do_not_fit() {
+    let mut rt = runtime(1100.0);
+    click(&mut rt, places::MORE);
+    assert!(rt.state.menus.is(places::MORE_MENU));
+    let item = format!("{}-item-{}", places::MORE_MENU, fixtures::HOME_VIDEOS);
+    assert!(shown(&rt, &item));
+    click(&mut rt, &item);
+    assert_eq!(rt.state.route, Route::Library(fixtures::HOME_VIDEOS.into()));
+    assert!(rt.state.menus.menu.is_none());
+}
+
+#[test]
+fn the_folded_button_opens_every_place() {
+    let mut rt = runtime(640.0);
+    click(&mut rt, places::PLACES);
+    assert!(rt.state.menus.is(places::PLACES_MENU));
+    let item = format!("{}-item-{}", places::PLACES_MENU, fixtures::MOVIES);
+    click(&mut rt, &item);
+    assert_eq!(rt.state.route, Route::Library(fixtures::MOVIES.into()));
+}
+
+#[test]
+fn ctrl_k_focuses_search() {
+    let mut rt = runtime(1280.0);
+    ctrl_k(&mut rt);
+    assert_eq!(focused(&rt).as_deref(), Some(search::INPUT));
+    assert!(rt.state.search.focused);
+}
+
+#[test]
+fn ctrl_k_opens_the_folded_field() {
+    let mut rt = runtime(640.0);
+    assert!(!shown(&rt, search::FIELD));
+    ctrl_k(&mut rt);
+    assert!(rt.state.shell.search_open);
+    assert!(shown(&rt, search::FIELD));
+    assert_eq!(focused(&rt).as_deref(), Some(search::INPUT));
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.shell.search_open);
+    assert!(!shown(&rt, search::FIELD));
+}
+
+fn type_text(rt: &mut Runtime<State>, words: &str) {
+    for ch in words.chars() {
+        key(rt, Key::Text(ch.to_string()));
+    }
+}
+
+#[test]
+fn typing_and_enter_opens_the_first_result() {
+    let mut rt = runtime(1280.0);
+    ctrl_k(&mut rt);
+    type_text(&mut rt, "tide");
+    assert!(rt.state.shell.jump);
+    assert!(shown(&rt, search::JUMP));
+    let first = rt.state.catalog.search("tide")[0].id.clone();
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.route, Route::Detail(first));
+    assert!(rt.state.search.text.is_empty());
+    assert!(!shown(&rt, search::JUMP));
+}
+
+#[test]
+fn arrows_move_through_the_jump_list() {
+    let mut rt = runtime(1280.0);
+    ctrl_k(&mut rt);
+    type_text(&mut rt, "the");
+    let found: Vec<String> = rt
+        .state
+        .catalog
+        .search("the")
+        .iter()
+        .map(|i| i.id.clone())
+        .collect();
+    assert!(found.len() >= 2, "the sample has several matches");
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.state.shell.highlight, 1);
+    key(&mut rt, Key::Up);
+    key(&mut rt, Key::Up);
+    assert_eq!(
+        rt.state.shell.highlight,
+        found.len().min(8) - 1,
+        "wraps to the end"
+    );
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.shell.jump);
+    assert!(!shown(&rt, search::JUMP));
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn a_press_on_a_result_opens_it() {
+    let mut rt = runtime(1280.0);
+    ctrl_k(&mut rt);
+    type_text(&mut rt, "the");
+    let second = rt.state.catalog.search("the")[1].id.clone();
+    click(&mut rt, &format!("{}-1", search::JUMP));
+    assert_eq!(rt.state.route, Route::Detail(second));
+}
+
+#[test]
+fn a_search_with_no_match_says_so() {
+    let mut rt = runtime(1280.0);
+    ctrl_k(&mut rt);
+    type_text(&mut rt, "zeppelin");
+    let words: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(
+        words.iter().any(|t| t.starts_with("Nothing matches")),
+        "{words:?}"
+    );
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn sign_out_lands_on_the_sign_in_route() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, bar::AVATAR);
+    assert!(rt.state.menus.is(bar::PROFILE_MENU));
+    click(&mut rt, &format!("{}-item-sign-out", bar::PROFILE_MENU));
+    assert_eq!(rt.state.route, Route::SignIn);
+    assert_eq!(rt.state.session, app::Session::SignedOut);
+}
+
+#[test]
+fn the_avatar_menu_switches_profile_and_opens_settings() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, bar::AVATAR);
+    click(&mut rt, &format!("{}-item-profile-mika", bar::PROFILE_MENU));
+    assert_eq!(
+        rt.state.catalog.profile().map(|p| p.id.as_str()),
+        Some("profile-mika")
+    );
+    click(&mut rt, bar::AVATAR);
+    click(&mut rt, &format!("{}-item-settings", bar::PROFILE_MENU));
+    assert_eq!(
+        rt.state.route,
+        Route::Settings(app::SettingsPane::Appearance)
+    );
+}
+
+#[test]
+fn the_bell_opens_an_honest_empty_popover() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, bar::BELL);
+    assert!(shown(&rt, "header-bell-popover"));
+    key(&mut rt, Key::Escape);
+    rt.frame(0.5);
+    assert!(!shown(&rt, "header-bell-popover"));
+}
+
+#[test]
+fn alt_left_goes_back() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, &places::key(fixtures::MOVIES));
+    let alt = Mods {
+        alt: true,
+        ..Mods::default()
+    };
+    press(&mut rt, Key::Left, alt);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn escape_closes_an_open_menu() {
+    let mut rt = runtime(1280.0);
+    click(&mut rt, bar::AVATAR);
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.menus.menu.is_none());
+}
+
+#[test]
+fn the_window_buttons_are_there() {
+    let rt = runtime(1280.0);
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(shown(&rt, k), "{k}");
+    }
+}
+
+#[test]
+fn a_clear_bar_turns_solid_once_the_hero_scrolls_away() {
+    let mut rt = runtime_at(1280.0, |s| {
+        crate::ui::shell::SCENES
+            .iter()
+            .find(|(name, _)| *name == "header-over-art")
+            .expect("scene")
+            .1(s)
+    });
+    rt.frame(0.1);
+    assert!(!rt.state.shell.scrolled);
+    let wheel = |rt: &mut Runtime<State>, dy: f32| {
+        for _ in 0..20 {
+            rt.wheel(640.0, 500.0, dy);
+            rt.frame(0.05);
+        }
+        rt.frame(0.5);
+    };
+    wheel(&mut rt, -120.0);
+    assert!(rt.state.shell.scrolled, "the bar is solid after scrolling");
+    wheel(&mut rt, 120.0);
+    assert!(!rt.state.shell.scrolled, "and clear again back at the top");
+}

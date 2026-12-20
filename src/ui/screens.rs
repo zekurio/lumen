@@ -1,0 +1,124 @@
+//! One module per page. Each exposes the same five things:
+//!
+//! - `pub struct Screen`: what the page keeps between frames. `State::screens` holds one.
+//! - `pub fn view(s, t, cx) -> El`: the page, window-sized.
+//! - `pub fn on_key(s, key, tx) -> bool`: keys no focused control took while the page is open.
+//! - `pub fn poll(s, now, tx) -> bool`: the page's turn between frames. True when it changed
+//!   something.
+//! - `pub const SCENES: &[Scene]`, in debug builds: named states for headless renders.
+
+use rune::{Cx, El, KeyEvent, Tx};
+
+use crate::app::{Route, State};
+use crate::theme::Theme;
+
+pub mod start;
+
+#[cfg(any(debug_assertions, test))]
+pub mod gallery;
+
+pub mod detail;
+pub mod home;
+pub mod library;
+pub mod settings;
+pub mod signin;
+pub mod watch;
+
+/// What each page keeps between frames.
+#[derive(Default)]
+pub struct Screens {
+    pub detail: detail::Screen,
+    pub home: home::Screen,
+    pub library: library::Screen,
+    pub settings: settings::Screen,
+    pub signin: signin::Screen,
+    pub watch: watch::Screen,
+}
+
+/// The page the route names.
+pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+    if let Some(state) = crate::app::online::page_state(s) {
+        use crate::theme::tok::{size, space};
+        use crate::ui::{font, kit, shell};
+        let mut body = rune::col()
+            .w_full()
+            .min_h(cx.window_height() - size::HEADER)
+            .center()
+            .gap(space::S4);
+        body = match state {
+            Ok(()) => body
+                .key("page-loading")
+                .role("status")
+                .child(kit::brand::loader(t, cx, 28.)),
+            Err(message) => body
+                .key("page-error")
+                .role("alert")
+                .child(
+                    rune::text(message.to_owned())
+                        .wrap()
+                        .max_w(420.)
+                        .color(t.fg)
+                        .font(font::BODY),
+                )
+                .child(
+                    kit::Button::new("Try again")
+                        .primary()
+                        .build(t)
+                        .key("page-retry")
+                        .on_press(crate::app::online::retry),
+                ),
+        };
+        return shell::page(s, t, cx, shell::Page::new(body));
+    }
+    match &s.route {
+        Route::Start => start::view(s, t, cx),
+        Route::SignIn => signin::view(s, t, cx),
+        Route::Home => home::view(s, t, cx),
+        Route::Library(_) => library::view(s, t, cx),
+        Route::Detail(_) => detail::view(s, t, cx),
+        Route::Player(_) => watch::view(s, t, cx),
+        Route::Settings(_) => settings::view(s, t, cx),
+    }
+}
+
+/// Keys no focused control took, for the open page.
+pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    match &s.route {
+        Route::SignIn => signin::on_key(s, key, tx),
+        Route::Home => home::on_key(s, key, tx),
+        Route::Library(_) => library::on_key(s, key, tx),
+        Route::Detail(_) => detail::on_key(s, key, tx),
+        Route::Player(_) => watch::on_key(s, key, tx),
+        Route::Settings(_) => settings::on_key(s, key, tx),
+        Route::Start => false,
+    }
+}
+
+/// The open page's turn between frames.
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let changed = watch::retire_finished(s, tx);
+    changed
+        | match &s.route {
+            Route::SignIn => signin::poll(s, now, tx),
+            Route::Home => home::poll(s, now, tx),
+            Route::Library(_) => library::poll(s, now, tx),
+            Route::Detail(_) => detail::poll(s, now, tx),
+            Route::Player(_) => watch::poll(s, now, tx),
+            Route::Settings(_) => settings::poll(s, now, tx),
+            Route::Start => false,
+        }
+}
+
+/// Every page's scenes, for `main.rs` to register.
+#[cfg(any(debug_assertions, test))]
+pub fn scenes() -> Vec<crate::app::Scene> {
+    let mut all: Vec<crate::app::Scene> = Vec::new();
+    all.extend_from_slice(crate::ui::shell::SCENES);
+    all.extend_from_slice(signin::SCENES);
+    all.extend_from_slice(home::SCENES);
+    all.extend_from_slice(detail::SCENES);
+    all.extend_from_slice(library::SCENES);
+    all.extend_from_slice(watch::SCENES);
+    all.extend_from_slice(settings::SCENES);
+    all
+}

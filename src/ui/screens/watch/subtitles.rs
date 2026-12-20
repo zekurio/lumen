@@ -1,0 +1,391 @@
+//! Subtitle searches are tied to the playing file. Only a deliberate press
+//! on a result may store a track on Silo and select it for this playback.
+
+use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
+
+use super::{NARROW_BELOW, routed};
+use crate::app::{State, online};
+use crate::model::{Id, format::language};
+use crate::player::Command;
+use crate::silo::{Candidate, Error, SearchResults, playback::Replan};
+use crate::theme::{Theme, tok::space};
+use crate::ui::{
+    font, icons,
+    kit::{
+        Button,
+        controls::TextField,
+        overlay::{self, Toast},
+    },
+};
+
+#[derive(Default)]
+pub(crate) struct Finder {
+    available: Option<bool>,
+    generation: u64,
+    pub(super) open: bool,
+    language: TextEdit,
+    results: Option<SearchResults>,
+    message: Option<String>,
+    searching: bool,
+    downloading: Option<usize>,
+}
+
+impl Finder {
+    pub(super) fn available(&self) -> bool {
+        self.available == Some(true)
+    }
+
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            generation: self.generation.wrapping_add(1),
+            ..Self::default()
+        };
+    }
+}
+
+fn file(s: &State) -> Option<Id> {
+    let player = s.player.as_ref()?;
+    if routed(s)? != player.id || player.error.is_some() {
+        return None;
+    }
+    Some(
+        s.catalog
+            .item(&player.id)?
+            .versions
+            .first()?
+            .file_id
+            .clone(),
+    )
+}
+
+pub(super) fn check_providers(s: &mut State) {
+    let finder = &mut s.online.subtitles;
+    if finder.available.is_some() {
+        return;
+    }
+    let Some(client) = s.client.clone() else {
+        return;
+    };
+    finder.available = Some(false);
+    let generation = finder.generation;
+    s.jobs.run(
+        move || client.subtitle_providers(),
+        move |s, result, tx| {
+            if s.online.subtitles.generation != generation {
+                return;
+            }
+            match result {
+                Ok(available) => s.online.subtitles.available = Some(available),
+                Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
+                Err(_) => {}
+            }
+        },
+    );
+}
+
+pub(super) fn open(s: &mut State) {
+    let finder = &mut s.online.subtitles;
+    if !finder.available() {
+        return;
+    }
+    s.screens.watch.chrome.open = None;
+    finder.open = true;
+    if finder.language.text.is_empty() {
+        let pref = s.connection.playback.subtitle_language.as_str();
+        finder.language = TextEdit::new(match pref {
+            "" | "off" => "en",
+            _ => pref,
+        });
+    }
+}
+
+pub(super) fn dismiss(s: &mut State) {
+    s.online.subtitles.open = false;
+}
+
+fn search(s: &mut State, _: &mut Tx) {
+    let (Some(client), Some(file)) = (s.client.clone(), file(s)) else {
+        return;
+    };
+    let finder = &mut s.online.subtitles;
+    let language = finder.language.text.trim().to_owned();
+    if language.is_empty() || finder.searching || finder.downloading.is_some() || !finder.open {
+        return;
+    }
+    finder.results = None;
+    finder.searching = true;
+    finder.message = None;
+    let generation = finder.generation;
+    s.jobs.run(
+        move || client.find_subtitles(&file, &language),
+        move |s, result, tx| {
+            let finder = &mut s.online.subtitles;
+            if finder.generation != generation {
+                return;
+            }
+            finder.searching = false;
+            match result {
+                Ok(results) => finder.results = Some(results),
+                Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
+                Err(Error::Status(422, _)) => {
+                    finder.message = Some("Use a language code such as en, de or pt-BR.".into())
+                }
+                Err(reason) => finder.message = Some(reason.message()),
+            }
+        },
+    );
+}
+
+fn download(s: &mut State, index: usize) {
+    let (Some(client), Some(target)) = (s.client.clone(), file(s)) else {
+        return;
+    };
+    let finder = &mut s.online.subtitles;
+    if !finder.open || finder.downloading.is_some() {
+        return;
+    }
+    let Some(chosen) = finder
+        .results
+        .as_ref()
+        .and_then(|r| r.results.get(index))
+        .cloned()
+    else {
+        return;
+    };
+    finder.downloading = Some(index);
+    finder.message = None;
+    let generation = finder.generation;
+    let request = target.clone();
+    s.jobs.run(
+        move || client.download_subtitle(&request, &chosen),
+        move |s, result, tx| {
+            if generation != s.online.subtitles.generation || file(s).as_ref() != Some(&target) {
+                return;
+            }
+            let finder = &mut s.online.subtitles;
+            finder.downloading = None;
+            match result {
+                Ok(id) => {
+                    finder.results = None;
+                    finder.open = false;
+                    s.toasts.push(Toast::ok("Subtitle saved on Silo"), tx);
+                    if let Some(player) = &s.player {
+                        player.send(Command::Plan(Replan::StoredSubtitle { file: target, id }));
+                    }
+                }
+                Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
+                Err(reason) => {
+                    let message = match reason {
+                        Error::Timeout | Error::Connection | Error::Response | Error::Status(500.., _) =>
+                            "Check the subtitle list before trying again. Silo did not confirm the download.".into(),
+                        _ => reason.message(),
+                    };
+                    if !finder.open {
+                        s.toasts.push(Toast::error(message.clone()), tx);
+                    }
+                    finder.message = Some(message);
+                }
+            }
+        },
+    );
+}
+
+fn result_row(t: &Theme, found: &Candidate, index: usize, active: Option<usize>) -> El {
+    let title = if found.release_name.is_empty() {
+        language(&found.language)
+    } else {
+        &found.release_name
+    };
+    let mut details = vec![language(&found.language).to_owned(), found.provider.clone()];
+    if !found.format.is_empty() {
+        details.push(found.format.to_ascii_uppercase());
+    }
+    if found.hearing_impaired {
+        details.push("SDH".into());
+    }
+    row()
+        .key(format!("subtitle-result-{index}"))
+        .w_full()
+        .items_center()
+        .gap(space::S3)
+        .py(space::S2)
+        .child(
+            col()
+                .grow(1.)
+                .shrink()
+                .gap(space::S1)
+                .child(
+                    text(title.to_owned())
+                        .font(font::STRONG)
+                        .color(t.fg)
+                        .truncate_middle(),
+                )
+                .child(
+                    text(details.join(" · "))
+                        .font(font::SMALL)
+                        .color(t.fg_2)
+                        .truncate(),
+                ),
+        )
+        .child(
+            Button::new(if active == Some(index) {
+                "Saving…"
+            } else {
+                "Save & use"
+            })
+            .sm()
+            .disabled(active.is_some())
+            .build(t)
+            .label(format!("Save and use {title}"))
+            .key(format!("subtitle-save-{index}"))
+            .on_press(move |s: &mut State| download(s, index)),
+        )
+}
+
+pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
+    let finder = &s.online.subtitles;
+    let busy = finder.searching || finder.downloading.is_some();
+    let header = row()
+        .w_full()
+        .items_center()
+        .child(
+            text("Find subtitles")
+                .font(font::HEAD_M)
+                .color(t.fg)
+                .grow(1.)
+                .role("heading"),
+        )
+        .child(
+            Button::new("Close")
+                .quiet()
+                .sm()
+                .build(t)
+                .key("subtitle-close")
+                .on_press(dismiss),
+        );
+    let form = row()
+        .w_full()
+        .gap(space::S2)
+        .items_center()
+        .child(text("Language").font(font::BODY).color(t.fg_2))
+        .child(
+            TextField::new(
+                "subtitle-language",
+                "Language code",
+                &finder.language,
+                |s| &mut s.online.subtitles.language,
+            )
+            .placeholder("en, de or pt-BR")
+            .disabled(busy)
+            .on_submit(search)
+            .on_change(|s, _| {
+                s.online.subtitles.message = None;
+                s.online.subtitles.results = None;
+            })
+            .build(t),
+        )
+        .child(
+            Button::new("Search")
+                .primary()
+                .icon(&icons::SEARCH)
+                .disabled(busy || finder.language.text.trim().is_empty())
+                .build(t)
+                .key("subtitle-search")
+                .on_press(search),
+        );
+    let note = |words: &str| {
+        text(words.to_owned())
+            .font(font::SMALL)
+            .color(t.fg_2)
+            .w_full()
+            .wrap()
+    };
+    let mut body = col()
+        .w(480.)
+        .padding(space::S2)
+        .gap(space::S3)
+        .child(header)
+        .child(form)
+        .child(note("Saving adds the subtitle to this version on Silo."));
+    let mut list = col()
+        .w_full()
+        .max_h((h - 206.).clamp(100., 330.))
+        .scroll(ScrollSpec::default())
+        .key("subtitle-results");
+    if let Some(message) = &finder.message {
+        list = list.child(
+            note(message)
+                .key("subtitle-error")
+                .role("alert")
+                .color(t.danger),
+        );
+    }
+    if finder.searching {
+        list = list.child(
+            note("Searching providers…")
+                .key("subtitle-searching")
+                .role("status"),
+        );
+    }
+    if let Some(results) = &finder.results {
+        if !results.warnings.is_empty() {
+            list = list.child(
+                note("Some providers did not respond.")
+                    .key("subtitle-warning")
+                    .role("status"),
+            );
+        }
+        if results.results.is_empty() {
+            list = list.child(
+                note("No matches. Try another language.")
+                    .key("subtitle-empty")
+                    .role("status"),
+            );
+        }
+        for (i, result) in results.results.iter().enumerate() {
+            list = list.child(result_row(t, result, i, finder.downloading));
+        }
+    }
+    if finder.searching || finder.results.is_some() || finder.message.is_some() {
+        body = body.child(list);
+    }
+    let trigger = if w < NARROW_BELOW {
+        "more"
+    } else {
+        "subtitles"
+    };
+    overlay::dialog(
+        t,
+        "Find subtitles",
+        trigger,
+        overlay::panel(t, body),
+        dismiss,
+    )
+}
+
+#[cfg(any(debug_assertions, test))]
+pub(super) fn example(s: &mut State) {
+    s.online.subtitles.available = Some(true);
+    open(s);
+    let rows = [
+        "The Breakwater",
+        "The Breakwater · Extended edition",
+        "The Breakwater · Festival cut",
+    ];
+    let results = rows
+        .iter()
+        .enumerate()
+        .map(|(i, release)| {
+            serde_json::from_value(serde_json::json!({
+                "id": i.to_string(), "provider": "Sample", "language": "en",
+                "format": "srt", "release_name": release, "score": 1.0,
+                "hearing_impaired": i == 1
+            }))
+            .unwrap()
+        })
+        .collect();
+    s.online.subtitles.results = Some(SearchResults {
+        results,
+        warnings: Vec::new(),
+    });
+}

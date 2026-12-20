@@ -1,0 +1,383 @@
+//! The buttons on the control bar: transport, times, volume and the right-hand cluster.
+
+use rune::{Color, Drag, El, Icon, Key, KeyEvent, Phase, Tx, el, icon, row, text};
+
+use super::{Action, Chrome, OnAction, Panel, Playback, clock_time, format_time};
+use crate::app::State;
+use crate::theme::{
+    Theme,
+    tok::{motion, radius},
+};
+use crate::ui::{font, icons, kit};
+
+/// A control bar button, 36 points.
+pub(super) const SIDE: f32 = 36.0;
+/// Play and pause, the largest.
+pub(super) const SIDE_LG: f32 = 44.0;
+const GLYPH: f32 = 20.0;
+const GLYPH_LG: f32 = 24.0;
+/// The volume slider's track.
+const VOL_W: f32 = 72.0;
+const VOL_KNOB: f32 = 10.0;
+const VOL_STEP: f32 = 0.05;
+
+/// The mute button's icon for a level of 0 to 1: a cross while muted, then no wave, one wave
+/// and two waves as the level rises.
+pub fn volume_icon(volume: f32, muted: bool) -> &'static Icon {
+    if muted {
+        &icons::VOLUME_OFF
+    } else if volume <= 0.0 {
+        &icons::VOLUME_SILENT
+    } else if volume < 0.5 {
+        &icons::VOLUME_LOW
+    } else {
+        &icons::VOLUME
+    }
+}
+
+/// A round button on the picture: clear at rest, a pane of light under the pointer or while
+/// its list is open. The caller adds `.on_press` and a key.
+pub(super) fn button(t: &Theme, glyph: &'static Icon, label: &str, open: bool) -> El {
+    sized(t, glyph, label, SIDE, GLYPH, open)
+}
+
+pub(super) fn sized(
+    t: &Theme,
+    glyph: &'static Icon,
+    label: &str,
+    side: f32,
+    glyph_size: f32,
+    open: bool,
+) -> El {
+    dress(
+        t,
+        row()
+            .size(side, side)
+            .center()
+            .role("button")
+            .label(label)
+            .help(label)
+            .child(icon(glyph, glyph_size).color(t.on_ink).a11y_hidden()),
+        open,
+    )
+}
+
+/// Fill, hover, press and focus for a control on the picture.
+fn dress(t: &Theme, el: El, open: bool) -> El {
+    let rest = if open {
+        Color::WHITE.alpha(0.16)
+    } else {
+        Color::TRANSPARENT
+    };
+    let el = el
+        .radius(radius::FULL)
+        .fill(rest)
+        .hover_fill(Color::WHITE.alpha(if open { 0.2 } else { 0.14 }))
+        .press_fill(Color::WHITE.alpha(0.22))
+        .press_scale(0.96)
+        .hover_motion(motion::SNAP, motion::SNAP)
+        .focusable(true);
+    kit::focus_ring(el, t)
+}
+
+fn press(el: El, on: &OnAction, action: Action) -> El {
+    let on = on.clone();
+    el.on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
+}
+
+/// Play or pause, back 10, forward 10, then previous and next when there are episodes on
+/// either side. Play is the largest, as the board draws it.
+pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
+    let (glyph, label) = if p.paused {
+        (&icons::PLAY, "Play")
+    } else {
+        (&icons::PAUSE, "Pause")
+    };
+    let mut el = row().gap(2.0).items_center().children([
+        press(
+            sized(t, glyph, label, SIDE_LG, GLYPH_LG, false),
+            on,
+            Action::TogglePlay,
+        )
+        .key("play"),
+        press(
+            button(t, &icons::BACK10, "Back 10 seconds", false),
+            on,
+            Action::SeekBy(-10.0),
+        )
+        .key("back10"),
+        press(
+            button(t, &icons::FWD10, "Forward 10 seconds", false),
+            on,
+            Action::SeekBy(10.0),
+        )
+        .key("fwd10"),
+    ]);
+    if p.has_previous {
+        el = el.child(
+            press(
+                button(t, &icons::SKIP_BACK, "Previous episode", false),
+                on,
+                Action::Previous,
+            )
+            .key("previous"),
+        );
+    }
+    if p.has_next {
+        el = el.child(
+            press(
+                button(t, &icons::SKIP_FORWARD, "Next episode", false),
+                on,
+                Action::Next,
+            )
+            .key("next"),
+        );
+    }
+    el
+}
+
+/// The elapsed time over the total, or over what is left. Pressing it switches. With a wall
+/// clock and `ends` set, "Ends at 22:14" follows.
+pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnAction) -> El {
+    let shown = c.shown(p);
+    let rest = if c.remaining {
+        format!(" / -{}", format_time(p.duration - shown))
+    } else {
+        format!(" / {}", format_time(p.duration))
+    };
+    let style = font::num(rune::TextStyle {
+        line_height: 14.0,
+        ..font::STRONG
+    });
+    let label = if c.remaining {
+        "Show total time"
+    } else {
+        "Show remaining time"
+    };
+    let times = row()
+        .key("time")
+        .h(SIDE)
+        .px(6.0)
+        .items_center()
+        .role("button")
+        .label(label)
+        .a11y_value(format!("{}{}", format_time(shown), rest))
+        .child(
+            text(format_time(shown))
+                .font(style)
+                .color(t.on_ink)
+                .a11y_hidden(),
+        )
+        .child(
+            text(rest)
+                .font(rune::TextStyle {
+                    weight: 400.0,
+                    ..style
+                })
+                .color(t.on_ink_2)
+                .a11y_hidden(),
+        );
+    let times = press(dress(t, times, false), on, Action::ToggleTimeMode);
+    let mut el = row().gap(8.0).items_center().child(times);
+    if ends && let Some(clock) = p.clock {
+        let left = (p.duration - shown).max(0.0) / f64::from(p.speed.max(0.01));
+        el = el.child(
+            text(format!("Ends at {}", clock_time(clock + left)))
+                .key("ends")
+                .font(font::num(rune::TextStyle {
+                    size: 13.0,
+                    line_height: 13.0,
+                    ..font::BODY
+                }))
+                .color(t.on_ink_2),
+        );
+    }
+    el
+}
+
+/// The mute button and the volume slider beside it. The slider opens while the pointer is on
+/// either or either has focus, which `on` hears as [`Action::VolumeHover`] and
+/// [`Action::VolumeFocus`].
+pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
+    let level = p.audible();
+    let label = if p.muted { "Unmute" } else { "Mute" };
+    let focus = on.clone();
+    let mute = press(
+        button(t, volume_icon(p.volume, p.muted), label, false),
+        on,
+        Action::ToggleMute,
+    )
+    .key("mute")
+    .on_focus_change(move |s: &mut State, f: bool, tx: &mut Tx| {
+        focus(s, Action::VolumeFocus(f), tx)
+    });
+    let hover = on.clone();
+    let mut el = row()
+        .key("volume")
+        .gap(2.0)
+        .items_center()
+        .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
+            hover(s, Action::VolumeHover(inside), tx)
+        })
+        .child(mute);
+    if c.volume_open() {
+        el = el.child(slider(t, level, on));
+    }
+    el
+}
+
+fn slider(t: &Theme, level: f32, on: &OnAction) -> El {
+    let x = level.clamp(0.0, 1.0) * VOL_W;
+    let (on_drag, on_key, on_set, on_focus) = (on.clone(), on.clone(), on.clone(), on.clone());
+    let at = |x: f32| ((x - 4.0) / VOL_W).clamp(0.0, 1.0);
+    let el = el()
+        .key("volume-slider")
+        .size(VOL_W + 8.0, SIDE)
+        .role("slider")
+        .label("Volume")
+        .range_value(f64::from(level), 0.0, 1.0)
+        .range_step(f64::from(VOL_STEP))
+        .a11y_value(format!("{}%", (level * 100.0).round()))
+        .focusable(true)
+        .focus_ring_radius(radius::FULL)
+        .transition_motion(motion::SETTLE, motion::SNAP)
+        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+            on_drag(s, Action::SetVolume(at(d.x)), tx);
+            if d.phase == Phase::Move {
+                tx.instant();
+            }
+        })
+        .on_key(move |s: &mut State, e: &KeyEvent, tx: &mut Tx| {
+            let to = match e.key {
+                Key::Left | Key::Down => level - VOL_STEP,
+                Key::Right | Key::Up => level + VOL_STEP,
+                Key::Home => 0.0,
+                Key::End => 1.0,
+                _ => return false,
+            };
+            on_key(s, Action::SetVolume(to.clamp(0.0, 1.0)), tx);
+            true
+        })
+        .on_set_value(move |s: &mut State, v: f64, tx: &mut Tx| {
+            on_set(s, Action::SetVolume(v.clamp(0.0, 1.0) as f32), tx)
+        })
+        .on_focus_change(move |s: &mut State, f: bool, tx: &mut Tx| {
+            on_focus(s, Action::VolumeFocus(f), tx)
+        })
+        .child(
+            el().size(VOL_W, 4.0)
+                .absolute(4.0, (SIDE - 4.0) / 2.0)
+                .radius(radius::FULL)
+                .fill(Color::WHITE.alpha(0.24))
+                .a11y_hidden()
+                .child(
+                    el().size(x, 4.0)
+                        .absolute(0.0, 0.0)
+                        .radius(radius::FULL)
+                        .fill(t.on_ink),
+                ),
+        )
+        .child(
+            el().size(VOL_KNOB, VOL_KNOB)
+                .absolute(4.0 + x - VOL_KNOB / 2.0, (SIDE - VOL_KNOB) / 2.0)
+                .radius(radius::FULL)
+                .fill(t.on_ink)
+                .a11y_hidden(),
+        );
+    kit::focus_ring(el, t)
+}
+
+/// The speed as the button writes it: `1×`, `1.5×`.
+pub(super) fn speed_label(speed: f32) -> String {
+    let s = format!("{speed:.2}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    format!("{s}×")
+}
+
+fn panel_button(
+    t: &Theme,
+    c: &Chrome,
+    glyph: &'static Icon,
+    label: &str,
+    panel: Panel,
+    on: &OnAction,
+) -> El {
+    let open = c.open == Some(panel);
+    press(button(t, glyph, label, open), on, Action::Open(Some(panel)))
+        .expanded(open)
+        .has_popup(rune::HasPopup::Menu)
+}
+
+/// Subtitles, audio, speed, chapters, picture in picture and fullscreen. The first four open
+/// their list through [`Action::Open`].
+pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
+    let speed_open = c.open == Some(Panel::Speed);
+    let speed = dress(
+        t,
+        row()
+            .key("speed")
+            .h(SIDE)
+            .min_w(SIDE)
+            .px(8.0)
+            .center()
+            .role("button")
+            .label("Playback speed")
+            .a11y_value(speed_label(p.speed))
+            .help("Playback speed")
+            .child(
+                text(speed_label(p.speed))
+                    .font(font::num(rune::TextStyle {
+                        line_height: 14.0,
+                        ..font::STRONG
+                    }))
+                    .color(t.on_ink)
+                    .a11y_hidden(),
+            ),
+        speed_open,
+    );
+    let speed = press(speed, on, Action::Open(Some(Panel::Speed)))
+        .expanded(speed_open)
+        .has_popup(rune::HasPopup::Menu);
+    let (full_icon, full_label) = if p.fullscreen {
+        (&icons::MINIMIZE, "Leave fullscreen")
+    } else {
+        (&icons::FULLSCREEN, "Fullscreen")
+    };
+    let mut el = row()
+        .gap(2.0)
+        .items_center()
+        .child(
+            panel_button(t, c, &icons::SUBTITLES, "Subtitles", Panel::Subtitles, on)
+                .key("subtitles"),
+        )
+        .child(panel_button(t, c, &icons::AUDIO, "Audio", Panel::Audio, on).key("audio"))
+        .child(speed);
+    if !p.chapters.is_empty() {
+        el = el.child(
+            panel_button(t, c, &icons::CHAPTERS, "Chapters", Panel::Chapters, on).key("chapters"),
+        );
+    }
+    if p.plan.is_none() {
+        el = el.child(
+            press(
+                button(t, &icons::PIP, "Picture in picture", false),
+                on,
+                Action::PictureInPicture,
+            )
+            .key("pip"),
+        );
+    }
+    el.child(
+        press(
+            button(t, full_icon, full_label, false),
+            on,
+            Action::Fullscreen,
+        )
+        .key("fullscreen"),
+    )
+}
+
+/// The cluster folded into one button, for a narrow window. It opens [`Panel::More`].
+pub fn more_button(t: &Theme, c: &Chrome, on: &OnAction) -> El {
+    panel_button(t, c, &icons::MORE, "More controls", Panel::More, on).key("more")
+}

@@ -1,0 +1,72 @@
+//! The last server and this installation's stable device id. Passwords, PINs
+//! and tokens never go in this file. The keyring stores the refresh token.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+pub struct Connection {
+    pub device: String,
+    #[serde(default)]
+    pub playback: crate::player::Preferences,
+    pub server: Option<String>,
+    /// Honoured on startup even if the desktop closed before the logout
+    /// worker finished clearing the keyring.
+    #[serde(default)]
+    pub signed_out: bool,
+    #[serde(skip)]
+    path: Option<PathBuf>,
+}
+
+impl Default for Connection {
+    fn default() -> Self {
+        Self {
+            device: uuid::Uuid::new_v4().to_string(),
+            playback: Default::default(),
+            server: None,
+            signed_out: false,
+            path: None,
+        }
+    }
+}
+
+impl Connection {
+    pub fn load() -> Self {
+        let Some(path) = crate::theme::file::config_dir().map(|dir| dir.join("connection.toml"))
+        else {
+            return Self::default();
+        };
+        let mut connection: Self = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok())
+            .unwrap_or_default();
+        connection.path = Some(path);
+        connection
+    }
+
+    pub fn persistent(&self) -> bool {
+        self.path.is_some()
+    }
+
+    pub fn set_server(&mut self, server: Option<String>, signed_out: bool) {
+        self.server = server;
+        self.signed_out = signed_out;
+        self.save();
+    }
+
+    pub fn save(&self) {
+        let Some(path) = &self.path else { return };
+        let Some(parent) = path.parent() else { return };
+        let Ok(value) = toml::to_string(self) else {
+            return;
+        };
+        let tmp = path.with_extension("tmp");
+        if let Err(e) = std::fs::create_dir_all(parent)
+            .and_then(|()| std::fs::write(&tmp, value))
+            .and_then(|()| std::fs::rename(tmp, path))
+        {
+            eprintln!("korn: could not save connection settings: {e}");
+        }
+    }
+}

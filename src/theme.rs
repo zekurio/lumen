@@ -1,0 +1,630 @@
+//! korn's colours. A theme is four seeds: the accent, the hue the greys lean towards, how much
+//! of that hue they carry, and how dark the window is. [`derive`] turns the seeds into every
+//! role in OKLCH, for dark and for light.
+//!
+//! Views take a `&Theme` and read roles from it. Nothing outside this module names a colour.
+
+use rune::{Color, oklch};
+
+pub mod file;
+
+/// The name korn gives the theme the user makes by changing a seed in Settings. A theme file
+/// may not take it.
+pub const OWN_THEME: &str = "My theme";
+
+/// Sizes, radii, spacing and motion. The numbers the design kit fixes.
+pub mod tok {
+    /// "What you press is round, what you look at is square."
+    pub mod radius {
+        /// Badges and bars.
+        pub const R1: f32 = 3.0;
+        /// Artwork and inputs.
+        pub const R2: f32 = 6.0;
+        /// Menus and cards.
+        pub const R3: f32 = 10.0;
+        /// Dialogs and sheets.
+        pub const R4: f32 = 16.0;
+        /// Everything you press.
+        pub const FULL: f32 = 999.0;
+    }
+
+    /// A 4 point grid.
+    pub mod space {
+        pub const S1: f32 = 4.0;
+        pub const S2: f32 = 8.0;
+        pub const S3: f32 = 12.0;
+        pub const S4: f32 = 16.0;
+        pub const S5: f32 = 24.0;
+        pub const S6: f32 = 32.0;
+        pub const S7: f32 = 48.0;
+        // The last step of the scale. No view uses it yet.
+        #[allow(dead_code)]
+        pub const S8: f32 = 64.0;
+    }
+
+    pub mod size {
+        /// Control heights.
+        pub const CONTROL_SM: f32 = 28.0;
+        pub const CONTROL: f32 = 32.0;
+        pub const CONTROL_LG: f32 = 40.0;
+        /// The header is the navigation and the title bar.
+        pub const HEADER: f32 = 48.0;
+        /// Page margin, and the tighter one below [`COMPACT_BELOW`].
+        pub const MARGIN: f32 = 32.0;
+        pub const MARGIN_COMPACT: f32 = 24.0;
+        /// Below this window width the header folds and the margin tightens.
+        pub const COMPACT_BELOW: f32 = 960.0;
+        /// From this window width the header shows up to eight library names.
+        pub const WIDE_FROM: f32 = 1280.0;
+    }
+
+    pub mod motion {
+        use rune::{Curve, Easing};
+
+        const EASE: Easing = Easing::cubic(0.2, 0.8, 0.2, 1.0);
+        /// Hover, press, a switch flipping.
+        pub const SNAP: Curve = Curve::tween(0.12, EASE);
+        /// A menu opening, a selection moving.
+        pub const SETTLE: Curve = Curve::tween(0.20, EASE);
+        /// A page or a sheet arriving. No view uses it yet.
+        #[allow(dead_code)]
+        pub const GLIDE: Curve = Curve::tween(0.32, EASE);
+    }
+}
+
+/// Where the accent comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Accent {
+    /// The Silo server's `accent_color` from `/api/v2/theme/branding`, or [`WEIZEN`] with no
+    /// server.
+    Server,
+    Fixed(Color),
+}
+
+/// Which hue the greys lean towards.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NeutralHue {
+    /// The accent's own hue.
+    Accent,
+    /// 0 to 360.
+    Degrees(f32),
+}
+
+/// The four values a theme is made of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seeds {
+    pub accent: Accent,
+    pub hue: NeutralHue,
+    /// Chroma of the greys, 0 to [`TINT_MAX`].
+    pub tint: f32,
+    /// Lightness of the window background in dark mode, 0 to [`DEPTH_MAX`]. Light mode ignores
+    /// it.
+    pub depth: f32,
+}
+
+pub const TINT_MAX: f32 = 0.03;
+pub const DEPTH_MAX: f32 = 0.25;
+
+/// The accent korn uses when no server names one. Wheat.
+pub const WEIZEN: Lch = Lch::new(0.87, 0.105, 92.0);
+
+impl Default for Seeds {
+    /// The "Server" theme.
+    fn default() -> Self {
+        Seeds {
+            accent: Accent::Server,
+            hue: NeutralHue::Accent,
+            tint: 0.008,
+            depth: 0.15,
+        }
+    }
+}
+
+/// Dark or light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scheme {
+    Dark,
+    Light,
+}
+
+/// What the Appearance setting stores.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl Mode {
+    pub fn dark(self, system_dark: bool) -> bool {
+        match self {
+            Mode::System => system_dark,
+            Mode::Dark => true,
+            Mode::Light => false,
+        }
+    }
+}
+
+/// A named theme: a preset, or a file from `~/.config/korn/themes`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeDef {
+    pub name: String,
+    /// The scheme the theme was made for. Choosing the theme switches to it.
+    pub scheme: Option<Scheme>,
+    pub seeds: Seeds,
+    /// Roles the theme sets by hand, by their name in [`Theme::ROLES`]. They win over the
+    /// derived value.
+    pub pins: Vec<(String, Color)>,
+}
+
+impl ThemeDef {
+    pub fn new(name: &str, seeds: Seeds) -> Self {
+        ThemeDef {
+            name: name.to_owned(),
+            scheme: None,
+            seeds,
+            pins: Vec::new(),
+        }
+    }
+
+    fn scheme(mut self, scheme: Scheme) -> Self {
+        self.scheme = Some(scheme);
+        self
+    }
+}
+
+/// The built-in themes, "Server" first. Named after what grows in a field.
+pub fn presets() -> Vec<ThemeDef> {
+    let seeds = |l: f32, c: f32, h: f32, hue: f32, tint: f32, depth: f32| Seeds {
+        accent: Accent::Fixed(Lch::new(l, c, h).color()),
+        hue: NeutralHue::Degrees(hue),
+        tint,
+        depth,
+    };
+    vec![
+        ThemeDef::new("Server", Seeds::default()),
+        ThemeDef::new("Weizen", seeds(0.87, 0.105, 92.0, 75.0, 0.010, 0.15)),
+        ThemeDef::new("Kornblume", seeds(0.70, 0.15, 268.0, 262.0, 0.012, 0.155)),
+        ThemeDef::new("Mohn", seeds(0.68, 0.20, 28.0, 35.0, 0.008, 0.145)),
+        ThemeDef::new("Distel", seeds(0.74, 0.13, 318.0, 305.0, 0.012, 0.16)),
+        ThemeDef::new("Halm", seeds(0.80, 0.14, 138.0, 135.0, 0.010, 0.15)),
+        ThemeDef::new("Nacht", seeds(0.94, 0.0, 0.0, 0.0, 0.0, 0.0)).scheme(Scheme::Dark),
+        ThemeDef::new("Hafer", seeds(0.50, 0.095, 62.0, 85.0, 0.012, 0.15)).scheme(Scheme::Light),
+    ]
+}
+
+/// A colour as OKLCH lightness, chroma and hue in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lch {
+    pub l: f32,
+    pub c: f32,
+    pub h: f32,
+}
+
+impl Lch {
+    pub const fn new(l: f32, c: f32, h: f32) -> Self {
+        Lch { l, c, h }
+    }
+
+    pub fn of(color: Color) -> Self {
+        let [l, a, b, _] = color.to_oklab();
+        let c = a.hypot(b);
+        // A grey has no hue. CSS reads it as 0.
+        let h = if c < 1e-4 {
+            0.0
+        } else {
+            b.atan2(a).to_degrees().rem_euclid(360.0)
+        };
+        Lch { l, c, h }
+    }
+
+    /// Clips to sRGB channel by channel, as browsers do. The design boards were approved that
+    /// way.
+    pub fn color(self) -> Color {
+        oklch(self.l.clamp(0.0, 1.0), self.c.max(0.0), self.h)
+    }
+
+    fn l(self, l: f32) -> Self {
+        Lch { l, ..self }
+    }
+
+    /// CSS `color-mix(in oklch, self <share>, other)`: hue takes the shorter arc.
+    fn mix(self, share: f32, other: Lch) -> Lch {
+        let dh = (self.h - other.h + 540.0).rem_euclid(360.0) - 180.0;
+        Lch {
+            l: other.l + (self.l - other.l) * share,
+            c: other.c + (self.c - other.c) * share,
+            h: (other.h + dh * share).rem_euclid(360.0),
+        }
+    }
+}
+
+macro_rules! roles {
+    ($($(#[$doc:meta])* $field:ident $name:literal,)*) => {
+        /// Every colour a view may use, resolved for one scheme.
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        pub struct Theme {
+            pub dark: bool,
+            /// The hue the greys lean towards, in degrees.
+            pub hue: f32,
+            $($(#[$doc])* pub $field: Color,)*
+        }
+
+        impl Theme {
+            /// Role names as theme files spell them.
+            pub const ROLES: &'static [&'static str] = &[$($name),*];
+
+            /// The galleries and the tests read a role by name.
+            #[cfg(any(debug_assertions, test))]
+            pub fn role(&self, name: &str) -> Option<Color> {
+                match name {
+                    $($name => Some(self.$field),)*
+                    _ => None,
+                }
+            }
+
+            /// Sets a role by name. False when no role has that name.
+            pub fn set_role(&mut self, name: &str, color: Color) -> bool {
+                match name {
+                    $($name => self.$field = color,)*
+                    _ => return false,
+                }
+                true
+            }
+        }
+    };
+}
+
+roles! {
+    /// Below the window: wells, the track of a slider.
+    sunken "sunken",
+    /// The window.
+    bg "bg",
+    /// Cards, menus, the solid header.
+    surface_1 "surface-1",
+    /// Buttons and raised controls.
+    surface_2 "surface-2",
+    /// Hovered buttons.
+    surface_3 "surface-3",
+    /// Text.
+    fg "fg",
+    /// Secondary text.
+    fg_2 "fg-2",
+    /// Help text and metadata.
+    fg_3 "fg-3",
+    /// Disabled text and placeholders.
+    fg_4 "fg-4",
+    /// Hairlines, and the hover wash on clear controls.
+    line "line",
+    /// Outlines of controls.
+    line_2 "line-2",
+    /// The accent as a fill.
+    accent "accent",
+    /// The accent fill, hovered.
+    accent_hi "accent-hi",
+    /// The accent fill, pressed.
+    accent_lo "accent-lo",
+    /// Text and icons on an accent fill.
+    on_accent "on-accent",
+    /// The accent as text on the window, and the focus ring.
+    accent_text "accent-text",
+    /// A quiet accent fill: the selected chip, the current row.
+    accent_tint "accent-tint",
+    /// The outline of something filled with `accent_tint`.
+    accent_line "accent-line",
+    /// The ear's three tones, light to dark.
+    ear_1 "ear-1",
+    ear_2 "ear-2",
+    ear_3 "ear-3",
+    danger "danger",
+    warn "warn",
+    ok "ok",
+    info "info",
+    /// Over artwork the colours are fixed and always night. The scrim behind controls.
+    ink "ink",
+    /// Text and icons over artwork.
+    on_ink "on-ink",
+    /// Secondary text over artwork.
+    on_ink_2 "on-ink-2",
+    /// `ink` at 74%, to lay over a picture.
+    scrim "scrim",
+    /// The wide soft shadow under menus and dialogs.
+    shadow_far "shadow-far",
+    /// The tight shadow under menus and dialogs.
+    shadow_near "shadow-near",
+}
+
+/// The accent a theme resolves to. `server` is the connected server's accent, if any.
+pub fn accent_of(seeds: &Seeds, server: Option<Color>) -> Color {
+    match seeds.accent {
+        Accent::Fixed(color) => color,
+        Accent::Server => server.unwrap_or_else(|| WEIZEN.color()),
+    }
+}
+
+/// The hue the greys of a theme lean towards.
+pub fn hue_of(seeds: &Seeds, server: Option<Color>) -> f32 {
+    match seeds.hue {
+        NeutralHue::Degrees(hue) => hue.rem_euclid(360.0),
+        NeutralHue::Accent => Lch::of(accent_of(seeds, server)).h,
+    }
+}
+
+/// Resolves a theme for one scheme.
+pub fn resolve(def: &ThemeDef, dark: bool, server: Option<Color>) -> Theme {
+    let seeds = &def.seeds;
+    let mut theme = derive(
+        accent_of(seeds, server),
+        hue_of(seeds, server),
+        seeds.tint,
+        seeds.depth,
+        dark,
+    );
+    for (role, color) in &def.pins {
+        theme.set_role(role, *color);
+    }
+    theme
+}
+
+/// Every role from the four seeds. The formulas are the ones in `design/kit.css`.
+pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> Theme {
+    let tint = tint.clamp(0.0, TINT_MAX);
+    let depth = depth.clamp(0.0, DEPTH_MAX);
+    let seed = Lch::of(accent);
+    let grey = |l: f32, k: f32| Lch::new(l, tint * k, hue);
+    let white = Lch::new(1.0, 0.0, 0.0);
+
+    let (sunken, bg, surface_1, surface_2, surface_3) = if dark {
+        (
+            grey(depth - 0.03, 1.0),
+            grey(depth, 1.0),
+            grey(depth + 0.035, 1.1),
+            grey(depth + 0.07, 1.2),
+            grey(depth + 0.115, 1.3),
+        )
+    } else {
+        (
+            grey(0.945, 1.2),
+            grey(0.972, 1.0),
+            grey(0.992, 0.6),
+            white,
+            grey(0.925, 1.4),
+        )
+    };
+    let (fg, fg_2, fg_3, fg_4) = if dark {
+        (
+            grey(0.955, 1.4),
+            grey(0.80, 1.6),
+            grey(0.645, 1.6),
+            grey(0.50, 1.4),
+        )
+    } else {
+        (
+            grey(0.22, 2.0),
+            grey(0.40, 2.0),
+            grey(0.53, 1.8),
+            grey(0.66, 1.6),
+        )
+    };
+
+    // Hue and chroma are the user's. Lightness is fitted so the accent reads in both schemes.
+    let fill = seed.l(if dark {
+        seed.l.max(0.62)
+    } else {
+        seed.l.min(0.56)
+    });
+    let (hi, lo) = if dark { (0.045, 0.06) } else { (0.05, 0.05) };
+    let on_accent = Lch::new(
+        if fill.l < 0.68 { 0.985 } else { 0.16 },
+        fill.c.min(0.02),
+        fill.h,
+    );
+    let accent_text = seed.l(if dark {
+        seed.l.max(0.78)
+    } else {
+        seed.l.min(0.47)
+    });
+    let (tint_share, line_share) = if dark { (0.18, 0.45) } else { (0.14, 0.50) };
+    let ear = |step: f32, floor: f32, turn: f32| {
+        let l = if dark {
+            (fill.l - step).max(floor)
+        } else {
+            fill.l - step
+        };
+        Lch::new(l, fill.c, fill.h - turn)
+    };
+    let (ear_2, ear_3) = if dark {
+        (ear(0.14, 0.5, 14.0), ear(0.28, 0.4, 26.0))
+    } else {
+        (ear(0.12, 0.0, 14.0), ear(0.24, 0.0, 26.0))
+    };
+
+    let status = |l: f32, c: f32, h: f32| oklch(l, c, h);
+    let (danger, warn, ok, info) = if dark {
+        (
+            status(0.72, 0.17, 25.0),
+            status(0.80, 0.13, 72.0),
+            status(0.77, 0.14, 150.0),
+            status(0.75, 0.10, 240.0),
+        )
+    } else {
+        (
+            status(0.53, 0.19, 27.0),
+            status(0.56, 0.13, 70.0),
+            status(0.52, 0.13, 150.0),
+            status(0.52, 0.12, 245.0),
+        )
+    };
+    let ink = Lch::new(0.12, 0.008, hue).color();
+    let on_ink = Lch::new(0.965, 0.012, hue).color();
+    let (shadow_far, shadow_near) = if dark {
+        (Color::BLACK.alpha(0.5), Color::BLACK.alpha(0.35))
+    } else {
+        let shade = Lch::new(0.2, 0.02, hue).color();
+        (shade.alpha(0.18), shade.alpha(0.12))
+    };
+
+    Theme {
+        dark,
+        hue,
+        sunken: sunken.color(),
+        bg: bg.color(),
+        surface_1: surface_1.color(),
+        surface_2: surface_2.color(),
+        surface_3: surface_3.color(),
+        fg: fg.color(),
+        fg_2: fg_2.color(),
+        fg_3: fg_3.color(),
+        fg_4: fg_4.color(),
+        line: fg.color().alpha(if dark { 0.09 } else { 0.11 }),
+        line_2: fg.color().alpha(if dark { 0.18 } else { 0.22 }),
+        accent: fill.color(),
+        accent_hi: fill.l(fill.l + hi).color(),
+        accent_lo: fill.l(fill.l - lo).color(),
+        on_accent: on_accent.color(),
+        accent_text: accent_text.color(),
+        accent_tint: fill.mix(tint_share, surface_1).color(),
+        accent_line: fill.mix(line_share, bg).color(),
+        ear_1: fill.color(),
+        ear_2: ear_2.color(),
+        ear_3: ear_3.color(),
+        danger,
+        warn,
+        ok,
+        info,
+        ink,
+        on_ink,
+        on_ink_2: on_ink.alpha(0.72),
+        scrim: ink.alpha(0.74),
+        shadow_far,
+        shadow_near,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(color: Color) -> String {
+        color.hex()[..7].to_owned()
+    }
+
+    /// The hex values a browser computes for `design/kit.css` with the test server's red.
+    const DARK: &[(&str, &str)] = &[
+        ("sunken", "#080505"),
+        ("bg", "#0e0a09"),
+        ("surface-1", "#161111"),
+        ("surface-2", "#1f1918"),
+        ("surface-3", "#2a2323"),
+        ("fg", "#f8edec"),
+        ("fg-2", "#c6bbba"),
+        ("fg-3", "#958b8a"),
+        ("fg-4", "#6a6160"),
+        ("accent", "#ef4444"),
+        ("accent-hi", "#ff5452"),
+        ("accent-lo", "#d92c32"),
+        ("on-accent", "#fff5f3"),
+        ("accent-text", "#ff766f"),
+        ("accent-tint", "#381c1a"),
+        ("accent-line", "#6a2624"),
+        ("danger", "#fd736d"),
+        ("warn", "#f1af57"),
+        ("ok", "#6ccd83"),
+        ("info", "#70b6e7"),
+        ("ink", "#080505"),
+        ("on-ink", "#fbf1ef"),
+    ];
+
+    const LIGHT: &[(&str, &str)] = &[
+        ("sunken", "#f3eaea"),
+        ("bg", "#fbf4f3"),
+        ("surface-1", "#fffbfb"),
+        ("surface-2", "#ffffff"),
+        ("surface-3", "#eee3e2"),
+        ("fg", "#221817"),
+        ("fg-2", "#504543"),
+        ("fg-3", "#746968"),
+        ("fg-4", "#9a8f8e"),
+        ("accent", "#d3242c"),
+        ("accent-hi", "#e53a3c"),
+        ("accent-lo", "#c1001c"),
+        ("on-accent", "#fff5f3"),
+        ("accent-text", "#b3000c"),
+        ("accent-tint", "#fee0dd"),
+        ("accent-line", "#f09790"),
+        ("danger", "#c22826"),
+        ("warn", "#a46400"),
+        ("ok", "#1d7d3e"),
+        ("info", "#196ea9"),
+    ];
+
+    fn server_red(dark: bool) -> Theme {
+        // The kit sets the hue to 25 by hand. The accent's own hue is 25.3.
+        derive(rune::hex("#ef4444").unwrap(), 25.0, 0.008, 0.15, dark)
+    }
+
+    fn close(got: &str, want: &str) -> bool {
+        let channel = |s: &str, i: usize| i32::from_str_radix(&s[i..i + 2], 16).unwrap();
+        [1, 3, 5]
+            .into_iter()
+            .all(|i| (channel(got, i) - channel(want, i)).abs() <= 1)
+    }
+
+    #[test]
+    fn the_server_red_derives_the_colours_on_the_design_board() {
+        for (dark, table) in [(true, DARK), (false, LIGHT)] {
+            let theme = server_red(dark);
+            for (role, want) in table {
+                let got = hex(theme.role(role).unwrap());
+                assert!(
+                    close(&got, want),
+                    "{role} in {}: got {got}, the board has {want}",
+                    if dark { "dark" } else { "light" }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_theme_without_a_server_falls_back_to_wheat() {
+        let def = &presets()[0];
+        assert_eq!(def.name, "Server");
+        assert_eq!(hex(resolve(def, true, None).accent), hex(WEIZEN.color()));
+        let red = rune::hex("#ef4444").unwrap();
+        assert_eq!(hex(resolve(def, true, Some(red)).accent), "#ef4444");
+        assert!((hue_of(&def.seeds, Some(red)) - 25.3).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_pin_wins_over_the_derived_role() {
+        let mut def = presets().remove(1);
+        let pin = rune::hex("#ff8a70").unwrap();
+        def.pins.push(("danger".to_owned(), pin));
+        def.pins.push(("no-such-role".to_owned(), pin));
+        assert_eq!(resolve(&def, true, None).danger, pin);
+    }
+
+    #[test]
+    fn text_on_the_accent_flips_with_its_lightness() {
+        let wheat = derive(WEIZEN.color(), 75.0, 0.01, 0.15, true);
+        assert!(
+            Lch::of(wheat.on_accent).l < 0.3,
+            "dark text on a light accent"
+        );
+        let red = server_red(true);
+        assert!(
+            Lch::of(red.on_accent).l > 0.9,
+            "light text on a dark accent"
+        );
+    }
+
+    #[test]
+    fn every_role_has_a_name() {
+        let theme = server_red(true);
+        for role in Theme::ROLES {
+            assert!(theme.role(role).is_some(), "{role}");
+        }
+        assert_eq!(Theme::ROLES.len(), 31);
+    }
+}
