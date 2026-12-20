@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::app::{Pairing, Server};
+use crate::backend::SignIn;
 use crate::model::Profile;
 
 use super::{Client, Error, Result};
@@ -70,6 +71,7 @@ struct Profiles {
 struct Person {
     id: String,
     name: String,
+    avatar_url: Option<String>,
     is_primary: bool,
     is_child: bool,
     has_pin: bool,
@@ -144,13 +146,6 @@ pub enum DeviceStatus {
     Approved(NewLogin),
 }
 
-pub struct SignIn {
-    pub server: Server,
-    pub password: bool,
-    pub provider: Option<String>,
-    pub background: Option<String>,
-}
-
 impl Client {
     pub fn discover(&self) -> Result<SignIn> {
         let branding: Branding = self.get(&["theme", "branding"], &[])?;
@@ -185,7 +180,7 @@ impl Client {
         let request: DeviceLogin = self.post(
             &["auth", "device", "start"],
             json!({
-                "device_name": "Korn", "device_platform": std::env::consts::OS,
+                "device_name": crate::NAME, "device_platform": std::env::consts::OS,
             }),
         )?;
         if request.device_code.is_empty() || request.display().user_code.len() != 8 {
@@ -249,6 +244,7 @@ impl Client {
             .map(|p| Profile {
                 id: p.id,
                 name: p.name,
+                avatar_url: p.avatar_url.filter(|url| !url.trim().is_empty()),
                 is_primary: p.is_primary,
                 is_child: p.is_child,
                 has_pin: p.has_pin,
@@ -288,6 +284,29 @@ mod tests {
             interval: 5,
             expires_in: 900,
         }
+    }
+
+    #[test]
+    fn profiles_retain_silo_photos_and_allow_fallbacks() {
+        let server = Server::new(|path, _, _| {
+            assert_eq!(path, "/api/v2/profiles");
+            let items = json!({"items": [
+                {"id":"a", "name":"Ada", "is_primary":true, "is_child":false, "has_pin":true,
+                 "avatar_url":"/profile-avatars/farm-cow.png"},
+                {"id":"b", "name":"Ben", "is_primary":false, "is_child":true, "has_pin":false},
+                {"id":"c", "name":"Cam", "is_primary":false, "is_child":false, "has_pin":false,
+                 "avatar_url":""}
+            ]});
+            (200, items.to_string().into_bytes())
+        });
+        let client = Client::new(&server.url(), "device".into()).unwrap();
+        let profiles = client.profiles().unwrap();
+        assert_eq!(
+            profiles[0].avatar_url.as_deref(),
+            Some("/profile-avatars/farm-cow.png")
+        );
+        assert_eq!(profiles[1].avatar_url, None);
+        assert_eq!(profiles[2].avatar_url, None);
     }
 
     #[test]

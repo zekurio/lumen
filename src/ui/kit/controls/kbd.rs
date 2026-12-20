@@ -2,7 +2,7 @@
 
 use rune::{Color, El, row, text};
 
-use crate::theme::Theme;
+use crate::theme::{Theme, tok::radius};
 
 use super::ui;
 
@@ -53,15 +53,15 @@ impl<'a> Kbd<'a> {
             KbdLook::Ink(c) => (c, c.alpha(c.a * 0.35)),
         };
         row()
-            .h(18.0)
+            .h(20.0)
             .px(5.0)
-            .items_center()
-            .radius(4.0)
+            .center()
+            .radius(radius::R1)
             .border(1.0, edge)
             .label(self.keys)
             .child(
                 text(self.keys)
-                    .font(ui(11.0, 600.0))
+                    .font(ui(12.0, 600.0))
                     .color(ink)
                     .a11y_hidden(),
             )

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 
-use crate::silo::playback::{Media, SubtitleSource};
+use crate::backend::playback::{Media, SubtitleSource};
 use rune::NativeSurface;
 use rune::native_surface::{ByteFrame, Format};
 
@@ -492,7 +492,7 @@ impl Renderer {
         });
         let shared = state.clone();
         let worker = thread::Builder::new()
-            .name("korn-video".into())
+            .name("lumen-video".into())
             .spawn(move || {
                 render.run(&shared, &surface, generation);
             })
@@ -622,7 +622,7 @@ mod tests {
 fn software_renderer_publishes_decoded_frames_without_a_display() {
     use std::io::Write;
     use std::time::{Duration, Instant};
-    let path = std::env::temp_dir().join(format!("korn-{}.y4m", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("lumen-{}.y4m", uuid::Uuid::new_v4()));
     let mut file = std::fs::File::create_new(&path).unwrap();
     file.write_all(b"YUV4MPEG2 W160 H90 F24:1 Ip A1:1 C420jpeg\n")
         .unwrap();

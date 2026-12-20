@@ -1,7 +1,7 @@
 //! What the player reads from the catalogue and what it writes back: which item plays, its
 //! tracks and chapters, its neighbours in the series, and where playback stopped.
 
-use crate::model::{Availability, Catalog, Id, Item, Kind, MediaVersion};
+use crate::model::{Availability, Catalog, Id, Item, Kind, MediaVersion, SubtitleTrack};
 use crate::ui::kit::player::{Chapter, Marker, MarkerKind, Track};
 
 /// A share of the length after which an item without a credits marker counts as played.
@@ -74,18 +74,21 @@ pub fn audio_tracks(version: Option<&MediaVersion>) -> Vec<Track> {
         .collect()
 }
 
-/// The subtitle tracks as the list shows them: "English SDH" over "PGS".
-pub fn subtitle_tracks(version: Option<&MediaVersion>) -> Vec<Track> {
-    version.map_or_else(Vec::new, |v| {
-        v.subtitle_tracks
-            .iter()
-            .map(|s| {
-                let mut track = Track::new(&s.label(), &s.format_label());
-                track.unavailable = s.unavailable;
-                track
-            })
-            .collect()
-    })
+/// Use the plan's order even if it offers no tracks. Only the offline
+/// player reads the catalogue's subtitle list directly.
+pub fn subtitle_tracks(
+    version: Option<&MediaVersion>,
+    plan: Option<&[SubtitleTrack]>,
+) -> Vec<Track> {
+    plan.or_else(|| version.map(|v| v.subtitle_tracks.as_slice()))
+        .unwrap_or_default()
+        .iter()
+        .map(|s| {
+            let mut track = Track::new(&s.label(), &s.format_label());
+            track.unavailable = s.unavailable;
+            track
+        })
+        .collect()
 }
 
 /// The audio track that plays first: the default one, else the first.

@@ -13,20 +13,20 @@ else
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
 fi
-korn=target/debug/korn
+lumen=target/debug/lumen
 small=640x360
 
 # Writes one PNG and fails when the renderer left none.
 snap() {
     local png=$1
     shift
-    "$korn" "$@" --snap "$png" 2> >(grep -v '^rune: ' >&2)
+    "$lumen" "$@" --snap "$png" 2> >(grep -v '^rune: ' >&2)
     test -s "$png"
 }
 
 snap "$out/window.png" --tree "$out/window.json"
 snap "$out/window-small.png" --size "$small"
-scenes=$("$korn" --list-scenes)
+scenes=$("$lumen" --list-scenes)
 for scene in $scenes; do
     snap "$out/$scene.png" --scene "$scene"
     snap "$out/$scene-small.png" --scene "$scene" --size "$small"

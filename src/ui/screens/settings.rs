@@ -288,7 +288,7 @@ pub const SCENES: &[Scene] = &[
                 file("Rost", "#f97316", 40.0),
             ],
             problems: vec![crate::theme::file::Problem {
-                path: "/home/lena/.config/korn/themes/mitternacht.toml".into(),
+                path: "/home/lena/.config/lumen/themes/mitternacht.toml".into(),
                 message: "Line 3 is not valid TOML: expected `=`. Check the quotes, the equals \
                           sign and the brackets."
                     .into(),

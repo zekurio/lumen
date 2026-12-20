@@ -1,7 +1,7 @@
 //! The hero, `.sc-hero`: the backdrop under its scrim, the title in the display face, the facts
-//! line with the technical badges, the ratings and the actions.
+//! line with the star score, the technical badges and the actions.
 
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 
 use super::Target;
 use super::actions;
@@ -9,11 +9,11 @@ use crate::app::State;
 use crate::model::Kind;
 use crate::theme::{
     Theme,
-    tok::{size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::kit::Badge;
 use crate::ui::shell;
-use crate::ui::{art, font, kit};
+use crate::ui::{art, font, icons, kit};
 
 /// The hero's height on a window of ordinary height, as the board draws it.
 const HERO_H: f32 = 380.0;
@@ -97,14 +97,20 @@ pub fn display_ems(s: &str) -> f32 {
 
 /// The hero's height: the board's, or more when a title needs more lines.
 fn hero_height(fit: TitleFit, height: f32, copy_extra: f32) -> f32 {
-    let base = if height < 560.0 { HERO_H_SHORT } else { HERO_H };
+    let base = if height < super::SHORT_BELOW {
+        HERO_H_SHORT
+    } else {
+        HERO_H
+    };
     let title_h = fit.style.line_height * fit.lines as f32;
     // Header, breathing room, the copy, and the gap under it.
     let needed = size::HEADER + space::S5 + title_h + copy_extra + COPY_BOTTOM;
     base.max(needed)
 }
 
-pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> El {
+/// Pin as soon as the top of the actions reaches the header. On a
+/// short film page the row may never scroll completely out of view.
+pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> (El, f32) {
     let item = target.item;
     let m = shell::margin(width);
     let room = (width - 2.0 * m).min(TITLE_MAX_W);
@@ -112,16 +118,13 @@ pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> E
     let compact = width < size::COMPACT_BELOW;
 
     let facts = facts(s, t, target, compact);
-    let ratings = ratings(t, target);
-    let has_ratings = !item.ratings.is_empty() && height >= 420.0;
     let progress = film_progress(t, target);
-    // Facts, ratings, progress and actions under the title.
+    // Facts, progress and actions under the title.
     let copy_extra = 14.0
         + 20.0
-        + if has_ratings { 12.0 + 16.0 } else { 0.0 }
         + if progress.is_some() { 30.0 } else { 0.0 }
         + if compact { 16.0 } else { 22.0 }
-        + 40.0;
+        + size::CONTROL_LG;
     let hero_h = hero_height(fit, height, copy_extra);
 
     let title = text(item.title.clone())
@@ -140,20 +143,19 @@ pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> E
         .justify_end()
         .child(title)
         .child(facts.mt(14.0));
-    if has_ratings {
-        copy = copy.child(ratings.mt(12.0));
-    }
     if let Some(p) = progress {
         copy = copy.child(p.mt(16.0));
     }
-    copy = copy.child(actions::hero_actions(s, t, target, compact).mt(if compact {
-        16.0
+    let layout = if compact {
+        actions::Layout::Compact
     } else {
-        22.0
-    }));
+        actions::Layout::Full
+    };
+    copy = copy.child(actions::actions(s, t, target, layout).mt(if compact { 16.0 } else { 22.0 }));
 
     let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
-    el().key("detail-hero")
+    let hero = el()
+        .key("detail-hero")
         .w_full()
         .h(hero_h)
         .fill(t.ink)
@@ -168,10 +170,87 @@ pub fn hero(s: &State, t: &Theme, target: &Target, width: f32, height: f32) -> E
             art::scrim::with_grain(art::scrim::detail_hero(t, width, hero_h), width, hero_h)
                 .absolute(0.0, 0.0),
         )
-        .child(copy)
+        .child(copy);
+    (hero, hero_h - COPY_BOTTOM - size::CONTROL_LG)
 }
 
-/// The facts line: years, seasons, rating, genres, then the technical badges.
+/// A compact continuation of the hero below the navigation. Its title
+/// returns to the synopsis without changing the selected season.
+pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
+    let item = target.item;
+    let playable = s.catalog.play_id(item).and_then(|id| s.catalog.item(&id));
+    let context = playable
+        .and_then(|p| p.player_subtitle())
+        .unwrap_or_else(|| {
+            s.catalog
+                .facts(item)
+                .into_iter()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join("   ")
+        });
+    let mut words = col().min_w(0.).shrink().grow(1.).child(
+        text(item.title.clone())
+            .key("detail-pinned-title")
+            .font(font::HEAD_M)
+            .color(t.fg)
+            .truncate()
+            .help_when_truncated(item.title.clone()),
+    );
+    if !context.is_empty() {
+        words = words.child(
+            text(context)
+                .key("detail-pinned-context")
+                .font(font::BODY)
+                .color(t.fg_2)
+                .truncate(),
+        );
+    }
+    let poster = item
+        .poster
+        .el(t, 32., 48.)
+        .clip_rounded(radius::R1)
+        .a11y_hidden();
+    let identity = row()
+        .items_center()
+        .gap(space::S3)
+        .key("detail-pinned-top")
+        .role("button")
+        .label(format!("Back to {}", item.title))
+        .help("Back to top")
+        .focusable(true)
+        .grow(1.)
+        .shrink()
+        .min_w(0.)
+        .child(poster)
+        .child(words)
+        .on_press(|_: &mut State, tx: &mut Tx| tx.scroll_to(shell::SCROLL_KEY, 0., 0.));
+    let mut strip = row()
+        .w_full()
+        .h(space::S8)
+        .px(shell::margin(width))
+        .items_center()
+        .gap(space::S4)
+        .child(kit::focus_ring(identity, t));
+    if let Some(left) = playable.and_then(|p| p.remaining_seconds())
+        && width >= size::COMPACT_BELOW
+    {
+        strip = strip.child(
+            text(crate::model::format::remaining(left))
+                .font(font::num(font::BODY))
+                .color(t.fg_2),
+        );
+    }
+    col()
+        .key("detail-pinned")
+        .absolute(0., size::HEADER)
+        .w(width)
+        .fill(t.bg)
+        .child(strip.child(actions::actions(s, t, target, actions::Layout::Pinned)))
+        .child(el().w_full().h(1.).fill(t.line).a11y_hidden())
+}
+
+/// Lead with Silo’s preferred score so a long genre list cannot separate it from the year.
 fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
     let style = font::num(TextStyle::new(15.0, 400.0).family(font::TEXT).lh(18.0));
     let mut line = row()
@@ -179,6 +258,39 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
         .flex_wrap()
         .items_center()
         .gaps(6.0, 14.0);
+    if let Some(score) = target.item.rating() {
+        // Match Silo's rounding of a half point on the source's 100-point scale.
+        let score = (score * 10.).round() / 10.;
+        let star = if t.dark {
+            t.warn
+        } else {
+            t.warn.mix(t.on_ink, 0.42)
+        };
+        line = line.child(
+            row()
+                .key("detail-score")
+                .items_center()
+                .gap(2.)
+                .role("text")
+                .label(format!("Rated {score:.1} out of 10"))
+                // Sofia Sans figures sit just above the middle of the line box.
+                .child(
+                    icon(&icons::STAR_FILL, 16.)
+                        .mb(1.5)
+                        .color(star)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(format!("{score:.1}"))
+                        .font(TextStyle {
+                            weight: 700.,
+                            ..style
+                        })
+                        .color(t.on_ink)
+                        .a11y_hidden(),
+                ),
+        );
+    }
     let mut spans = s.catalog.facts(target.item);
     if compact && spans.len() > 3 {
         // The genres go first on a narrow window: they are the longest span and the least
@@ -199,40 +311,6 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
         );
     }
     line
-}
-
-/// The ratings, `.sc-ratings`: each source's name and its number. No logos, as Silo sends a
-/// number per source and the name is enough to read it.
-fn ratings(t: &Theme, target: &Target) -> El {
-    let name = TextStyle::new(12.0, 500.0)
-        .family(font::TEXT)
-        .lh(12.0)
-        .tracking(0.12);
-    let value = font::num(TextStyle::new(15.0, 700.0).family(font::TEXT).lh(15.0));
-    row()
-        .key("detail-ratings")
-        .flex_wrap()
-        .items_baseline()
-        .gaps(6.0, 20.0)
-        .children(target.item.ratings.iter().map(|r| {
-            row()
-                .items_baseline()
-                .gap(5.0)
-                .role("text")
-                .label(format!("{} {}", r.name, r.display))
-                .child(
-                    text(r.name.clone())
-                        .font(name)
-                        .color(t.on_ink_2)
-                        .a11y_hidden(),
-                )
-                .child(
-                    text(r.display.clone())
-                        .font(value)
-                        .color(t.on_ink)
-                        .a11y_hidden(),
-                )
-        }))
 }
 
 /// A film part way through: a bar and the time left. Series show their progress in the rows.

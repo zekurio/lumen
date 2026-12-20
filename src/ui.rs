@@ -21,6 +21,9 @@ use crate::app::State;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.theme(cx.system_dark());
+    // Rune normally reserves Return for a window's default button. Lumen
+    // follows the visible focus, including in the sign-in flow and library.
+    cx.press_on_return();
     cx.foreground(t.fg);
     cx.focus_ring(2.0, 2.0, t.accent_text);
     cx.help_look(kit::overlay::help_look(&t));

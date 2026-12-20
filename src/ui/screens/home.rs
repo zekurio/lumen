@@ -4,6 +4,7 @@ mod empty;
 mod hero;
 mod layout;
 mod shelves;
+pub(super) use shelves::poster;
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -57,9 +58,15 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 tx.wake_at(tx.clock());
             }
         })
-        .child(hero::art(c, hero, t, &m, rev))
-        .child(hero::copy(s, hero, t, &m, cx))
-        .children(shelves::shelves(c, Some(&hero_id), t, &m, rev));
+        .child(
+            col()
+                .w_full()
+                .fill(t.ink)
+                .pb(m.section_gap)
+                .child(hero::art(s, hero, t, &m, rev))
+                .child(hero::copy(s, hero, t, &m, cx)),
+        )
+        .children(shelves::shelves(c, Some(&hero_id), t, &m, rev, cx));
     let menus = hero::menu(s, t);
     shell::page(
         s,
@@ -225,16 +232,43 @@ mod tests {
     }
 
     #[test]
-    fn pressing_a_continue_tile_opens_the_player() {
+    fn pressing_a_continue_tile_opens_its_details() {
         let mut rt = home();
         rt.click("home-sec-continue-0");
         rt.frame(0.0);
-        assert_eq!(rt.state.route, Route::Player("die-wache-s01e04".into()));
+        assert_eq!(rt.state.route, Route::Detail("die-wache-s01e04".into()));
         assert!(rt.state.back());
         rt.frame(0.0);
         rt.click("home-sec-continue-1");
         rt.frame(0.0);
-        assert_eq!(rt.state.route, Route::Player("movie-the-quiet-mile".into()));
+        assert_eq!(rt.state.route, Route::Detail("movie-the-quiet-mile".into()));
+    }
+
+    #[test]
+    fn explicit_play_and_more_are_independent_of_the_card() {
+        for (index, id) in [(0, "die-wache-s01e04"), (1, "movie-the-quiet-mile")] {
+            let mut rt = home();
+            let tile = format!("home-sec-continue-{index}");
+            let (x, y) = rt.find(&tile).unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(0.25);
+            let before = rt.state.catalog.item(id).unwrap().user.is_favorite;
+            rt.click(&format!("{tile}-more"));
+            rt.frame(0.1);
+            assert!(rt.state.menus.is("card-actions"));
+            rt.click(&crate::ui::kit::overlay::menu::item_key(
+                "card-actions",
+                "favourite",
+            ));
+            rt.frame(0.1);
+            assert_eq!(rt.state.route, Route::Home);
+            assert_ne!(before, rt.state.catalog.item(id).unwrap().user.is_favorite);
+            rt.pointer_move(x, y);
+            rt.frame(0.25);
+            rt.click(&format!("{tile}-play"));
+            rt.frame(0.);
+            assert_eq!(rt.state.route, Route::Player(id.into()));
+        }
     }
 
     #[test]
@@ -267,6 +301,59 @@ mod tests {
                 "home-sec-recent-series",
                 "home-sec-recent-audiobooks"
             ]
+        );
+    }
+
+    #[test]
+    fn paging_keeps_complete_cards_aligned_and_skips_rows_that_fit() {
+        let mut rt = home();
+        let k = keys(&rt);
+        assert!(k.iter().any(|key| key == "home-sec-continue-next"));
+        assert!(!k.iter().any(|key| key == "home-sec-recent-series-next"));
+        assert!(!k.iter().any(|key| key == "home-sec-recent-series-prev"));
+        let start = rt.presented("home-sec-continue-0").unwrap().0;
+        let third = rt.presented("home-sec-continue-2").unwrap().0;
+        let poster = rt.presented("home-sec-recent-movies-1").unwrap().0;
+        assert!((third[0] + third[2] + start[0] - 1280.).abs() < 1.);
+        assert!((poster[0] + poster[2] - start[0] - start[2]).abs() < 1.);
+        for (dir, first) in [("next", 3), ("next", 4), ("prev", 1), ("prev", 0)] {
+            rt.click(&format!("home-sec-continue-{dir}"));
+            for _ in 0..45 {
+                rt.frame(1. / 60.);
+            }
+            let tile = rt
+                .presented(&format!("home-sec-continue-{first}"))
+                .unwrap()
+                .0;
+            assert!(
+                (tile[0] - start[0]).abs() < 1.,
+                "{dir}: expected tile {first} on the margin, got {tile:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_vertical_wheel_over_a_shelf_scrolls_the_page_and_sideways_only_moves_the_shelf() {
+        let mut rt = runtime(State::demo(), (1280., 840.));
+        let tile = "home-sec-continue-1";
+        let (x, y) = rt.find(tile).unwrap();
+        rt.wheel(x, y, -120.);
+        for _ in 0..30 {
+            rt.frame(1. / 60.);
+        }
+        let (x2, y2) = rt.find(tile).unwrap();
+        assert!(
+            (x2 - x).abs() < 1. && y2 < y - 10.,
+            "from {x}, {y} to {x2}, {y2}"
+        );
+        rt.wheel_xy(x2, y2, -360., 0.);
+        for _ in 0..45 {
+            rt.frame(1. / 60.);
+        }
+        let (x3, y3) = rt.find(tile).unwrap();
+        assert!(
+            x3 < x2 - 100. && (y3 - y2).abs() < 1.,
+            "from {x2}, {y2} to {x3}, {y3}"
         );
     }
 

@@ -2,14 +2,14 @@
 //! grid or list switch. Wide windows set it on one line. Narrower ones put the chips on a
 //! second line that scrolls sideways, so the bar never grows past two lines.
 
-use rune::{Align, El, Side, Tx, col, row, spacer, text};
+use rune::{Align, Cx, El, Side, Tx, col, row, text};
 
 use super::{Kept, SCROLL, edit, here};
 use crate::app::State;
 use crate::model::{Library, LibraryKind, SortBy, SortOrder, format};
-use crate::theme::Theme;
+use crate::theme::{Theme, tok::space};
 use crate::ui::kit::Button;
-use crate::ui::kit::controls::{Chip, Segmented};
+use crate::ui::kit::controls::{Chip, Kbd, Segmented};
 use crate::ui::kit::overlay::{Entry, Item, Lens, Menu, Open, menu};
 use crate::ui::shell;
 use crate::ui::{font, icons};
@@ -22,19 +22,19 @@ pub const GENRE: &str = "library-genre";
 pub const YEAR: &str = "library-year";
 
 /// From this width the bar fits on one line.
-const ONE_LINE_FROM: f32 = 1120.0;
+const ONE_LINE_FROM: f32 = 1160.;
 
 /// The key of the element that opens `menu`.
 pub fn trigger_key(menu: &str) -> String {
     format!("{menu}-trigger")
 }
 
-/// The count beside the name: 15 points, regular, tabular figures.
+/// The count shares the name’s baseline and uses tabular figures.
 fn count_style() -> rune::TextStyle {
     rune::TextStyle {
-        size: 15.0,
-        weight: 400.0,
-        line_height: 15.0,
+        size: 16.,
+        weight: 450.,
+        line_height: 20.,
         ..font::num(font::BODY)
     }
 }
@@ -56,7 +56,9 @@ fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
     let (one, many) = nouns(kind);
     row()
         .key("library-title")
-        .items_end()
+        .items_baseline()
+        .min_w(0.)
+        .shrink()
         .gap(10.0)
         .role("heading")
         .label(format!(
@@ -65,7 +67,10 @@ fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
         ))
         .child(
             text(library_name.to_owned())
-                .font(font::HEAD_L)
+                .font(font::DISPLAY_S)
+                .shrink()
+                .min_w(0.)
+                .truncate()
                 .color(t.fg)
                 .a11y_hidden(),
         )
@@ -73,7 +78,6 @@ fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
             text(format::thousands(count))
                 .font(count_style())
                 .color(t.fg_3)
-                .mb(3.0)
                 .a11y_hidden(),
         )
 }
@@ -82,7 +86,9 @@ fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
 pub fn heading(t: &Theme, library_name: &str, m: f32) -> El {
     row().w_full().pt(20.0).pb(18.0).px(m).child(
         text(library_name.to_owned())
-            .font(font::HEAD_L)
+            .font(font::DISPLAY_S)
+            .truncate()
+            .shrink()
             .color(t.fg)
             .role("heading"),
     )
@@ -177,7 +183,6 @@ fn tools(s: &State, t: &Theme, kept: &Kept) -> El {
     let open = s.menus.is(SORT);
     let mut sort = Button::new(kept.query.sort.label())
         .quiet()
-        .sm()
         .icon(&icons::SORT)
         .trailing(&icons::CHEVRON_DOWN)
         .build(t)
@@ -208,8 +213,43 @@ fn tools(s: &State, t: &Theme, kept: &Kept) -> El {
         .child(layout)
 }
 
-/// The whole bar for a window `w` points wide.
-pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, w: f32) -> El {
+/// Use only the gap the filters leave. The hints never move the controls
+/// when focus changes, or replace the title on a narrow window.
+fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
+    const SLOT: &str = "library-shortcut-space";
+    let slot = row().key(SLOT).w(0.).grow(1.).center().clip_x().inert();
+    let Some(action) = cx.key_context_value("LibraryTitle") else {
+        return slot;
+    };
+    if !cx
+        .window_layout_with(SLOT, |rect| rect[2] >= 196.)
+        .unwrap_or(false)
+    {
+        return slot;
+    }
+    let hint = |key: &str, action: &str| {
+        row()
+            .items_center()
+            .gap(space::S2)
+            .child(Kbd::new(key).build(t))
+            .child(text(action.to_owned()).font(font::BODY).color(t.fg_2))
+    };
+    let mut hints = row()
+        .key("library-shortcuts")
+        .items_center()
+        .gap(space::S4)
+        .group_opacity(0., 1.)
+        .group_focus_within("library-page")
+        .child(hint("Enter", "Details"));
+    if action == "play" {
+        hints = hints.child(hint("P", "Play").key("library-play-shortcut"));
+    }
+    slot.child(hints)
+}
+
+/// The whole bar, with a second row for filters in narrower windows.
+pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, cx: &Cx<State>) -> El {
+    let (w, _) = cx.window_size();
     let m = shell::margin(w);
     let name = title(t, &library.name, &library.kind, count);
     if w >= ONE_LINE_FROM {
@@ -224,7 +264,7 @@ pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, w: 
             .fill(t.bg)
             .child(name.mr(20.0))
             .children(chips(s, t, kept))
-            .child(spacer())
+            .child(shortcuts(t, cx))
             .child(tools(s, t, kept));
     }
     let top = row()
@@ -232,8 +272,8 @@ pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, w: 
         .px(m)
         .gap(8.0)
         .items_center()
-        .child(name.shrink())
-        .child(spacer())
+        .child(name)
+        .child(shortcuts(t, cx))
         .child(tools(s, t, kept));
     // The chips scroll sideways under the name rather than wrap onto a third line.
     let chips = row().w_full().scroll_x().child(

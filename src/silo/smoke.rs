@@ -2,17 +2,18 @@
 //! account is touched by the ordinary test suite.
 
 use super::*;
+use crate::backend::{Change, FAVOURITES, WATCHLIST};
 
 pub fn server() -> Client {
-    let url = std::env::var("KORN_TEST_SERVER").expect("KORN_TEST_SERVER");
+    let url = std::env::var("LUMEN_TEST_SERVER").expect("LUMEN_TEST_SERVER");
     Client::new(&url, id()).unwrap()
 }
 
 pub fn login(client: &Client) -> Client {
     client
         .login(
-            &std::env::var("KORN_TEST_USER").expect("KORN_TEST_USER"),
-            &std::env::var("KORN_TEST_PASSWORD").expect("KORN_TEST_PASSWORD"),
+            &std::env::var("LUMEN_TEST_USER").expect("LUMEN_TEST_USER"),
+            &std::env::var("LUMEN_TEST_PASSWORD").expect("LUMEN_TEST_PASSWORD"),
         )
         .expect("sign in on the test server")
         .accept()
@@ -49,7 +50,7 @@ fn protected_profile() {
         .find(|p| p.is_primary && !p.has_pin)
         .expect("an unlocked primary profile");
     let owner = account.as_profile(&primary.id, None);
-    let name = format!("Korn {}", &id()[..8]);
+    let name = format!("Lumen {}", &id()[..8]);
     let profile: serde_json::Value = owner
         .post(
             &["profiles"],
@@ -506,14 +507,14 @@ fn desktop_playback() {
     rt.frame(0.);
     rt.update(|s, _| {
         s.go(Route::SignIn);
-        s.screens.signin.address = TextEdit::new(std::env::var("KORN_TEST_SERVER").unwrap());
+        s.screens.signin.address = TextEdit::new(std::env::var("LUMEN_TEST_SERVER").unwrap());
     });
     rt.frame(0.1);
     click(&mut rt, "signin-submit");
     wait_for(&mut rt, "discovery", |s| s.server.is_some());
     rt.update(|s, _| {
-        s.screens.signin.name = TextEdit::new(std::env::var("KORN_TEST_USER").unwrap());
-        s.screens.signin.password = TextEdit::new(std::env::var("KORN_TEST_PASSWORD").unwrap());
+        s.screens.signin.name = TextEdit::new(std::env::var("LUMEN_TEST_USER").unwrap());
+        s.screens.signin.password = TextEdit::new(std::env::var("LUMEN_TEST_PASSWORD").unwrap());
     });
     rt.frame(0.1);
     click(&mut rt, "signin-submit");
@@ -592,7 +593,7 @@ fn desktop_playback() {
 /// Only the public verification link and confirmation number reach the user.
 #[test]
 #[cfg(unix)]
-#[ignore = "requires KORN_TEST_SERVER, KORN_PAIRING_FILE and browser approval"]
+#[ignore = "requires LUMEN_TEST_SERVER, LUMEN_PAIRING_FILE and browser approval"]
 fn browser_playback() {
     use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
     struct Verification(PathBuf);
@@ -601,7 +602,7 @@ fn browser_playback() {
             let _ = fs::remove_file(&self.0);
         }
     }
-    let path = PathBuf::from(std::env::var_os("KORN_PAIRING_FILE").expect("KORN_PAIRING_FILE"));
+    let path = PathBuf::from(std::env::var_os("LUMEN_PAIRING_FILE").expect("LUMEN_PAIRING_FILE"));
     let public = server();
     public.discover().expect("server discovery");
     let login = public.device_login().expect("device authorization");

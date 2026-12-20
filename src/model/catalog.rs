@@ -8,7 +8,7 @@ use super::{
     Section, SortBy, SortOrder, TimeOfDay, format,
 };
 
-/// Everything korn knows about one server for one profile. Owns the data and answers what a
+/// Everything Lumen knows about one server for one profile. Owns the data and answers what a
 /// view asks, so a view never joins ids itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
@@ -32,15 +32,15 @@ pub struct HomeSection<'a> {
     pub items: Vec<&'a Item>,
 }
 
-/// One line of the billing block: a job in lower case and the names under it.
+/// One line of the billing block: a role and the names alongside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BillingLine<'a> {
-    /// Such as "created by", "starring" or "music by".
+    /// Such as "Created by", "Starring" or "Music by".
     pub job: &'static str,
     pub names: Vec<&'a str>,
 }
 
-/// How many cast names the billing block shows after "starring".
+/// How many cast names the billing block shows after "Starring".
 const STARRING: usize = 3;
 
 impl Catalog {
@@ -79,7 +79,7 @@ impl Catalog {
         &mut self,
         mut libraries: Vec<Library>,
         sections: Vec<Section>,
-        mut cards: Vec<Item>,
+        cards: Vec<Item>,
     ) {
         for lib in &mut libraries {
             if let Some(old) = self.library(&lib.id) {
@@ -88,6 +88,20 @@ impl Catalog {
         }
         libraries.sort_by_key(|l| l.sort_order);
         self.libraries = libraries;
+        self.sections.clear();
+        self.finish_home(sections, cards);
+    }
+
+    /// Each batch supplies the complete row order but only its new cards.
+    /// Keep active resume points when a later row repeats a title.
+    pub fn finish_home(&mut self, sections: Vec<Section>, mut cards: Vec<Item>) {
+        let continuing: HashSet<_> = self
+            .sections
+            .iter()
+            .flat_map(|row| &row.item_ids)
+            .filter(|id| self.item(id).is_some_and(Item::is_in_progress))
+            .cloned()
+            .collect();
         self.sections = sections;
         self.revision = self.revision.wrapping_add(1);
         // A recently-added card can repeat a Continue Watching title without
@@ -96,27 +110,22 @@ impl Catalog {
         // The layout order lives in the sections' item_ids.
         cards.sort_by_key(|card| (card.is_in_progress(), card.user.progress_updated_at));
         for card in cards {
-            self.insert(card, false);
+            if !continuing.contains(&card.id) || card.is_in_progress() {
+                self.insert(card, false);
+            }
         }
     }
 
-    pub fn append_page(
-        &mut self,
-        library: &str,
-        items: Vec<Item>,
-        total: Option<u32>,
-        first: bool,
-    ) {
+    /// Keep library membership separate from the shared item records.
+    /// On refresh the new list becomes visible only once it is complete.
+    pub fn append_page(&mut self, library: &str, ids: Vec<Id>, total: Option<u32>, first: bool) {
         let page = self.pages.entry(library.into()).or_default();
         if first {
             page.clear();
         }
-        page.extend(items.iter().map(|item| item.id.clone()));
+        page.extend(ids);
         if let Some(lib) = self.libraries.iter_mut().find(|l| l.id == library) {
             lib.total_count = total.unwrap_or(lib.total_count).max(page.len() as u32);
-        }
-        for item in items {
-            self.insert(item, false);
         }
     }
 
@@ -139,6 +148,9 @@ impl Catalog {
                 item.season_id = item.season_id.or_else(|| old.season_id.clone());
                 item.series_id = item.series_id.or_else(|| old.series_id.clone());
                 item.series_title = item.series_title.or_else(|| old.series_title.clone());
+                if item.card_quality.is_empty() {
+                    item.card_quality.clone_from(&old.card_quality);
+                }
                 if item.poster.remote.is_none() {
                     item.poster = old.poster.clone();
                 }
@@ -152,6 +164,9 @@ impl Catalog {
             } else {
                 if old.library_id.is_empty() {
                     old.library_id = item.library_id;
+                }
+                if !item.card_quality.is_empty() {
+                    old.card_quality = item.card_quality;
                 }
                 if old.versions.is_empty() && old.cast.is_empty() && old.crew.is_empty() {
                     if item.poster.remote.is_some() {
@@ -400,20 +415,6 @@ impl Catalog {
         (total, watched)
     }
 
-    /// The watched episodes that fold into one row, as a first and last episode number: the
-    /// unbroken run of played episodes from the start of the season, minus the last of them,
-    /// so the list opens on the last one finished. `None` when fewer than two would fold.
-    pub fn folded_watched(&self, season_id: &str) -> Option<(u32, u32)> {
-        let eps = self.episodes(season_id);
-        let run = eps.iter().take_while(|e| e.is_played()).count();
-        if run < 2 {
-            return None;
-        }
-        let first = eps[0].episode_number?;
-        let last = eps[run - 2].episode_number?;
-        Some((first, last))
-    }
-
     /// The episode to play next for a series: the one in progress, else the one after the
     /// last finished, else the first not played. `None` when everything is played.
     pub fn next_up(&self, series_id: &str) -> Option<&Item> {
@@ -521,7 +522,7 @@ impl Catalog {
                 opt(key(a), key(b), desc).then(by_title(a, b))
             }),
             SortBy::Rating => {
-                out.sort_by(|a, b| opt(a.sort_rating(), b.sort_rating(), desc).then(by_title(a, b)))
+                out.sort_by(|a, b| opt(a.rating(), b.rating(), desc).then(by_title(a, b)))
             }
             SortBy::Runtime => out.sort_by(|a, b| {
                 opt(a.duration_seconds(), b.duration_seconds(), desc).then(by_title(a, b))
@@ -611,7 +612,7 @@ impl Catalog {
     }
 
     /// The billing block, in the order the board sets it: created by, directed by, starring,
-    /// read by, written by, music by. Lines with no names are left out.
+    /// read by, written by, music by, studios and networks. Omit empty rows.
     pub fn billing<'a>(&self, item: &'a Item) -> Vec<BillingLine<'a>> {
         let crew = |jobs: &[&str]| -> Vec<&'a str> {
             let mut names: Vec<&'a str> = Vec::new();
@@ -629,13 +630,25 @@ impl Catalog {
             .take(STARRING)
             .map(|c| c.name.as_str())
             .collect();
+        // Lead production credits keep this short even on a co-production
+        // with a long list of distributors and regional networks.
+        let primary = |names: &'a [String]| {
+            names
+                .iter()
+                .map(|name| name.trim())
+                .find(|name| !name.is_empty())
+                .into_iter()
+                .collect()
+        };
         let lines = [
-            ("created by", crew(&["Creator"])),
-            ("directed by", crew(&["Director"])),
-            ("starring", starring),
-            ("read by", crew(&["Narrator"])),
-            ("written by", crew(&["Author", "Writer", "Screenplay"])),
-            ("music by", crew(&["Original Music Composer", "Composer"])),
+            ("Created by", crew(&["Creator"])),
+            ("Directed by", crew(&["Director"])),
+            ("Starring", starring),
+            ("Read by", crew(&["Narrator"])),
+            ("Written by", crew(&["Author", "Writer", "Screenplay"])),
+            ("Music by", crew(&["Original Music Composer", "Composer"])),
+            ("Studio", primary(&item.studios)),
+            ("Network", primary(&item.networks)),
         ];
         lines
             .into_iter()

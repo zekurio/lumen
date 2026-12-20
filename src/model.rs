@@ -1,4 +1,4 @@
-//! What korn shows, shaped after Silo's `/api/v2` responses.
+//! What Lumen shows, shaped after Silo's `/api/v2` responses.
 //!
 //! Every type here is plain owned data. A view reads it through [`Catalog`], which answers the
 //! questions a screen asks so the view never joins anything itself. Field names follow Silo's
@@ -182,7 +182,7 @@ pub struct Rating {
     pub name: String,
     /// The number as the page shows it, such as "8.4" or "93".
     pub display: String,
-    /// The score on a scale of 0 to 10, for sorting by rating.
+    /// The source-independent score Silo sends, on a scale of 0 to 100.
     pub score: f32,
 }
 
@@ -193,6 +193,8 @@ pub struct CastCredit {
     pub person_id: Id,
     pub name: String,
     pub character: String,
+    #[serde(skip)]
+    pub photo: Option<crate::backend::Image>,
     /// Billing order, lowest first.
     pub order: u32,
 }
@@ -203,6 +205,8 @@ pub struct CrewCredit {
     #[serde(default)]
     pub person_id: Id,
     pub name: String,
+    #[serde(skip)]
+    pub photo: Option<crate::backend::Image>,
     /// The job as Silo spells it, such as "Creator", "Director" or "Original Music Composer".
     pub job: String,
 }
@@ -348,7 +352,7 @@ pub enum PlayMethod {
 }
 
 impl PlayMethod {
-    /// "Direct play", as the pill reads.
+    /// The playback method shown in the video quality menu.
     pub fn label(self) -> &'static str {
         match self {
             PlayMethod::DirectPlay => "Direct play",
@@ -390,6 +394,8 @@ pub struct Item {
     pub genres: Vec<String>,
     /// The synopsis.
     pub overview: Option<String>,
+    pub original_title: Option<String>,
+    pub tagline: Option<String>,
     pub ratings: Vec<Rating>,
     pub studios: Vec<String>,
     pub networks: Vec<String>,
@@ -415,6 +421,8 @@ pub struct Item {
     pub play_content_id: Option<Id>,
     pub user: UserData,
     pub summary_badges: Vec<Badge>,
+    /// Resolution and audio from Silo's card projection, before files load.
+    pub card_quality: Vec<String>,
     pub versions: Vec<MediaVersion>,
 }
 
@@ -435,6 +443,8 @@ impl Item {
             content_rating: None,
             genres: Vec::new(),
             overview: None,
+            original_title: None,
+            tagline: None,
             ratings: Vec::new(),
             studios: Vec::new(),
             networks: Vec::new(),
@@ -453,6 +463,7 @@ impl Item {
             play_content_id: None,
             user: UserData::default(),
             summary_badges: Vec::new(),
+            card_quality: Vec::new(),
             versions: Vec::new(),
         }
     }
@@ -529,13 +540,27 @@ impl Item {
         )
     }
 
-    /// The rating used to sort by rating: the first source's score.
-    pub fn sort_rating(&self) -> Option<f32> {
-        self.ratings.first().map(|r| r.score)
+    pub fn quality_labels(&self) -> Vec<String> {
+        self.versions
+            .first()
+            .map(MediaVersion::quality_labels)
+            .filter(|labels| !labels.is_empty())
+            .unwrap_or_else(|| self.card_quality.clone())
+    }
+
+    /// Silo orders the sources by preference. Show the first valid score
+    /// on a ten-point scale, irrespective of how its provider formats it.
+    pub fn rating(&self) -> Option<f32> {
+        self.ratings
+            .iter()
+            .map(|r| r.score)
+            .find(|score| (0.0..=100.0).contains(score))
+            .map(|score| score / 10.)
     }
 
     /// The line under a continue watching tile: "S1 E4, 31 min left", "1 h 12 min left" or
     /// "Next up: S3 E1".
+    #[cfg(test)]
     pub fn continue_line(&self) -> String {
         match (self.remaining_seconds(), self.episode_code()) {
             (Some(left), Some(code)) => format!("{code}, {}", format::remaining(left)),
@@ -595,23 +620,40 @@ impl Item {
         }
         self.release_date.map(format::date)
     }
-
-    /// The synopsis, or "No synopsis yet".
-    pub fn overview_or_placeholder(&self) -> &str {
-        self.overview.as_deref().unwrap_or("No synopsis yet")
-    }
-
-    /// The studio line under the billing block: "A Grauwerk Film production for Nordlicht".
-    pub fn studio_line(&self) -> Option<String> {
-        let studio = self.studios.first()?;
-        Some(match self.networks.first() {
-            Some(network) => format!("A {studio} production for {network}"),
-            None => format!("A {studio} production"),
-        })
-    }
 }
 
 impl MediaVersion {
+    /// A pair of short labels for artwork. A stereo track can still
+    /// identify its codec even when there is no surround badge.
+    pub fn quality_labels(&self) -> Vec<String> {
+        let sound = self
+            .audio_tracks
+            .iter()
+            .find(|a| a.default)
+            .or_else(|| self.audio_tracks.first())
+            .map(|a| if a.atmos { "ATMOS" } else { a.codec.as_str() })
+            .unwrap_or("");
+        let resolution = if self.resolution == "2160p" {
+            "4K"
+        } else {
+            &self.resolution
+        };
+        [resolution, sound]
+            .into_iter()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("unknown"))
+            .map(str::to_uppercase)
+            .collect()
+    }
+
+    /// The same edition and video description in the card and the picker.
+    pub fn label(&self) -> String {
+        match &self.edition {
+            Some(edition) => format!("{edition}, {}", self.video_label()),
+            None => self.video_label(),
+        }
+    }
+
     pub fn is_uhd(&self) -> bool {
         self.resolution == "2160p" || self.resolution == "4320p"
     }
@@ -765,6 +807,8 @@ pub struct Section {
 pub struct Profile {
     pub id: Id,
     pub name: String,
+    /// The preset or uploaded image returned by Silo, relative to the server.
+    pub avatar_url: Option<String>,
     /// The avatar colour as an OKLCH hue in degrees. The view picks lightness and chroma from
     /// the theme, so the colour fits both modes.
     pub hue: f32,

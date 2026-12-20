@@ -43,19 +43,24 @@ fn fact(key: &str, words: String, color: rune::Color) -> El {
 }
 
 pub(super) fn about(s: &State, t: &Theme) -> El {
-    let version = format!("korn {}", env!("CARGO_PKG_VERSION"));
+    let version = format!("{} {}", crate::NAME, env!("CARGO_PKG_VERSION"));
     let (engine, engine_color) = match &s.engine {
         Ok(versions) => (versions.clone(), t.fg_2),
         Err(error) => (
             format!(
-                "libmpv did not start, so korn cannot play anything: {error}. Install mpv and \
-                 start korn again."
+                "libmpv did not start, so Lumen cannot play anything: {error}. Install mpv and \
+                 start Lumen again."
             ),
             t.danger,
         ),
     };
     let server = match &s.server {
-        Some(server) => format!("{} at {}", server.name, server.host()),
+        Some(server) => format!(
+            "{} · {} at {}",
+            s.connection.backend.name(),
+            server.name,
+            server.host()
+        ),
         None => "No server yet. Connect one from the start screen.".to_owned(),
     };
     let mut rows = col()
@@ -127,7 +132,7 @@ impl List {
                 out
             }
             Self::Audio | Self::Subtitles => {
-                let mut out = vec![(String::new(), "Follow Silo".into())];
+                let mut out = vec![(String::new(), "Use server default".into())];
                 if matches!(self, Self::Subtitles) {
                     out.push(("off".into(), "Off".into()));
                 }
@@ -156,7 +161,7 @@ impl List {
             Self::Quality => (
                 "settings-quality",
                 "Video quality",
-                "Silo chooses a stream for each title and connection.",
+                "Your server chooses a stream for each title and connection.",
             ),
             Self::Audio => (
                 "settings-audio-language",
@@ -258,7 +263,7 @@ fn toggle(
 
 fn profiles(s: &State, t: &Theme, mut body: El) -> El {
     if s.catalog.profiles().is_empty() {
-        return body.child(line(t, "Sign in to Silo to choose a profile.".into()));
+        return body.child(line(t, "Sign in to choose a profile.".into()));
     }
     for profile in s.catalog.profiles() {
         let id = profile.id.clone();
@@ -268,7 +273,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
             .py(space::S3)
             .gap(space::S3)
             .items_center()
-            .child(Avatar::new(&profile.initials(), &profile.name).build(t))
+            .child(Avatar::profile(profile, s.artwork.as_ref()).build(t))
             .child(
                 text(profile.name.clone())
                     .font(font::STRONG)
@@ -357,6 +362,8 @@ fn shortcuts(t: &Theme, mut body: El) -> El {
     for (i, (action, keys)) in [
         ("Search", "Ctrl K"),
         ("Go back", "Alt ←"),
+        ("Open focused item", "Enter"),
+        ("Play focused library title", "P"),
         ("Play or pause", "Space / K"),
         ("Back or forward 10 seconds", "← / →"),
         ("Volume", "↑ / ↓"),
@@ -402,7 +409,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 t,
                 "settings-skip",
                 "Skip intros",
-                "Skip the intro when Silo provides a marker.",
+                "Skip the intro when the server provides a marker.",
                 prefs.skip_intro,
                 |p| p.skip_intro = !p.skip_intro,
             )),
@@ -417,7 +424,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 .unwrap_or(1);
             body.child(List::Subtitles.row(s, t, layers)).child(
                 SettingRow::new("Text size")
-                    .help("Applies to text rendered by Korn.")
+                    .help("Applies to text rendered by Lumen.")
                     .label_width(None)
                     .end(true)
                     .build(

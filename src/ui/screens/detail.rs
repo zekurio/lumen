@@ -8,10 +8,11 @@ mod actions;
 mod episodes;
 mod hero;
 mod info;
+mod related;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use rune::{Cx, El, Key, KeyEvent, Tx, col, text};
 
@@ -23,14 +24,17 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::shell::{self, Chrome, Page};
 
+/// Short windows use a shorter hero and tighter space after the last row.
+const SHORT_BELOW: f32 = 560.0;
+
 /// What the page keeps between frames.
 #[derive(Default)]
 pub struct Screen {
     /// The season picked by hand, per series, with the route it was picked under. A route that
     /// names a different season or episode of the series wins over it.
     seasons: HashMap<Id, (Id, Id)>,
-    /// Seasons whose watched episodes are shown instead of folded into one line.
-    unfolded: HashSet<Id>,
+    #[cfg(any(debug_assertions, test))]
+    start_at: Option<f32>,
 }
 
 impl Screen {
@@ -134,22 +138,40 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let height = cx.window_height();
     let m = shell::margin(width);
 
+    let (hero, actions_top) = hero::hero(s, t, &target, width, height);
     let mut body = col()
         .key("detail")
         .w_full()
-        .child(hero::hero(s, t, &target, width, height))
+        .child(hero)
         .child(info::info(s, t, &target, width, m));
     if target.item.kind == Kind::Series {
-        body = body.child(episodes::section(s, t, &target, width, m));
+        body = body.child(episodes::section(s, t, &target, cx));
     }
-    body = body.child(rune::el().h(space::S7));
+    body = body
+        .children(related::people(target.item, t, cx))
+        .children(related::similar(s, target.item, t, cx));
+    let bottom = if height < SHORT_BELOW {
+        space::S5
+    } else {
+        space::S7
+    };
+    body = body.child(rune::el().h(bottom));
 
+    #[cfg(any(debug_assertions, test))]
+    if s.screens.detail.start_at.is_some() {
+        body = body.on_mount(|_: &mut State, tx: &mut Tx| tx.wake_at(tx.clock()));
+    }
+    let pinned = s.shell.scrolled.then(|| hero::pinned(s, t, &target, width));
     let overlays = actions::menus(s, t, &target);
     shell::page(
         s,
         t,
         cx,
-        Page::new(body).chrome(Chrome::OverArt).overlays(overlays),
+        Page::new(body)
+            .chrome(Chrome::OverArt)
+            .hero(actions_top)
+            .overlays(pinned)
+            .overlays(overlays),
     )
 }
 
@@ -181,9 +203,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
     }
     match key.key {
         Key::Escape | Key::BrowserBack | Key::Backspace => {
-            if !s.back() {
-                s.go(Route::Home);
-            }
+            s.back_or_home();
             true
         }
         _ => false,
@@ -192,6 +212,11 @@ pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
 
 /// The page's turn between frames. True when it changed something.
 pub fn poll(_s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
+    #[cfg(any(debug_assertions, test))]
+    if let Some(y) = _s.screens.detail.start_at.take() {
+        _tx.scroll_to_instant(shell::SCROLL_KEY, 0., y);
+        return true;
+    }
     false
 }
 
@@ -211,6 +236,12 @@ pub const SCENES: &[Scene] = &[
     ("detail", |s| {
         *s = State::demo();
         s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
+    }),
+    ("detail-scrolled", |s| {
+        *s = State::demo();
+        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
+        s.screens.detail.start_at = Some(494.);
+        s.shell.scrolled = true;
     }),
     ("detail-season", |s| {
         *s = State::demo();

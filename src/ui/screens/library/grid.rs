@@ -15,7 +15,8 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, Mark, POSTER_W, ROW_GAP, Shape, Tile, columns, virtual_grid,
+    COL_GAP, Lead, ListRow, Mark, POSTER_W, ROW_GAP, Shape, Tile, columns, play_button,
+    virtual_grid,
 };
 
 /// The space between the bar and the first row, and under the last.
@@ -43,6 +44,37 @@ fn mark(item: &Item) -> Option<Mark> {
     item.is_played().then_some(Mark::Watched)
 }
 
+/// Only advertise playback when the server or the loaded catalogue
+/// identifies a playable item. The rest of the poster still opens Details.
+fn quick_play(s: &State, t: &Theme, item: &Item) -> Option<El> {
+    let target = s.catalog.play_id(item)?;
+    let id = item.id.clone();
+    Some(
+        play_button(t, true)
+            .key(format!("{}-play", tile_key(&id)))
+            .help(format!("{} (P)", item.play_label()))
+            .on_press(move |_: &mut State, tx: &mut Tx| {
+                open(&id, Route::Player(target.clone()), tx)
+            })
+            .focusable(false),
+    )
+}
+
+/// The toolbar can show the focused title's shortcuts without keeping
+/// another copy of the selection in app state.
+fn selectable(card: El, item: &Item, playable: bool) -> El {
+    let id = item.id.clone();
+    let card = if playable {
+        card.description("Press P to play.")
+    } else {
+        card
+    };
+    card.key(tile_key(&id))
+        .shortcut_hint("Enter")
+        .key_context_kv("LibraryTitle", if playable { "play" } else { "details" })
+        .on_press(move |_: &mut State, tx: &mut Tx| open(&id, Route::Detail(id.clone()), tx))
+}
+
 /// The tile for item `id`, `w` points wide.
 fn tile(s: &State, t: &Theme, id: &str, shape: Shape, w: f32) -> El {
     let Some(item) = s.catalog.item(id) else {
@@ -52,20 +84,12 @@ fn tile(s: &State, t: &Theme, id: &str, shape: Shape, w: f32) -> El {
         Shape::Still => item.still.clone().unwrap_or_else(|| item.backdrop.clone()),
         _ => item.poster.clone(),
     };
-    let mut tile = Tile::new(shape, picture, &item.title)
+    let tile = Tile::new(shape, picture, &item.title)
         .width(w)
         .meta(item.year.map(|y| y.to_string()))
         .progress(item.progress())
-        .mark(mark(item))
-        .reveal(item.kind.is_video());
-    // 4K is the one badge the grid shows at rest: it is what people filter a wall of posters by.
-    if item.is_uhd() {
-        tile = tile.badge("4K");
-    }
-    let id = item.id.clone();
-    tile.build(t)
-        .key(tile_key(&item.id))
-        .on_press(move |_s: &mut State, tx: &mut Tx| open(&id, tx))
+        .mark(mark(item));
+    crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t)
 }
 
 /// Moves focus between tiles with the arrow keys, `cols` to a row, and scrolls the tile it
@@ -151,16 +175,18 @@ fn list_row(s: &State, t: &Theme, id: &str) -> El {
         .chain(item.duration_seconds().map(format::runtime))
         .collect();
     let lead = Lead::Poster(item.poster.clone());
-    let id = item.id.clone();
-    ListRow::new(&item.title)
+    let mut row = ListRow::new(&item.title)
         .lead(lead)
         .meta((!meta.is_empty()).then(|| meta.join(", ")))
         .synopsis(item.overview.clone())
         .progress(item.progress())
-        .mark(mark(item))
-        .build(t)
-        .key(tile_key(&item.id))
-        .on_press(move |_s: &mut State, tx: &mut Tx| open(&id, tx))
+        .mark(mark(item));
+    let play = quick_play(s, t, item);
+    let playable = play.is_some();
+    if let Some(play) = play {
+        row = row.poster_play(play);
+    }
+    selectable(row.build(t), item, playable)
 }
 
 /// The list layout: one row per item, title and synopsis beside a small poster. `m` is the
@@ -266,11 +292,9 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
 /// A library that holds nothing yet.
 pub fn empty_library(t: &Theme, library: &crate::model::Library, m: f32) -> El {
     let help = match library.id.as_str() {
-        crate::silo::WATCHLIST => "Choose Watchlist on a film or series to save it here.",
-        crate::silo::FAVOURITES => "Use the heart on a film or series to add it here.",
-        _ => {
-            "Add files to this library on the server and scan it. They show up here once Silo has them."
-        }
+        crate::backend::WATCHLIST => "Choose Watchlist on a film or series to save it here.",
+        crate::backend::FAVOURITES => "Use the heart on a film or series to add it here.",
+        _ => "Add files to this library on the server, then scan it to see them here.",
     };
     message(
         t,

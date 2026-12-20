@@ -1,7 +1,5 @@
-//! The places in the header: Home and the libraries. At 1280 wide and up the bar names Home
-//! and up to eight libraries, from 960 to 1279 Home and four, then More with the rest. Below
-//! 960 one button names the current place and opens every place as a menu. Fewer names show
-//! when they would not fit beside search and the window buttons.
+//! Home and as many places as fit beside search. Below 960, a single
+//! button names the current place and opens the complete list.
 
 use rune::{Color, Current, Cx, El, Icon, Tx, col, el, icon, row, text};
 
@@ -27,11 +25,6 @@ pub const PLACES: &str = "header-places";
 /// The More button.
 pub const MORE: &str = "header-more";
 
-/// The most library names the bar shows at this width, before it looks at what fits.
-pub fn cap(width: f32) -> usize {
-    if width >= size::WIDE_FROM { 8 } else { 4 }
-}
-
 /// The element key of a place in the bar.
 pub fn key(id: &str) -> String {
     format!("header-place-{id}")
@@ -44,11 +37,11 @@ pub fn libraries(s: &State) -> Vec<&Library> {
     all
 }
 
-/// How wide a place's name sets in 14 point Sofia Sans, from the average advance of its
+/// How wide a place's name sets in 16 point Sofia Sans, from the average advance of its
 /// letters. Rune has no way to measure text before layout, so the fit is an estimate that
 /// errs wide.
 fn text_width(name: &str, on: bool) -> f32 {
-    let per = if on { 7.4 } else { 7.2 };
+    let per = if on { 8.45 } else { 8.2 };
     name.chars()
         .map(|c| match c {
             'i' | 'l' | 'j' | 't' | 'f' | 'r' | ' ' | 'I' => per * 0.62,
@@ -59,9 +52,9 @@ fn text_width(name: &str, on: bool) -> f32 {
         .sum()
 }
 
-/// A place link's width: its name and 12 points either side.
+/// A place link's width: its name and 10 points either side.
 fn link_width(name: &str, on: bool) -> f32 {
-    text_width(name, on) + 24.0
+    text_width(name, on) + 20.0
 }
 
 /// How many library names fit in a bar this wide, beside `right` points of search, bell,
@@ -70,23 +63,25 @@ pub fn shown(width: f32, names: &[(&str, bool)], home_on: bool, right: f32) -> O
     if width < size::COMPACT_BELOW {
         return None;
     }
-    // The margin, the ear's press target less the 4 it reaches past the margin, a gap and
+    // The margin, the mark's press target less the 4 it reaches past the margin, a gap and
     // the nav's own 14.
     let left = margin(width) + 28.0 + 4.0 + 14.0;
-    let more = text_width("More", false) + 4.0 + 14.0 + 24.0 + 2.0;
-    let mut n = cap(width).min(names.len());
-    loop {
-        let links: f32 = names[..n]
-            .iter()
-            .map(|(name, on)| link_width(name, *on) + 2.0)
-            .sum();
-        let tail = if n < names.len() { more } else { 0.0 };
-        let total = left + link_width("Home", home_on) + 2.0 + links + tail + 16.0 + right;
-        if total <= width || n == 0 {
-            return Some(n);
+    let more = text_width("More", false) + 4.0 + 16.0 + 20.0 + 2.0;
+    let room = width - left - link_width("Home", home_on) - 2.0 - 16.0 - right;
+    let mut used = 0.;
+    let mut with_menu = 0;
+    for (name, on) in names {
+        used += link_width(name, *on) + 2.0;
+        if used > room {
+            // A single, exceptionally wide name can use the folded selector.
+            // Otherwise "More" should always offer a choice of destinations.
+            return (names.len() > 1).then(|| with_menu.min(names.len() - 2));
         }
-        n -= 1;
+        if used + more <= room {
+            with_menu += 1;
+        }
     }
+    Some(names.len())
 }
 
 /// The icon a library shows in a menu, by what it holds.
@@ -191,23 +186,23 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
     nav
 }
 
-/// The type of a place: 500 14 on a 14 point line, 650 for the current one.
+/// The type of a place: 500 16 on a 20 point line, 650 for the current one.
 fn place_style(on: bool) -> rune::TextStyle {
     rune::TextStyle {
-        size: 14.0,
-        line_height: 14.0,
+        size: 16.0,
+        line_height: 20.0,
         weight: if on { 650.0 } else { 500.0 },
         ..font::BODY
     }
 }
 
-/// The current place's marker: a level 12 by 4 accent pill, 1 point above the link's foot.
+/// The current place's marker under the name.
 /// Other links keep a clear one so every name sits on the same line.
 fn marker(t: &Theme, on: bool) -> El {
-    el().w(12.0)
-        .h(4.0)
+    el().w(18.0)
+        .h(3.0)
         .mt(4.0)
-        .radius(2.0)
+        .radius(radius::FULL)
         .fill(if on { t.accent } else { Color::TRANSPARENT })
         .a11y_hidden()
 }
@@ -215,7 +210,7 @@ fn marker(t: &Theme, on: bool) -> El {
 /// A press target in the bar with the look of `.k-nav a`.
 fn press_target(el: El, t: &Theme, look: Look) -> El {
     kit::focus_ring(
-        el.h(size::CONTROL)
+        el.h(36.0)
             .radius(radius::FULL)
             .focusable(true)
             .no_window_drag()
@@ -231,8 +226,8 @@ fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
     let ink = if on { look.ink } else { look.quiet };
     let mut link = col()
         .key(key(id))
-        .px(12.0)
-        .pt(9.0)
+        .px(10.0)
+        .pt(8.0)
         .items_center()
         .role("link")
         .label(name.to_owned())
@@ -258,7 +253,7 @@ fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
 fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
     let open = s.menus.is(MORE_MENU);
     let label = col()
-        .pt(9.0)
+        .pt(8.0)
         .items_center()
         .child(
             text("More")
@@ -270,7 +265,7 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
         .child(marker(t, behind));
     let button = row()
         .key(MORE)
-        .px(12.0)
+        .px(10.0)
         .items_start()
         .gap(4.0)
         .role("button")
@@ -283,10 +278,10 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
                 } else {
                     &icons::CHEVRON_DOWN
                 },
-                14.0,
+                16.0,
             )
             .color(look.faint)
-            .mt(9.0)
+            .mt(10.0)
             .a11y_hidden(),
         );
     let button = if open { button.fill(look.wash) } else { button };
@@ -327,7 +322,7 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
     let name = place_name(s, current);
     let button = row()
         .key(PLACES)
-        .h(30.0)
+        .h(36.0)
         .ml(12.0)
         .pl(12.0)
         .pr(10.0)

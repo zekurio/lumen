@@ -197,21 +197,24 @@ fn copy_theme(s: &mut State, tx: &mut Tx) {
 fn open_folder(s: &mut State, tx: &mut Tx) {
     let Some(dir) = themefile::themes_dir() else {
         s.toasts.push(
-            Toast::error("korn could not find your config folder. Set HOME and try again."),
+            Toast::error("Lumen could not find your config folder. Set HOME and try again."),
             tx,
         );
         return;
     };
     if let Err(error) = themefile::write_example(&dir) {
         s.toasts.push(
-            Toast::error(format!("korn could not create {}: {error}.", dir.display())),
+            Toast::error(format!(
+                "Lumen could not create {}: {error}.",
+                dir.display()
+            )),
             tx,
         );
         return;
     }
     if let Err(error) = tx.open_path(&dir) {
         s.toasts.push(
-            Toast::error(format!("korn could not open {}: {error}.", dir.display())),
+            Toast::error(format!("Lumen could not open {}: {error}.", dir.display())),
             tx,
         );
     }
@@ -236,7 +239,7 @@ fn depth_text(depth: f32) -> String {
     format!("{depth:.2}")
 }
 
-/// `~/.config/korn/themes` for a folder under the home folder.
+/// `~/.config/lumen/themes` for a folder under the home folder.
 fn display_dir(dir: &std::path::Path) -> String {
     if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
         && let Ok(rest) = dir.strip_prefix(&home)
@@ -425,7 +428,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         ),
         (Accent::Server, Some(_)) => (
             "Wheat".to_owned(),
-            "Your server names no colour, so korn uses wheat. Pick one to override it.",
+            "Your server names no colour, so Lumen uses wheat. Pick one to override it.",
         ),
         (Accent::Server, None) => (
             "Wheat".to_owned(),
@@ -650,8 +653,8 @@ fn files(s: &State, t: &Theme) -> El {
             "Themes are small text files in {}. Changes apply as you save.",
             display_dir(&dir)
         ),
-        None => "korn could not find your config folder, so it cannot read theme files. Set \
-                 HOME and start korn again."
+        None => "Lumen could not find your config folder, so it cannot read theme files. Set \
+                 HOME and start Lumen again."
             .to_owned(),
     };
     let mut buttons = row()

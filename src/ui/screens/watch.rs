@@ -198,14 +198,10 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
         speed: w.speed,
         chapters: session::chapters(version),
         markers: session::markers(version),
-        subtitles: session::subtitle_tracks(version),
+        subtitles: session::subtitle_tracks(version, info.map(|i| i.subtitle_tracks.as_slice())),
         subtitle: w.subtitle,
         audio: session::audio_tracks(version),
         audio_track: w.audio,
-        route: info.map(|plan| match plan.active.as_deref() {
-            Some(active) if active != "original" => format!("{} · {active}", plan.method.label()),
-            _ => plan.method.label().into(),
-        }),
         plan: live::plan(s),
         // The page draws the badges itself, beside the window buttons.
         badges: Vec::new(),
@@ -467,17 +463,7 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
             tx.set_full_screen(w.fullscreen);
         }
         Action::PictureInPicture => s.toasts.push(
-            Toast::new("Picture in picture comes with playback. Korn shows a still for now."),
-            tx,
-        ),
-        Action::ShowPlan if !s.demo => {
-            s.screens
-                .watch
-                .chrome
-                .apply(&Action::Open(Some(Panel::Quality)));
-        }
-        Action::ShowPlan => s.toasts.push(
-            Toast::new("No server made a playback plan for this sample."),
+            Toast::new("Picture in picture comes with playback. Lumen shows a still for now."),
             tx,
         ),
         Action::SubtitleSearch if !s.demo => subtitles::open(s),
@@ -546,9 +532,7 @@ fn leave(s: &mut State, tx: &mut Tx) {
     if std::mem::take(&mut s.screens.watch.fullscreen) {
         tx.set_full_screen(false);
     }
-    if !s.back() {
-        s.go(Route::Home);
-    }
+    s.back_or_home();
 }
 
 /// The item came to its end: the next episode starts, or the page closes.
@@ -698,7 +682,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             paused: w.paused,
             ..Playback::default()
         };
-        let keep = w.over_controls || w.chrome.volume_open() || s.online.subtitles.open;
+        let keep = w.over_controls || w.chrome.volume_active() || s.online.subtitles.open;
         if !keep && w.chrome.should_hide(&rest, idle) {
             w.chrome.visible = false;
             w.chrome.hover = None;

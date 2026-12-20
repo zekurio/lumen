@@ -6,10 +6,10 @@ use crate::ui;
 
 fn sample(_s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     col()
-        .child(ear(t, 32.0).key("ear-32"))
-        .child(ear(t, 24.0).key("ear-24"))
-        .child(ear(t, 20.0).key("ear-20"))
-        .child(ear(t, 16.0).key("ear-16"))
+        .child(mark(t, 32.0).key("mark-32"))
+        .child(mark(t, 24.0).key("mark-24"))
+        .child(mark(t, 20.0).key("mark-20"))
+        .child(mark(t, 16.0).key("mark-16"))
         .child(loader(t, cx, 16.0).key("loader"))
 }
 
@@ -24,42 +24,48 @@ fn runtime(reduced: bool) -> Runtime<State> {
     rt
 }
 
-/// The pills drawn inside the element keyed `key`.
-fn pills(rt: &Runtime<State>, key: &str) -> usize {
+fn beams(rt: &Runtime<State>, key: &str) -> Vec<rune::ElementInfo> {
     let els = rt.elements();
     let host = els
         .iter()
         .find(|e| e.key.as_deref() == Some(key))
-        .expect(key);
-    els.iter()
-        .filter(|e| e.test_id.as_deref() == Some("ear-pill") && e.path.starts_with(&host.path))
-        .count()
+        .expect(key)
+        .path
+        .clone();
+    els.into_iter()
+        .filter(|e| e.test_id.as_deref() == Some("light-beam") && e.path.starts_with(&host))
+        .collect()
 }
 
 #[test]
-fn the_ear_draws_six_pills_from_24_and_the_small_cut_below() {
-    let rt = runtime(false);
-    assert_eq!(pills(&rt, "ear-32"), 6);
-    assert_eq!(pills(&rt, "ear-24"), 6);
-    assert_eq!(pills(&rt, "ear-20"), 4);
-    assert_eq!(pills(&rt, "ear-16"), 4);
-    assert_eq!(Cut::of(24.0), Cut::Full);
-    assert_eq!(Cut::of(23.9), Cut::Small);
+fn desktop_and_window_marks_have_the_same_silhouette() {
+    let mark = include_str!("../../../../assets/logo/lumen-mark.svg");
+    let launcher = include_str!("../../../../assets/logo/lumen-icon.svg");
+    for band in &BEAMS {
+        assert_eq!(band.view_box(), Some([0., 0., 64., 64.]));
+        let (_, path) = band.body.split_once(" d=\"").unwrap();
+        let path = path.split_once('"').unwrap().0;
+        assert!(mark.contains(path), "{} in mark", band.name);
+        assert!(launcher.contains(path), "{} in launcher", band.name);
+    }
 }
 
-fn loader_grains(rt: &Runtime<State>) -> Vec<rune::ElementInfo> {
-    rt.elements()
-        .into_iter()
-        .filter(|e| e.test_id.as_deref() == Some("loader-grain"))
-        .collect()
+#[test]
+fn the_mark_uses_three_layers_in_the_same_box_at_each_size() {
+    let rt = runtime(false);
+    for size in [16, 20, 24, 32] {
+        let parts = beams(&rt, &format!("mark-{size}"));
+        assert_eq!(parts.len(), 3);
+        assert!(parts.iter().all(|beam| beam.rect == parts[0].rect));
+    }
 }
 
 #[test]
 fn the_loader_cycles_with_motion() {
     let rt = runtime(false);
-    let grains = loader_grains(&rt);
-    assert_eq!(grains.len(), 3);
-    assert!(grains.iter().all(|g| g.loop_phase.is_some()));
+    let beams = beams(&rt, "loader");
+    assert_eq!(beams.len(), 3);
+    assert!(beams.iter().all(|g| g.loop_phase.is_some()));
 }
 
 #[test]
@@ -67,9 +73,9 @@ fn the_loader_holds_still_under_reduced_motion() {
     let mut rt = runtime(true);
     for at in [0.0, 0.25, 0.5, 0.9] {
         rt.frame(at);
-        let grains = loader_grains(&rt);
-        assert_eq!(grains.len(), 3);
-        for g in grains {
+        let beams = beams(&rt, "loader");
+        assert_eq!(beams.len(), 3);
+        for g in beams {
             assert!(g.loop_phase.is_none(), "{:?}", g.path);
             assert_eq!(g.opacity, 1.0);
         }

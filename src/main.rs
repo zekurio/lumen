@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod backend;
 mod model;
 mod mpv;
 mod player;
@@ -15,7 +16,8 @@ use rune::{App, AppSpec};
 
 const SIZE: (f32, f32) = (1280., 720.);
 const MIN_SIZE: (f32, f32) = (640., 360.);
-const ID: &str = "dev.zekurio.Korn";
+const NAME: &str = "Lumen";
+const ID: &str = "dev.zekurio.Lumen";
 
 /// Named states for headless renders. See AGENTS.md. Each page adds its own in its module.
 #[cfg(any(debug_assertions, test))]
@@ -34,7 +36,6 @@ const SCENES: &[app::Scene] = &[
     }),
     ("kit-brand", |s| {
         gallery(s, ui::kit::brand::gallery);
-        ui::kit::brand::gallery_setup(s);
     }),
     ("kit-controls", |s| {
         gallery(s, ui::kit::controls::gallery);
@@ -83,10 +84,13 @@ fn init() -> State {
 
 fn main() {
     rune::set_app_id(ID);
+    if !rune::is_headless() {
+        ui::screens::start::prepare();
+    }
     if let Err(why) =
-        rune::set_app_icon(include_bytes!("../assets/logo/korn-icon-256.png").as_slice())
+        rune::set_app_icon(include_bytes!("../assets/logo/lumen-icon-256.png").as_slice())
     {
-        eprintln!("korn: {why}");
+        eprintln!("lumen: {why}");
     }
     App::new(AppSpec::<State> {
         #[cfg(any(debug_assertions, test))]
@@ -96,10 +100,10 @@ fn main() {
         setup: Some(app::setup),
         poll: Some(app::poll),
         on_key: Some(app::on_key),
-        ..AppSpec::new("Korn", SIZE, init, ui::view)
+        ..AppSpec::new(NAME, SIZE, init, ui::view)
     })
     .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
-    // The header is the title bar. Korn draws its own three window buttons in it, and hides
+    // The header is the title bar. Lumen draws its own three window buttons in it, and hides
     // them where the window manager draws a frame or tiles the window.
     .titlebar(
         rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
@@ -121,11 +125,11 @@ mod tests {
     }
 
     #[test]
-    fn the_window_names_the_loaded_libmpv() {
+    fn engine_versions_do_not_compete_with_the_connection_form() {
         let state = State::default();
         let engine = state.engine.clone().expect("libmpv starts");
         assert!(engine.starts_with("mpv "), "{engine}");
-        assert!(labels(state).contains(&engine));
+        assert!(!labels(state).contains(&engine));
     }
 
     #[test]
@@ -219,10 +223,10 @@ mod tests {
     }
 
     #[test]
-    fn settings_open_from_the_start_screen_and_lead_back_to_it() {
+    fn guest_settings_return_to_server_entry() {
         let mut rt = Runtime::new(State::default(), ui::view, SIZE, Env::default());
         rt.frame(0.);
-        rt.click("start-appearance");
+        rt.update(|s, _| s.go(app::Route::Settings(app::SettingsPane::Appearance)));
         rt.frame(0.1);
         assert!(matches!(rt.state.route, app::Route::Settings(_)));
         // Nobody is signed in, so the header has no search, no bell and no profile.
@@ -236,11 +240,28 @@ mod tests {
     }
 
     #[test]
-    fn the_demo_button_opens_home_on_sample_data() {
-        let mut rt = Runtime::new(State::default(), ui::view, SIZE, Env::default());
+    fn the_window_opens_ready_for_a_server_address() {
+        for size in [SIZE, MIN_SIZE, (900., 600.), (1268., 1384.)] {
+            let mut rt = Runtime::new(State::default(), ui::view, size, Env::default());
+            rt.frame(0.);
+            let input = rt.find("signin-address-input").expect("address");
+            let action = rt.find("signin-submit").expect("connect");
+            assert!(action.0 > input.0 && action.0 < size.0 && action.1 < size.1);
+            assert!((input.1 - action.1).abs() <= 1.);
+            assert!(rt.find("start-demo").is_none());
+            assert!(rt.find("start-appearance").is_none());
+            rt.key(rune::KeyEvent::from(rune::Key::Text(
+                "media.example.org".into(),
+            )));
+            rt.frame(0.1);
+            assert_eq!(rt.state.screens.signin.address.text, "media.example.org");
+        }
+    }
+
+    #[test]
+    fn demo_mode_opens_home_on_sample_data() {
+        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
         rt.frame(0.);
-        rt.click("start-demo");
-        rt.frame(0.1);
         assert!(rt.state.demo);
         assert_eq!(rt.state.route, app::Route::Home);
         assert!(!rt.state.catalog.libraries().is_empty());

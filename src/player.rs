@@ -11,9 +11,9 @@ use std::thread::{self, JoinHandle};
 use rune::{NativeSurface, Waker};
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Id, Item, PlayMethod};
-use crate::silo::playback::{Media, Quality, Replan, Sample, Timeline};
-use crate::silo::{Artwork, Client, Error, Result};
+use crate::backend::playback::{Media, Quality, Replan, Sample, Timeline};
+use crate::backend::{Artwork, Client, Error, Result};
+use crate::model::{Id, Item, PlayMethod, SubtitleTrack};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -71,6 +71,9 @@ pub struct Info {
     pub active: Option<String>,
     pub qualities: Vec<Quality>,
     pub audio: usize,
+    /// Ordered by the active plan. A route may expose a different set of
+    /// subtitles from those listed on the file in the catalogue.
+    pub subtitle_tracks: Vec<SubtitleTrack>,
     pub subtitle: Option<usize>,
     pub duration: f64,
     pub timeline: Timeline,

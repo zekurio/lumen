@@ -1,4 +1,4 @@
-//! korn's colours. A theme is four seeds: the accent, the hue the greys lean towards, how much
+//! Lumen's colours. A theme is four seeds: the accent, the hue the greys lean towards, how much
 //! of that hue they carry, and how dark the window is. [`derive`] turns the seeds into every
 //! role in OKLCH, for dark and for light.
 //!
@@ -8,7 +8,7 @@ use rune::{Color, oklch};
 
 pub mod file;
 
-/// The name korn gives the theme the user makes by changing a seed in Settings. A theme file
+/// The name Lumen gives the theme the user makes by changing a seed in Settings. A theme file
 /// may not take it.
 pub const OWN_THEME: &str = "My theme";
 
@@ -37,8 +37,6 @@ pub mod tok {
         pub const S5: f32 = 24.0;
         pub const S6: f32 = 32.0;
         pub const S7: f32 = 48.0;
-        // The last step of the scale. No view uses it yet.
-        #[allow(dead_code)]
         pub const S8: f32 = 64.0;
     }
 
@@ -47,14 +45,16 @@ pub mod tok {
         pub const CONTROL_SM: f32 = 28.0;
         pub const CONTROL: f32 = 32.0;
         pub const CONTROL_LG: f32 = 40.0;
+        pub const CONTROL_XL: f32 = 48.0;
+        pub const AVATAR: f32 = 36.0;
         /// The header is the navigation and the title bar.
-        pub const HEADER: f32 = 48.0;
+        pub const HEADER: f32 = 56.0;
         /// Page margin, and the tighter one below [`COMPACT_BELOW`].
         pub const MARGIN: f32 = 32.0;
         pub const MARGIN_COMPACT: f32 = 24.0;
         /// Below this window width the header folds and the margin tightens.
         pub const COMPACT_BELOW: f32 = 960.0;
-        /// From this window width the header shows up to eight library names.
+        /// From this window width a detail title can use the largest display style.
         pub const WIDE_FROM: f32 = 1280.0;
     }
 
@@ -105,7 +105,16 @@ pub struct Seeds {
 pub const TINT_MAX: f32 = 0.03;
 pub const DEPTH_MAX: f32 = 0.25;
 
-/// The accent korn uses when no server names one. Wheat.
+/// The launcher and the sun on the welcome screen share these colours.
+pub fn projector_light() -> [Color; 3] {
+    [
+        Color::srgb(0xfff0b0),
+        Color::srgb(0xffb84f),
+        Color::srgb(0xfc6840),
+    ]
+}
+
+/// The accent Lumen uses when no server names one. Wheat.
 pub const WEIZEN: Lch = Lch::new(0.87, 0.105, 92.0);
 
 impl Default for Seeds {
@@ -146,7 +155,7 @@ impl Mode {
     }
 }
 
-/// A named theme: a preset, or a file from `~/.config/korn/themes`.
+/// A named theme: a preset, or a file from `~/.config/lumen/themes`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeDef {
     pub name: String,
@@ -313,10 +322,10 @@ roles! {
     accent_tint "accent-tint",
     /// The outline of something filled with `accent_tint`.
     accent_line "accent-line",
-    /// The ear's three tones, light to dark.
-    ear_1 "ear-1",
-    ear_2 "ear-2",
-    ear_3 "ear-3",
+    /// Three beams of the Lumen mark, light to dark.
+    beam_1 "beam-1",
+    beam_2 "beam-2",
+    beam_3 "beam-3",
     danger "danger",
     warn "warn",
     ok "ok",
@@ -426,7 +435,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         seed.l.min(0.47)
     });
     let (tint_share, line_share) = if dark { (0.18, 0.45) } else { (0.14, 0.50) };
-    let ear = |step: f32, floor: f32, turn: f32| {
+    let beam = |step: f32, floor: f32, turn: f32| {
         let l = if dark {
             (fill.l - step).max(floor)
         } else {
@@ -434,10 +443,10 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         };
         Lch::new(l, fill.c, fill.h - turn)
     };
-    let (ear_2, ear_3) = if dark {
-        (ear(0.14, 0.5, 14.0), ear(0.28, 0.4, 26.0))
+    let (beam_2, beam_3) = if dark {
+        (beam(0.14, 0.5, 14.0), beam(0.28, 0.4, 26.0))
     } else {
-        (ear(0.12, 0.0, 14.0), ear(0.24, 0.0, 26.0))
+        (beam(0.12, 0.0, 14.0), beam(0.24, 0.0, 26.0))
     };
 
     let status = |l: f32, c: f32, h: f32| oklch(l, c, h);
@@ -486,9 +495,9 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         accent_text: accent_text.color(),
         accent_tint: fill.mix(tint_share, surface_1).color(),
         accent_line: fill.mix(line_share, bg).color(),
-        ear_1: fill.color(),
-        ear_2: ear_2.color(),
-        ear_3: ear_3.color(),
+        beam_1: fill.color(),
+        beam_2: beam_2.color(),
+        beam_3: beam_3.color(),
         danger,
         warn,
         ok,

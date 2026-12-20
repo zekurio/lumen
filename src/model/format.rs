@@ -124,15 +124,6 @@ pub fn season_progress(episodes: u32, watched: u32) -> String {
     }
 }
 
-/// The folded row of watched episodes: "Episodes 1 to 5, watched", or "Episode 1, watched".
-pub fn folded_watched(first: u32, last: u32) -> String {
-    if first == last {
-        format!("Episode {first}, watched")
-    } else {
-        format!("Episodes {first} to {last}, watched")
-    }
-}
-
 /// A past date as an episode row writes it: "21 Feb 2023".
 pub fn date(d: Date) -> String {
     let month = MONTHS_SHORT[usize::from(d.month.clamp(1, 12)) - 1];

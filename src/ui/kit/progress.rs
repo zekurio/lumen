@@ -8,8 +8,17 @@ use crate::ui::kit;
 
 /// A 3 point bar, `fraction` of it played. It fills the width it is given.
 pub fn progress(t: &Theme, fraction: f32) -> El {
+    track(t, fraction, 3.)
+}
+
+/// The more prominent position indicator next to the time remaining on Home.
+pub fn timeline(t: &Theme, fraction: f32) -> El {
+    track(t, fraction, 5.)
+}
+
+fn track(t: &Theme, fraction: f32, height: f32) -> El {
     let fraction = fraction.clamp(0.0, 1.0);
-    el().h(3.0)
+    el().h(height)
         .w_full()
         .radius(radius::FULL)
         .fill(Color::WHITE.alpha(0.26))
@@ -17,7 +26,7 @@ pub fn progress(t: &Theme, fraction: f32) -> El {
         .role("progressbar")
         .range_value(f64::from(fraction), 0.0, 1.0)
         .child(
-            el().h(3.0)
+            el().h(height)
                 .w_frac(fraction)
                 .radius(radius::FULL)
                 .fill(t.accent)

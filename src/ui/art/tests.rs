@@ -10,9 +10,9 @@ use crate::app::State;
 /// `hash(key)` and the first three raw LCG states, from `art.js` under node.
 const RAW: [(&str, u32, [u32; 3]); 7] = [
     (
-        "korn",
-        3_155_916_347,
-        [1_186_100_830, 2_111_203_877, 1_815_745_856],
+        "Lumen",
+        3_635_912_890,
+        [435_566_801, 888_937_468, 469_681_963],
     ),
     (
         "Salt Road",
@@ -134,7 +134,7 @@ fn a_forced_scene_draws_one_number_fewer() {
     let forced = Plan::new("Salt Road", Some(2));
     assert_eq!((free.h1, free.x, free.y), (forced.h1, forced.x, forced.y));
     assert_ne!(free.angles, forced.angles);
-    assert_eq!(Plan::new("korn", Some(4)).kind, 4);
+    assert_eq!(Plan::new("Lumen", Some(4)).kind, 4);
 }
 
 fn snapshot(view: fn(&State, &mut Cx<State>) -> El) -> Vec<(String, Option<String>, [f32; 4])> {
@@ -154,7 +154,7 @@ fn salt_road(s: &State, _cx: &mut Cx<State>) -> El {
 fn every_scene(s: &State, _cx: &mut Cx<State>) -> El {
     let t = s.theme(true);
     col().children((0..6).map(|n| {
-        placeholder(&t, &Picture::still("korn").scene(n), 160.0, 90.0).key(format!("scene-{n}"))
+        placeholder(&t, &Picture::still("Lumen").scene(n), 160.0, 90.0).key(format!("scene-{n}"))
     }))
 }
 

@@ -1,15 +1,19 @@
 //! The hero: the backdrop of what to continue, or of the first featured item, with its title,
 //! a line about it, the played part, Play and the secondary actions.
 
-use rune::{Cx, El, TextStyle, Tx, col, el, memo, row, text};
+use rune::{Cx, El, TextStyle, Tx, col, el, icon, memo, row, text};
 
 use crate::app::{Route, State, online};
+use crate::backend::Change;
 use crate::model::{Catalog, Item, Kind, SectionType, format};
-use crate::silo::Change;
-use crate::theme::{Theme, tok::space};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
+use crate::ui::kit::button::Size;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu};
 use crate::ui::kit::{self, Badge, Button, IconButton, overlay::Toast};
-use crate::ui::{art, icons};
+use crate::ui::{art, font, icons};
 
 use super::layout::Metrics;
 
@@ -54,11 +58,12 @@ fn backdrop<'a>(c: &'a Catalog, item: &'a Item) -> &'a crate::ui::picture::Pictu
 
 /// The picture under the hero with its scrim and grain, clipped to the hero. It sits behind
 /// the page at the top left and does not take part in layout.
-pub fn art(c: &Catalog, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El {
-    let picture = backdrop(c, item).clone();
-    let (w, h) = (m.width, m.hero_h);
+pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El {
+    let picture = backdrop(&s.catalog, item).clone();
+    let (w, h) = (m.width, m.hero_h + m.section_gap);
     let version = (
         theme_rev,
+        s.appearance.grain,
         picture.seed.clone(),
         picture.scene,
         w.to_bits(),
@@ -67,7 +72,14 @@ pub fn art(c: &Catalog, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> 
     );
     memo("home-hero-art", version, || {
         let bw = w * m.backdrop_scale;
-        let bh = h + m.backdrop_below;
+        // Keep the focus of a widescreen backdrop above the controls.
+        let bh = h.max((bw * 9. / 16.).min(h * 1.4));
+        let scrim = art::scrim::home_hero(t, w, h);
+        let scrim = if s.appearance.grain {
+            art::scrim::with_grain(scrim, w, h)
+        } else {
+            scrim
+        };
         el().key("home-hero-art")
             .size(w, h)
             .fill(t.ink)
@@ -75,7 +87,7 @@ pub fn art(c: &Catalog, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> 
             .inert()
             .a11y_hidden()
             .child(picture.el(t, bw, bh))
-            .child(art::scrim::with_grain(art::scrim::home_hero(t, w, h), w, h).absolute(0.0, 0.0))
+            .child(scrim.absolute(0., 0.))
     })
     .absolute(0.0, 0.0)
 }
@@ -129,7 +141,9 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, cx: &mut Cx<State>) 
         .key("home-hero")
         .w_full()
         .px(m.margin)
-        .pt(m.top)
+        .pt(size::HEADER + space::S2)
+        .min_h(m.hero_h)
+        .justify_end()
         .items_start()
         .child(measure)
         .child(title);
@@ -147,55 +161,63 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, cx: &mut Cx<State>) 
                 .gap(if m.short { 10.0 } else { space::S3 })
                 .items_baseline()
                 .child(text(long).font(quiet).color(t.on_ink_2))
-                .child(text(item.title.clone()).font(m.line_font).color(t.on_ink)),
+                .max_w(m.width - 2. * m.margin)
+                .child(
+                    text(item.title.clone())
+                        .font(m.line_font)
+                        .color(t.on_ink)
+                        .shrink()
+                        .truncate(),
+                ),
         );
     }
-    body = body.child(facts(c, item, t).mt(space::S2));
-    if let Some(p) = item.progress() {
-        body = body.child(
-            el().key("home-hero-progress")
-                .w(m.progress_w)
-                .mt(m.progress_gap)
-                .child(kit::progress(t, p).label(format!("{}% played", (p * 100.0).round()))),
-        );
-    }
-    body.child(actions(c, item, t, m).mt(space::S4))
+    let gap = if m.short { space::S2 } else { space::S3 };
+    body.child(facts(c, item, t, m).mt(gap))
+        .child(actions(c, item, t, m).mt(if m.short { space::S3 } else { space::S5 }))
 }
 
-/// "23 min left · Ends at 22:14 · 4K DV ATMOS", or for something not started, its facts.
-fn facts(c: &Catalog, item: &Item, t: &Theme) -> El {
-    let style = crate::ui::font::num(crate::ui::font::SMALL);
-    let mut spans: Vec<String> = Vec::new();
-    match item.remaining_seconds() {
-        Some(left) => {
-            if item.kind == Kind::Episode {
-                spans.push(format::remaining(left));
-            } else {
-                spans.push(item.continue_line());
-            }
-            spans.push(format::ends_at(c.now, left));
-        }
-        None => {
-            let line = item.continue_line();
-            if item.kind == Kind::Episode || line.is_empty() {
-                // An episode's code is already in the line above: its air date and length.
-                let take = if item.kind == Kind::Episode { 2 } else { 3 };
-                spans.extend(c.facts(item).into_iter().take(take));
-            } else {
-                spans.push(line);
-            }
-        }
-    }
-    let mut line = row()
-        .key("home-hero-facts")
-        .h(18.0)
-        .gap(14.0)
-        .items_center()
-        .children(
-            spans
+/// Duration, progress and finish time belong together. With nothing to resume,
+/// use the same line for the year, running time and media badges.
+fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
+    let style = font::num(if m.short { font::BODY } else { font::BODY_L });
+    let mut line = row().key("home-hero-facts").gap(space::S3).items_center();
+    if let (Some(left), Some(p)) = (item.remaining_seconds(), item.progress()) {
+        line = line
+            .child(el().key("home-hero-progress").w(m.progress_w).child(
+                kit::progress::timeline(t, p).label(format!("{}% played", (p * 100.0).round())),
+            ))
+            .child(
+                text(format::remaining(left))
+                    .font(TextStyle {
+                        weight: 650.,
+                        ..style
+                    })
+                    .color(t.on_ink),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .gap(space::S1)
+                    .child(
+                        icon(&icons::CLOCK, if m.short { 16. } else { 18. })
+                            .color(t.on_ink_2)
+                            .a11y_hidden(),
+                    )
+                    .child(
+                        text(format::ends_at(c.now, left))
+                            .font(style)
+                            .color(t.on_ink_2),
+                    ),
+            );
+    } else {
+        let take = if item.kind == Kind::Episode { 2 } else { 3 };
+        line = line.children(
+            c.facts(item)
                 .into_iter()
-                .map(|s| text(s).font(style).color(t.on_ink_2)),
+                .take(take)
+                .map(|s| text(s).font(style).color(t.on_ink)),
         );
+    }
     let badges = c.badges(item);
     if !badges.is_empty() {
         line = line.child(
@@ -209,41 +231,55 @@ fn facts(c: &Catalog, item: &Item, t: &Theme) -> El {
     line
 }
 
-/// A hero button at the window's size.
-fn sized<'a>(b: Button<'a>, m: &Metrics) -> Button<'a> {
-    if m.large_buttons { b.lg() } else { b }
-}
-
 /// Play, the secondary button and More.
 fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
-    let plays = c
-        .play_id(item)
-        .map(|id| (id, c.playable(item).unwrap_or(item).play_label()));
+    let size = if m.short { Size::Lg } else { Size::Xl };
     let info = info_target(c, item);
-    let mut buttons = row().key("home-hero-actions").gap(space::S2).items_center();
-    if let Some((id, label)) = plays {
+    let mut buttons = row().key("home-hero-actions").gap(space::S3).items_center();
+    if let Some(id) = c.play_id(item) {
+        let playable = c.playable(item).unwrap_or(item);
+        let spoken = playable.play_label();
+        // Keep the episode number in the accessible name. It is already
+        // visible just above the timeline when continuing an episode.
+        let label = if item.kind == Kind::Episode && playable.id == item.id {
+            if item.is_in_progress() {
+                "Resume"
+            } else {
+                "Play"
+            }
+        } else {
+            &spoken
+        };
         buttons = buttons.child(
-            sized(Button::new(&label).primary().icon(&icons::PLAY), m)
+            Button::new(label)
+                .primary()
+                .icon(&icons::PLAY)
+                .size(size)
                 .build(t)
+                .min_w(if m.short { 116. } else { 156. })
                 .key("home-hero-play")
+                .label(spoken)
                 .on_press(move |s: &mut State| s.go(Route::Player(id.clone()))),
         );
     }
-    let info_label = match info.kind {
-        Kind::Series => "Episodes",
-        _ => "More info",
+    let (info_label, glyph) = match info.kind {
+        Kind::Series => ("Episodes", &icons::LAYERS),
+        _ => ("More info", &icons::INFO),
     };
     let info_id = info.id.clone();
     buttons = buttons.child(
-        sized(Button::new(info_label).on_art(true), m)
+        Button::new(info_label)
+            .icon(glyph)
+            .size(size)
+            .on_art(true)
             .build(t)
             .key("home-hero-info")
             .on_press(move |s: &mut State| s.go(Route::Detail(info_id.clone()))),
     );
     let more = IconButton::new(&icons::MORE, "More actions")
         .tonal(true)
+        .size(size)
         .on_art(true);
-    let more = if m.large_buttons { more.lg() } else { more };
     buttons.child(
         kit::overlay::menu::trigger(more.build(t), MORE_MENU, false)
             .key(MORE_KEY)

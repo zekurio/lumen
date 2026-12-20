@@ -9,9 +9,13 @@ use crate::ui;
 const SIZE: (f32, f32) = (1280.0, 2400.0);
 
 fn runtime_on(route: Route) -> Runtime<State> {
+    runtime_at(route, SIZE)
+}
+
+fn runtime_at(route: Route, size: (f32, f32)) -> Runtime<State> {
     let mut s = State::demo();
     s.go(route);
-    let mut rt = Runtime::new(s, ui::view, SIZE, Env::default());
+    let mut rt = Runtime::new(s, ui::view, size, Env::default());
     rt.on_key = Some(app::on_key);
     rt.poll = Some(app::poll);
     rt.frame(0.0);
@@ -87,14 +91,14 @@ fn picking_a_season_shows_its_episodes() {
         .map(|e| e.id.clone())
         .collect();
     assert!(!eps.is_empty());
-    // Every episode of season 1 has a row, or sits in the folded line.
+    // Every season has its own strip of episode cards.
     let first_shown = eps.iter().any(|e| shown(&rt, &format!("detail-ep-{e}")));
     assert!(first_shown, "no row of season 1 shows");
     assert!(!shown(&rt, &format!("detail-ep-{BREAKWATER}")));
 }
 
 #[test]
-fn pressing_an_episode_row_opens_the_player_on_it() {
+fn pressing_an_episode_card_opens_the_player_on_it() {
     let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
     let ep = rt
         .state
@@ -110,25 +114,32 @@ fn pressing_an_episode_row_opens_the_player_on_it() {
 }
 
 #[test]
-fn showing_the_folded_episodes_lists_them() {
+fn a_season_is_a_horizontal_shelf_including_its_watched_run() {
     let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
-    let (first, _) = rt
-        .state
-        .catalog
-        .folded_watched(TIDEWATER_S2)
-        .expect("season 2 folds its watched run");
-    let first_id = rt
-        .state
-        .catalog
-        .episodes(TIDEWATER_S2)
-        .into_iter()
-        .find(|e| e.episode_number == Some(first))
-        .map(|e| e.id.clone())
-        .expect("the first folded episode");
-    assert!(!shown(&rt, &format!("detail-ep-{first_id}")));
-    click(&mut rt, "detail-fold-show");
-    assert!(shown(&rt, &format!("detail-ep-{first_id}")));
-    assert!(!shown(&rt, "detail-fold"));
+    for _ in 0..5 {
+        rt.frame(1. / 60.);
+    }
+    let episodes = rt.state.catalog.episodes(TIDEWATER_S2);
+    let rects: Vec<_> = episodes
+        .iter()
+        .map(|item| rt.presented(&format!("detail-ep-{}", item.id)).unwrap().0)
+        .collect();
+    assert!(
+        rects
+            .windows(2)
+            .all(|pair| pair[0][0] < pair[1][0] && (pair[0][1] - pair[1][1]).abs() < 1.)
+    );
+    let current = rt.presented(&format!("detail-ep-{BREAKWATER}")).unwrap().0;
+    assert!(
+        current[0] >= 0. && current[0] + current[2] <= SIZE.0,
+        "{current:?}"
+    );
+    click(&mut rt, "detail-episode-list-prev");
+    for _ in 0..60 {
+        rt.frame(1. / 60.);
+    }
+    let new_x = rt.presented(&format!("detail-ep-{BREAKWATER}")).unwrap().0[0];
+    assert!(new_x > current[0]);
 }
 
 #[test]
@@ -165,7 +176,7 @@ fn marking_as_watched_changes_the_catalogue() {
 }
 
 #[test]
-fn an_episode_row_marks_one_episode() {
+fn an_episode_card_marks_one_episode() {
     let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
     assert!(!rt.state.catalog.item(BREAKWATER).unwrap().is_played());
     click(&mut rt, &format!("detail-ep-watched-{BREAKWATER}"));
@@ -269,4 +280,207 @@ fn long_titles_step_down_and_never_truncate() {
     assert!(fit.style.size < font::DISPLAY_XL.size);
     let small = title_fit(long, 640.0, 592.0);
     assert!(small.style.size <= font::DISPLAY_M.size);
+}
+
+fn scroll_to(rt: &mut Runtime<State>, y: f32) {
+    rt.update(|_, tx| tx.scroll_to_instant(ui::shell::SCROLL_KEY, 0., y));
+    for _ in 0..4 {
+        rt.frame(1. / 60.);
+    }
+}
+
+#[test]
+fn pinned_actions_take_over_when_the_main_actions_reach_the_header() {
+    for size in [(640., 360.), (1268., 720.)] {
+        let mut rt = runtime_at(Route::Detail(TIDEWATER.into()), size);
+        let header = crate::theme::tok::size::HEADER;
+        let y = rt.presented("detail-play").unwrap().0[1];
+        assert!(!shown(&rt, "detail-pinned"));
+        scroll_to(&mut rt, y - header - 5.);
+        assert!(
+            !shown(&rt, "detail-pinned"),
+            "button still visible at {size:?}"
+        );
+        scroll_to(&mut rt, y - header + 5.);
+        let [x, top, w, h] = rt
+            .presented("detail-pinned")
+            .expect("the main button is partly under the navigation")
+            .0;
+        assert_eq!((x, top, w), (0., header, size.0));
+        assert!(h <= 66.);
+        let right = rt.presented("detail-pinned-favourite").unwrap().0;
+        assert!(right[0] + right[2] <= size.0 - ui::shell::margin(size.0) + 1.);
+        let ep = rt.state.catalog.item(BREAKWATER).unwrap();
+        let context = ep.player_subtitle().unwrap();
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_ref() == Some(&context))
+        );
+        let listed = rt.state.catalog.item(TIDEWATER).unwrap().user.in_watchlist;
+        let fav = rt.state.catalog.item(TIDEWATER).unwrap().user.is_favorite;
+        click(&mut rt, "detail-pinned-watchlist");
+        click(&mut rt, "detail-pinned-favourite");
+        let item = rt.state.catalog.item(TIDEWATER).unwrap();
+        assert_eq!(
+            (item.user.in_watchlist, item.user.is_favorite),
+            (!listed, !fav)
+        );
+        click(&mut rt, "detail-pinned-top");
+        for _ in 0..45 {
+            rt.frame(1. / 60.);
+        }
+        assert!(!shown(&rt, "detail-pinned"));
+        assert_eq!(shown_season(&rt), Some(2));
+        scroll_to(&mut rt, 550.);
+        click(&mut rt, "detail-pinned-play");
+        assert_eq!(rt.state.route, Route::Player(BREAKWATER.into()));
+    }
+}
+
+#[test]
+fn the_pinned_film_resumes_the_same_item_in_a_short_window() {
+    let film = super::tests_support::partly_watched_film(&State::demo());
+    let mut rt = runtime_at(Route::Detail(film.clone()), (640., 360.));
+    scroll_to(&mut rt, 900.);
+    click(&mut rt, "detail-pinned-play");
+    assert_eq!(rt.state.route, Route::Player(film));
+}
+
+#[test]
+fn a_short_film_page_keeps_resume_and_the_synopsis_clear_of_the_header() {
+    let film = super::tests_support::partly_watched_film(&State::demo());
+    let mut rt = runtime_at(Route::Detail(film.clone()), (640., 360.));
+    rt.update(|s, _| {
+        let version = s.catalog.item(BREAKWATER).unwrap().versions[0].clone();
+        let item = s.catalog.item_mut(&film).unwrap();
+        item.overview = Some("An evening at the drive-in.".into());
+        item.crew.clear();
+        item.cast.clear();
+        item.studios.clear();
+        item.networks.clear();
+        // This fixture has no optional shelves below the short synopsis.
+        item.genres.clear();
+        item.versions = vec![version.clone(), version];
+    });
+    rt.frame(0.);
+    scroll_to(&mut rt, 900.);
+    let [_, y, _, h] = rt
+        .presented("detail-pinned")
+        .expect("Resume stays available")
+        .0;
+    let overview = rt.presented("detail-overview").unwrap().0[1];
+    assert!(overview >= y + h, "the banner covers the synopsis");
+    click(&mut rt, "detail-pinned-play");
+    assert_eq!(rt.state.route, Route::Player(film));
+}
+
+#[test]
+fn the_star_sits_by_the_figures_on_the_year_line() {
+    for size in [(640., 360.), (1268., 720.)] {
+        let rt = runtime_at(Route::Detail(TIDEWATER.into()), size);
+        let elements = rt.elements();
+        let bounds = |text: &str| {
+            elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(text))
+                .expect(text)
+                .rect
+        };
+        let star = elements
+            .iter()
+            .find(|e| e.role == "icon" && e.path.contains("/detail-score/"))
+            .expect("rating star")
+            .rect;
+        let digits = bounds("8.4");
+        let year = bounds("2021 to 2024");
+        assert_eq!((digits[1], digits[3]), (year[1], year[3]));
+
+        // The middle of the visible figures is a little above the line box centre.
+        let centre = |r: [f32; 4]| r[1] + r[3] / 2.;
+        assert!((0.5..=1.).contains(&(centre(digits) - centre(star))));
+        assert!((0.0..=3.).contains(&(digits[0] - star[0] - star[2])));
+    }
+}
+
+#[test]
+fn the_first_rating_is_inline_and_credits_keep_their_case() {
+    for size in [(640., 360.), (1268., 720.)] {
+        let mut rt = runtime_at(Route::Detail(TIDEWATER.into()), size);
+        let facts = rt.presented("detail-facts").unwrap().0;
+        let score = rt.presented("detail-score").unwrap().0;
+        assert!((facts[1] - score[1]).abs() <= 2.);
+        let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        for word in [
+            "8.4",
+            "Starring",
+            "Leila Haddad, Tomasz Oren, Per Aaltonen",
+            "Studio",
+            "Grauwerk Film",
+        ] {
+            assert!(words.iter().any(|v| v == word), "{word}");
+        }
+        assert!(
+            !words
+                .iter()
+                .any(|v| matches!(v.as_str(), "IMDb" | "RT critics" | "TMDB" | "8.1"))
+        );
+        rt.update(|s, _| {
+            let item = s.catalog.item_mut(TIDEWATER).unwrap();
+            item.ratings[0].score = 86.5;
+            item.studios
+                .extend(["Second studio".into(), "Third studio".into()]);
+        });
+        rt.frame(0.);
+        let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(words.iter().any(|v| v == "8.7"));
+        assert!(words.iter().any(|v| v == "Grauwerk Film"));
+        rt.update(|s, _| s.catalog.item_mut(TIDEWATER).unwrap().ratings.clear());
+        rt.frame(0.);
+        assert!(!shown(&rt, "detail-score"));
+    }
+}
+
+#[test]
+fn change_version_only_appears_for_a_choice_of_files() {
+    let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
+    assert!(shown(&rt, "detail-version"));
+    assert!(!shown(&rt, "detail-version-change"));
+    rt.update(|s, _| {
+        let versions = &mut s.catalog.item_mut(BREAKWATER).unwrap().versions;
+        let mut second = versions[0].clone();
+        second.edition = Some("Theatrical".into());
+        versions.push(second);
+    });
+    rt.frame(0.);
+    click(&mut rt, "detail-version-change");
+    assert!(rt.state.menus.is(super::actions::VERSION_MENU));
+    assert!(rt.elements().iter().any(|e| {
+        e.text
+            .as_ref()
+            .is_some_and(|text| text.contains("Theatrical"))
+    }));
+}
+
+#[test]
+fn the_back_button_pops_each_title_even_after_scrolling() {
+    let mut rt = runtime_at(Route::Detail(TIDEWATER.into()), (1280., 720.));
+    rt.update(|s, _| s.go(Route::Detail("movie-salt-road".into())));
+    rt.frame(0.);
+    scroll_to(&mut rt, 900.);
+    click(&mut rt, "detail-back");
+    assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
+    click(&mut rt, "detail-back");
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn credits_and_recommendations_have_their_own_rows() {
+    let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
+    assert!(shown(&rt, "detail-person-0"));
+    assert!(shown(&rt, "detail-similar-0"));
+    click(&mut rt, "detail-similar-0");
+    assert!(matches!(&rt.state.route,Route::Detail(id) if id != TIDEWATER));
+    click(&mut rt, "detail-back");
+    assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
 }

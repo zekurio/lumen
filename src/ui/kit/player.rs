@@ -80,6 +80,7 @@ impl Track {
 /// Quality names follow the order offered by Silo, beginning with Auto.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
+    pub summary: String,
     pub qualities: Vec<String>,
     pub selected: usize,
     pub subtitle_scale: f32,
@@ -110,8 +111,6 @@ pub struct Playback {
     pub subtitle: Option<usize>,
     pub audio: Vec<Track>,
     pub audio_track: usize,
-    /// The playback plan's decision, such as "Direct play". `None` hides the pill.
-    pub route: Option<String>,
     pub plan: Option<Plan>,
     /// Technical badges in the top bar, such as "4K" and "HDR10".
     pub badges: Vec<String>,
@@ -143,7 +142,6 @@ impl Default for Playback {
             subtitle: None,
             audio: Vec::new(),
             audio_track: 0,
-            route: None,
             plan: None,
             badges: Vec::new(),
             has_previous: false,
@@ -259,8 +257,8 @@ impl Chrome {
         p.clamp(self.scrub.unwrap_or(p.position))
     }
 
-    /// The volume slider is open.
-    pub fn volume_open(&self) -> bool {
+    /// The speaker or volume rail has hover or focus.
+    pub fn volume_active(&self) -> bool {
         self.volume_hover || self.volume_focus
     }
 
@@ -335,8 +333,6 @@ pub enum Action {
     Fullscreen,
     /// The back arrow in the top bar.
     Back,
-    /// The playback plan pill.
-    ShowPlan,
     /// The subtitle list's "Search for subtitles".
     SubtitleSearch,
     /// The subtitle list's "Subtitle settings".

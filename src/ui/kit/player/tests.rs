@@ -13,13 +13,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = s.theme(cx.system_dark());
     let p = s.scratch.or(PLAYBACK, sample());
     let c = s.scratch.or(CHROME, Chrome::default());
-    chrome(&t, &p, &c, W, H, &demo_on())
+    let (w, h) = cx.window_size();
+    chrome(&t, &p, &c, w, h, &demo_on())
 }
 
 fn runtime() -> Runtime<State> {
+    runtime_at((W, H))
+}
+
+fn runtime_at(size: (f32, f32)) -> Runtime<State> {
     let mut s = State::default();
     setup(&mut s);
-    let mut rt = Runtime::new(s, view, (W, H), Env::default());
+    let mut rt = Runtime::new(s, view, size, Env::default());
     rt.frame(0.0);
     rt
 }
@@ -162,18 +167,81 @@ fn the_mute_icon_follows_the_level() {
 }
 
 #[test]
-fn the_volume_slider_opens_on_hover_and_takes_arrows() {
+fn hovering_volume_keeps_mute_and_the_rail_still() {
+    for size in [(W, H), (960., 540.), (640., 360.)] {
+        let mut rt = runtime_at(size);
+        let (x, y) = rt.find("mute").unwrap();
+        let slider = rt.presented("volume-slider").unwrap().0;
+        let next = if size.0 >= NARROW_BELOW {
+            "subtitles"
+        } else {
+            "more"
+        };
+        let buttons = rt.presented(next).unwrap().0;
+        assert!(slider[0] > x && slider[0] + slider[2] <= buttons[0]);
+        assert!(rt.find("time").unwrap().0 < x && buttons[0] + buttons[2] < size.0);
+        for pointer in [x, slider[0] + 8., x - 60.] {
+            rt.pointer_move(pointer, y);
+            for dt in [0., 0.05, 0.15] {
+                rt.frame(dt);
+                assert_eq!(rt.find("mute"), Some((x, y)));
+                assert_eq!(rt.presented("volume-slider").unwrap().0, slider);
+                assert_eq!(rt.presented(next).unwrap().0, buttons);
+            }
+            assert_eq!(
+                rt.state.scratch.or(CHROME, Chrome::default()).volume_hover,
+                pointer >= x
+            );
+        }
+    }
+}
+
+#[test]
+fn the_volume_slider_takes_drag_and_arrows() {
     let mut rt = runtime();
-    assert!(rt.find("volume-slider").is_none());
-    let (x, y) = rt.find("mute").expect("mute");
-    rt.pointer_move(x, y);
-    rt.frame(0.0);
-    assert!(rt.find("volume-slider").is_some());
+    let (x, y) = rt.find("volume-slider").unwrap();
+    rt.pointer_down(x, y);
+    rt.frame(0.);
+    assert!((playback(&rt).volume - 0.5).abs() < 1e-4);
+    rt.pointer_move(x + 54., y);
+    rt.pointer_up(x + 54., y);
+    rt.frame(0.);
+    assert_eq!(playback(&rt).volume, 1.);
     rt.focus_by_role("slider", "Volume");
     rt.frame(0.0);
-    let before = playback(&rt).volume;
+    press_key(&mut rt, Key::Left, false);
+    assert!((playback(&rt).volume - 0.95).abs() < 1e-4);
+    press_key(&mut rt, Key::Home, false);
+    assert_eq!(playback(&rt).volume, 0.);
     press_key(&mut rt, Key::Right, false);
-    assert!((playback(&rt).volume - (before + 0.05)).abs() < 1e-4);
+    assert_eq!(playback(&rt).volume, 0.05);
+}
+
+#[test]
+fn video_quality_opens_above_the_controls_at_both_widths() {
+    for size in [(W, H), (640., 360.)] {
+        let mut rt = runtime_at(size);
+        assert!(rt.find("plan").is_none());
+        assert!(rt.find("quality-summary").is_none());
+        if size.0 < NARROW_BELOW {
+            rt.click("more");
+            rt.click("more-quality");
+        } else {
+            assert_eq!(
+                rt.find("quality").unwrap().1,
+                rt.find("fullscreen").unwrap().1
+            );
+            rt.click("quality");
+        }
+        rt.frame(0.25);
+        let panel = rt.presented("player-list").unwrap().0;
+        let bar = rt.presented("control-bar").unwrap().0;
+        assert!((bar[1] - (panel[1] + panel[3])).abs() < 40.);
+        assert!(rt.find("quality-summary").is_some());
+        rt.click("quality-1");
+        assert!(log(&rt).contains(&Action::PickQuality(1)));
+        assert_eq!(rt.state.scratch.or(CHROME, Chrome::default()).open, None);
+    }
 }
 
 #[test]

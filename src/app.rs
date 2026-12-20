@@ -20,7 +20,7 @@ use crate::ui::screens::Screens;
 /// colour shows even in a theme with no tint of its own.
 const ARTWORK_TINT: f32 = 0.018;
 
-/// The Silo server korn talks to, as far as the window needs to know it.
+/// The server Lumen talks to, as far as the window needs to know it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Server {
     /// The address the user gave, such as `https://media.example.org`.
@@ -153,7 +153,7 @@ pub struct State {
     /// The loaded libmpv and its FFmpeg, or why the player core did not start.
     pub engine: Result<String, String>,
     pub appearance: Appearance,
-    /// Every theme the user can pick: the presets, then the files in `~/.config/korn/themes`.
+    /// Every theme the user can pick: the presets, then the files in `~/.config/lumen/themes`.
     pub themes: Vec<ThemeDef>,
     /// Theme files that could not be read, for Settings to show.
     pub theme_problems: Vec<Problem>,
@@ -164,8 +164,8 @@ pub struct State {
     pub connection: connection::Connection,
     pub jobs: jobs::Jobs,
     pub online: online::Online,
-    pub client: Option<crate::silo::Client>,
-    pub artwork: Option<crate::silo::Artwork>,
+    pub client: Option<crate::backend::Client>,
+    pub artwork: Option<crate::backend::Artwork>,
     pub player: Option<crate::player::Player>,
     pub stopping: Vec<crate::player::Player>,
     pub server: Option<Server>,
@@ -239,6 +239,7 @@ impl Default for State {
 impl State {
     /// The state as the user left it: their theme files and their saved Appearance settings.
     pub fn from_disk() -> State {
+        themefile::import_preferences();
         let mut state = State {
             connection: connection::Connection::load(),
             ..State::default()
@@ -350,6 +351,14 @@ impl State {
         }
     }
 
+    /// Direct links can open a title without a previous page.
+    pub fn back_or_home(&mut self) {
+        if !self.back() {
+            self.route = Route::Home;
+            self.shell.scrolled = false;
+        }
+    }
+
     /// A server that exists only on screen, for the debug galleries. The accent is the test
     /// server's.
     #[cfg(any(debug_assertions, test))]
@@ -359,8 +368,8 @@ impl State {
     }
 
     /// Fills the window with sample data: a server, a signed-in profile and the fixture
-    /// catalogue, opened on Home. The `--demo` flag, the start screen's demo button, the debug
-    /// scenes and the tests use it. Nothing here comes from a real server.
+    /// catalogue, opened on Home. The `--demo` flag, debug scenes
+    /// and tests use it. Nothing here comes from a real server.
     pub fn enter_demo(&mut self) {
         self.jobs.reset();
         self.online = online::Online::default();
@@ -452,14 +461,14 @@ impl State {
         state
     }
 
-    /// Debug builds read `KORN_THEME` (a theme name) and `KORN_MODE` (`dark`, `light` or
+    /// Debug builds read `LUMEN_THEME` (a theme name) and `LUMEN_MODE` (`dark`, `light` or
     /// `system`), so a headless render can show any scene in any theme.
     #[cfg(any(debug_assertions, test))]
     fn apply_env(&mut self) {
-        if let Ok(name) = std::env::var("KORN_THEME") {
+        if let Ok(name) = std::env::var("LUMEN_THEME") {
             self.use_theme(&name);
         }
-        match std::env::var("KORN_MODE").as_deref() {
+        match std::env::var("LUMEN_MODE").as_deref() {
             Ok("dark") => self.appearance.mode = Mode::Dark,
             Ok("light") => self.appearance.mode = Mode::Light,
             Ok("system") => self.appearance.mode = Mode::System,
@@ -507,7 +516,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         if now - *at >= 1.0 {
             if let Err(error) = themefile::save_appearance(path, &s.appearance) {
-                eprintln!("korn: could not save {}: {error}", path.display());
+                eprintln!("lumen: could not save {}: {error}", path.display());
             }
             *saved = s.appearance.clone();
             *at = now;

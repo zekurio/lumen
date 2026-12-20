@@ -3,12 +3,13 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use rune::{Color, El, Tx, memo};
+use rune::{Cx, El, Tx, memo};
 
 use crate::app::{Route, State};
-use crate::model::{Catalog, HomeSection, Item, Kind, SectionType};
-use crate::theme::Theme;
+use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
+use crate::theme::{Theme, tok::space};
 use crate::ui::kit::tile::{Mark, Shelf, Tile};
+use crate::ui::screens::cards;
 
 use super::layout::Metrics;
 
@@ -17,14 +18,21 @@ pub fn shelf_key(section_id: &str) -> String {
     format!("home-{section_id}")
 }
 
-/// Whether a section's tiles play when pressed, rather than open a page.
-fn plays(kind: &SectionType) -> bool {
+/// Queues use stills with episode information and a progress line.
+fn is_queue(kind: &SectionType) -> bool {
     matches!(kind, SectionType::ContinueWatching | SectionType::NextUp)
 }
 
-/// The shelves under the hero. The section that fed the hero alone is left out. `first_on_art`
-/// gives the first shelf's heading the night colours, as it starts on the hero's picture.
-pub fn shelves(c: &Catalog, hero: Option<&str>, t: &Theme, m: &Metrics, theme_rev: u64) -> Vec<El> {
+/// Omit a Featured row that would merely repeat the hero. A queue of
+/// playable stills shares the hero's dark backdrop through its lower edge.
+pub fn shelves(
+    c: &Catalog,
+    hero: Option<&str>,
+    t: &Theme,
+    m: &Metrics,
+    theme_rev: u64,
+    cx: &Cx<State>,
+) -> Vec<El> {
     let mut out = Vec::new();
     for section in c.home() {
         let only_hero = section.section.section_type == SectionType::Featured
@@ -33,7 +41,24 @@ pub fn shelves(c: &Catalog, hero: Option<&str>, t: &Theme, m: &Metrics, theme_re
             continue;
         }
         let first = out.is_empty();
-        out.push(shelf(c, &section, t, m, first, theme_rev).mt(m.section_gap));
+        let queue = is_queue(&section.section.section_type);
+        let layout = if queue {
+            m.for_queue(section.items.len())
+        } else {
+            *m
+        };
+        let row = shelf(c, &section, t, &layout, first, theme_rev, cx);
+        out.push(if first && queue {
+            row.fill(t.ink)
+                .pb(if m.short { space::S2 } else { space::S5 })
+        } else if first {
+            row.linear_gradient(
+                std::f32::consts::PI,
+                [(0., t.ink), (0.20, t.ink), (0.66, t.bg), (1., t.bg)],
+            )
+        } else {
+            row.mt(m.section_gap)
+        });
     }
     out
 }
@@ -52,6 +77,10 @@ fn version(section: &HomeSection<'_>, m: &Metrics, first: bool, theme_rev: u64) 
     for item in &section.items {
         item.id.hash(&mut h);
         item.title.hash(&mut h);
+        item.series_title.hash(&mut h);
+        item.play_content_id.hash(&mut h);
+        item.runtime_seconds.hash(&mut h);
+        item.card_quality.hash(&mut h);
         item.user.played.hash(&mut h);
         item.user.position_seconds.hash(&mut h);
         item.user.unplayed_count.hash(&mut h);
@@ -66,16 +95,14 @@ fn shelf(
     m: &Metrics,
     first: bool,
     theme_rev: u64,
+    cx: &Cx<State>,
 ) -> El {
     let key = shelf_key(&section.section.id);
+    let queue = is_queue(&section.section.section_type);
+    let tile_w = if queue { m.still_w } else { m.poster_w };
+    let paging = Shelf::directions(cx, &format!("{key}-0"), section.items.len(), tile_w);
     let v = version(section, m, first, theme_rev);
-    memo(key.clone(), v, || {
-        let playing = plays(&section.section.section_type);
-        let tiles = section
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| tile(c, item, playing, t, m).key(format!("{key}-{i}")));
+    memo(key.clone(), (v, paging), || {
         // The first shelf's heading sits on the hero's picture.
         let night;
         let head_theme = if first {
@@ -83,16 +110,27 @@ fn shelf(
                 fg: t.on_ink,
                 fg_2: t.on_ink_2,
                 fg_3: t.on_ink_2,
-                line: Color::WHITE.alpha(0.14),
-                line_2: Color::WHITE.alpha(0.22),
+                line: t.on_ink.alpha(0.14),
+                line_2: t.on_ink.alpha(0.22),
+                surface_2: t.on_ink.alpha(0.14),
+                surface_3: t.on_ink.alpha(0.22),
                 ..*t
             };
             &night
         } else {
             t
         };
+        // The play queue sits entirely over ink. Its hover ring must
+        // stay visible even when the library uses a light palette.
+        let tile_theme = if queue { head_theme } else { t };
+        let tiles = section
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| tile(c, item, queue, tile_theme, m, &format!("{key}-{i}")));
         let mut shelf = Shelf::new(&key, &section.section.title)
             .compact(m.compact)
+            .paging(paging)
             .tiles(tiles);
         if let Some(lib) = section.section.library_id.clone() {
             shelf =
@@ -102,57 +140,60 @@ fn shelf(
     })
 }
 
-/// One tile: a still with progress for what plays, a poster for films and series, a square for
-/// what is heard or read.
-fn tile(c: &Catalog, item: &Item, playing: bool, t: &Theme, m: &Metrics) -> El {
-    let (target, plays_it) = if playing {
-        (c.play_id(item).unwrap_or_else(|| item.id.clone()), true)
-    } else {
-        match item.kind {
-            Kind::Episode | Kind::Season => (
-                item.series_id.clone().unwrap_or_else(|| item.id.clone()),
-                false,
-            ),
-            _ => (item.id.clone(), false),
-        }
-    };
-    let built = if playing || item.kind == Kind::Episode {
+fn tile(c: &Catalog, item: &Item, queue: bool, t: &Theme, m: &Metrics, key: &str) -> El {
+    let tile = if queue {
         let picture = item.still.clone().unwrap_or_else(|| item.backdrop.clone());
-        let progress = item.progress();
-        let next_up = progress.is_none() && item.kind == Kind::Episode && !item.is_played();
-        let meta = if playing {
-            item.continue_line()
-        } else {
-            item.episode_code().unwrap_or_default()
-        };
+        let meta = item
+            .episode_code()
+            .map(|code| format!("{code} · {}", item.title));
+        let status = item
+            .remaining_seconds()
+            .map(format::remaining)
+            .or_else(|| (item.kind == Kind::Episode && !item.is_played()).then(|| "Next up".into()))
+            .unwrap_or_default();
         Tile::still(picture, item.heading())
+            .queue(status)
             .width(m.still_w)
-            .meta((!meta.is_empty()).then_some(meta))
-            .progress(progress)
-            .mark(if next_up && playing {
-                Some(Mark::label("Next up"))
-            } else {
-                mark(item)
-            })
-            .build(t)
+            .meta(meta)
     } else {
-        let tile = match item.kind {
-            Kind::Audiobook | Kind::Podcast => Tile::square(item.poster.clone(), &item.title),
-            _ => Tile::poster(item.poster.clone(), &item.title),
-        };
-        tile.width(m.poster_w)
-            .meta(item.year.map(|y| y.to_string()))
-            .progress(item.progress())
-            .mark(mark(item))
-            .build(t)
+        return poster(c, item, t, m.poster_w, key);
     };
-    built.on_press(move |s: &mut State| {
-        s.go(if plays_it {
-            Route::Player(target.clone())
-        } else {
-            Route::Detail(target.clone())
-        })
-    })
+    cards::build(
+        tile.progress(item.progress()).mark(mark(item)),
+        c,
+        item,
+        key,
+        t,
+    )
+}
+
+pub(in crate::ui::screens) fn poster(
+    c: &Catalog,
+    item: &Item,
+    t: &Theme,
+    width: f32,
+    key: &str,
+) -> El {
+    let tile = match item.kind {
+        Kind::Audiobook | Kind::Podcast => Tile::square(item.poster.clone(), &item.title),
+        _ => Tile::poster(item.poster.clone(), item.heading()),
+    };
+    let meta = match item.kind {
+        Kind::Episode => item
+            .episode_code()
+            .map(|code| format!("{code}  {}", item.title)),
+        _ => item.year.map(|y| y.to_string()),
+    };
+    cards::build(
+        tile.width(width)
+            .meta(meta)
+            .progress(item.progress())
+            .mark(mark(item)),
+        c,
+        item,
+        key,
+        t,
+    )
 }
 
 /// The grain when watched, the unplayed count on a series that has started.

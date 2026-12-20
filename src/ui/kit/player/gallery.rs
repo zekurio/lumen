@@ -69,8 +69,18 @@ pub(super) fn sample() -> Playback {
             Track::new("Deutsch", "5.1"),
         ],
         audio_track: 0,
-        plan: None,
-        route: Some("Direct play".into()),
+        plan: Some(super::Plan {
+            summary: "Direct play".into(),
+            qualities: vec![
+                "Auto".into(),
+                "Original".into(),
+                "1080p".into(),
+                "720p".into(),
+            ],
+            selected: 0,
+            subtitle_scale: 1.,
+            subtitle_search: true,
+        }),
         badges: vec!["4K".into(), "HDR10".into()],
         has_previous: true,
         has_next: true,
@@ -344,7 +354,7 @@ pub(super) fn gallery(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         kit::samples([
             caption(
                 t,
-                "Closed",
+                "At rest",
                 on_ink(t, controls::volume(t, &base, &rest, &none)),
             ),
             caption(
@@ -376,7 +386,7 @@ pub(super) fn gallery(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         kit::samples([
             caption(
                 t,
-                "Closed",
+                "At rest",
                 on_ink(t, controls::cluster(t, &base, &rest, &none)),
             ),
             caption(

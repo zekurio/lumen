@@ -28,6 +28,7 @@ pub enum Size {
     Sm,
     Md,
     Lg,
+    Xl,
 }
 
 impl Size {
@@ -36,6 +37,7 @@ impl Size {
             Size::Sm => size::CONTROL_SM,
             Size::Md => size::CONTROL,
             Size::Lg => size::CONTROL_LG,
+            Size::Xl => size::CONTROL_XL,
         }
     }
 }
@@ -235,7 +237,8 @@ impl<'a> Button<'a> {
         let (pad, gap, type_size, glyph) = match self.size {
             Size::Sm => (space::S3, 6.0, 13.0, 14.0),
             Size::Md => (14.0, space::S2, 14.0, 16.0),
-            Size::Lg => (20.0, 10.0, 15.0, 16.0),
+            Size::Lg => (20.0, space::S2, 16.0, 20.0),
+            Size::Xl => (space::S5, space::S2, 18., 22.),
         };
         let style = rune::TextStyle {
             size: type_size,
@@ -355,7 +358,12 @@ impl<'a> IconButton<'a> {
             look.hover_ink = ink;
         }
         let side = self.size.height();
-        let glyph = if self.size == Size::Lg { 20.0 } else { 16.0 };
+        let glyph = match self.size {
+            Size::Xl => 24.,
+            Size::Lg => 22.,
+            Size::Md => 18.,
+            Size::Sm => 16.,
+        };
         let el = row()
             .size(side, side)
             .center()

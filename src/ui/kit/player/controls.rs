@@ -195,9 +195,8 @@ pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnActio
     el
 }
 
-/// The mute button and the volume slider beside it. The slider opens while the pointer is on
-/// either or either has focus, which `on` hears as [`Action::VolumeHover`] and
-/// [`Action::VolumeFocus`].
+/// The speaker and rail stay put. Only the thumb and contrast change on
+/// hover or focus, so moving to mute never puts the rail under the pointer.
 pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
     let level = p.audible();
     let label = if p.muted { "Unmute" } else { "Mute" };
@@ -212,27 +211,25 @@ pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
         focus(s, Action::VolumeFocus(f), tx)
     });
     let hover = on.clone();
-    let mut el = row()
+    row()
         .key("volume")
         .gap(2.0)
         .items_center()
         .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
             hover(s, Action::VolumeHover(inside), tx)
         })
-        .child(mute);
-    if c.volume_open() {
-        el = el.child(slider(t, level, on));
-    }
-    el
+        .child(mute)
+        .child(slider(t, level, c.volume_active(), on))
 }
 
-fn slider(t: &Theme, level: f32, on: &OnAction) -> El {
+fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
+    const INSET: f32 = VOL_KNOB / 2.0;
     let x = level.clamp(0.0, 1.0) * VOL_W;
     let (on_drag, on_key, on_set, on_focus) = (on.clone(), on.clone(), on.clone(), on.clone());
-    let at = |x: f32| ((x - 4.0) / VOL_W).clamp(0.0, 1.0);
+    let at = |x: f32| ((x - INSET) / VOL_W).clamp(0.0, 1.0);
     let el = el()
         .key("volume-slider")
-        .size(VOL_W + 8.0, SIDE)
+        .size(VOL_W + 2.0 * INSET, SIDE)
         .role("slider")
         .label("Volume")
         .range_value(f64::from(level), 0.0, 1.0)
@@ -240,7 +237,6 @@ fn slider(t: &Theme, level: f32, on: &OnAction) -> El {
         .a11y_value(format!("{}%", (level * 100.0).round()))
         .focusable(true)
         .focus_ring_radius(radius::FULL)
-        .transition_motion(motion::SETTLE, motion::SNAP)
         .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
             on_drag(s, Action::SetVolume(at(d.x)), tx);
             if d.phase == Phase::Move {
@@ -266,9 +262,11 @@ fn slider(t: &Theme, level: f32, on: &OnAction) -> El {
         })
         .child(
             el().size(VOL_W, 4.0)
-                .absolute(4.0, (SIDE - 4.0) / 2.0)
+                .absolute(INSET, (SIDE - 4.0) / 2.0)
+                .opacity(if active { 1. } else { 0.72 })
+                .opacity_motion(motion::SNAP)
                 .radius(radius::FULL)
-                .fill(Color::WHITE.alpha(0.24))
+                .fill(t.on_ink.alpha(0.32))
                 .a11y_hidden()
                 .child(
                     el().size(x, 4.0)
@@ -279,7 +277,10 @@ fn slider(t: &Theme, level: f32, on: &OnAction) -> El {
         )
         .child(
             el().size(VOL_KNOB, VOL_KNOB)
-                .absolute(4.0 + x - VOL_KNOB / 2.0, (SIDE - VOL_KNOB) / 2.0)
+                .key("volume-thumb")
+                .absolute(x, (SIDE - VOL_KNOB) / 2.0)
+                .opacity(if active { 1. } else { 0. })
+                .opacity_motion(motion::SNAP)
                 .radius(radius::FULL)
                 .fill(t.on_ink)
                 .a11y_hidden(),
@@ -308,8 +309,7 @@ fn panel_button(
         .has_popup(rune::HasPopup::Menu)
 }
 
-/// Subtitles, audio, speed, chapters, picture in picture and fullscreen. The first four open
-/// their list through [`Action::Open`].
+/// Track and playback menus, followed by fullscreen.
 pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
     let speed_open = c.open == Some(Panel::Speed);
     let speed = dress(
@@ -357,7 +357,12 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
             panel_button(t, c, &icons::CHAPTERS, "Chapters", Panel::Chapters, on).key("chapters"),
         );
     }
-    if p.plan.is_none() {
+    if p.plan.is_some() {
+        el = el.child(
+            panel_button(t, c, &icons::SETTINGS, "Video quality", Panel::Quality, on)
+                .key("quality"),
+        );
+    } else {
         el = el.child(
             press(
                 button(t, &icons::PIP, "Picture in picture", false),

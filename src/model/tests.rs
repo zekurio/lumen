@@ -21,6 +21,22 @@ fn repeated_home_cards_keep_progress_only_within_the_same_response() {
         catalog.replace_home(vec![], vec![], pair);
         assert_eq!(catalog.item("one").unwrap().progress(), Some(0.25));
     }
+    let rows = vec![Section {
+        id: "watching".into(),
+        section_type: SectionType::ContinueWatching,
+        title: "Continue Watching".into(),
+        library_id: None,
+        item_ids: vec!["one".into()],
+        has_more: false,
+    }];
+    catalog.replace_home(
+        vec![],
+        rows.clone(),
+        vec![catalog.item("one").unwrap().clone()],
+    );
+    catalog.finish_home(rows.clone(), vec![added.clone()]);
+    assert_eq!(catalog.sections(), rows);
+    assert_eq!(catalog.item("one").unwrap().progress(), Some(0.25));
     catalog.replace_home(vec![], vec![], vec![added]);
     assert_eq!(catalog.item("one").unwrap().progress(), None);
 }
@@ -224,23 +240,21 @@ fn tidewater_matches_the_board() {
     let billing: Vec<(&str, Vec<&str>)> = c
         .billing(s)
         .into_iter()
-        .filter(|l| l.job != "directed by")
+        .filter(|l| l.job != "Directed by")
         .map(|l| (l.job, l.names))
         .collect();
     assert_eq!(
         billing,
         [
-            ("created by", vec!["Mara Lindqvist"]),
+            ("Created by", vec!["Mara Lindqvist"]),
             (
-                "starring",
+                "Starring",
                 vec!["Leila Haddad", "Tomasz Oren", "Per Aaltonen"]
             ),
-            ("music by", vec!["Ilse Brandt"]),
+            ("Music by", vec!["Ilse Brandt"]),
+            ("Studio", vec!["Grauwerk Film"]),
+            ("Network", vec!["Nordlicht"]),
         ]
-    );
-    assert_eq!(
-        s.studio_line().unwrap(),
-        "A Grauwerk Film production for Nordlicht"
     );
 
     let v = c.version(s).unwrap();
@@ -271,8 +285,6 @@ fn tidewater_season_two_matches_the_board() {
         format::season_progress(total, watched),
         "8 episodes, 6 watched"
     );
-    let (a, b) = c.folded_watched(TIDEWATER_S2).unwrap();
-    assert_eq!(format::folded_watched(a, b), "Episodes 1 to 5, watched");
 
     let eps = c.episodes(TIDEWATER_S2);
     assert_eq!(eps.len(), 9);
@@ -310,7 +322,7 @@ fn tidewater_season_two_matches_the_board() {
     assert!(eps[6].is_in_progress());
     assert!(!eps[7].is_played() && !eps[7].is_in_progress());
     assert!(eps[8].still.is_none());
-    assert_eq!(eps[8].overview_or_placeholder(), "No synopsis yet");
+    assert!(eps[8].overview.is_none());
     assert_eq!(eps[5].still.as_ref().unwrap().scene, Some(3));
     assert_eq!(eps[6].still.as_ref().unwrap().seed, "Tidewater 2x07");
     assert_eq!(eps[6].still.as_ref().unwrap().scene, Some(1));
@@ -516,7 +528,7 @@ fn sorting() {
     assert!(
         rated
             .windows(2)
-            .all(|w| w[1].sort_rating().is_none() || w[0].sort_rating() >= w[1].sort_rating())
+            .all(|w| w[1].rating().is_none() || w[0].rating() >= w[1].rating())
     );
 
     let long = c.library_items(MOVIES, &q(SortBy::Runtime, SortOrder::Descending));
@@ -664,8 +676,6 @@ fn formatting_matches_the_board() {
     assert_eq!(format::count(1, "season", "seasons"), "1 season");
     assert_eq!(format::season_progress(8, 6), "8 episodes, 6 watched");
     assert_eq!(format::season_progress(6, 0), "6 episodes");
-    assert_eq!(format::folded_watched(1, 5), "Episodes 1 to 5, watched");
-    assert_eq!(format::folded_watched(1, 1), "Episode 1, watched");
     assert_eq!(format::date(Date::new(2023, 2, 21)), "21 Feb 2023");
     assert_eq!(format::airs(Date::new(2023, 3, 14)), "Airs 14 March");
     assert_eq!(

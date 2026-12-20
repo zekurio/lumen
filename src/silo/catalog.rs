@@ -2,14 +2,16 @@
 //! summary is deliberately smaller than a detail and must not erase it when
 //! the same title subsequently arrives through search or another shelf.
 
+mod home;
+
 use serde::Deserialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{Artwork, Client, Error, Result};
+use crate::backend::{Change, FAVOURITES, WATCHLIST};
 use crate::model::{
-    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, Item, Kind, Library,
-    LibraryKind, Marker, MediaVersion, Rating, Section, SectionType, ShowStatus, SubtitleTrack,
-    UserData, VideoRange,
+    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, Item, Kind, Marker,
+    MediaVersion, Rating, ShowStatus, SubtitleTrack, UserData, VideoRange,
 };
 use crate::ui::picture::Picture;
 
@@ -26,31 +28,6 @@ struct Page {
     next_cursor: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct LibraryRow {
-    id: String,
-    name: String,
-    r#type: String,
-    sort_order: i32,
-}
-
-#[derive(Deserialize)]
-struct Sections {
-    sections: Vec<Shelf>,
-}
-
-#[derive(Deserialize)]
-struct Shelf {
-    id: Id,
-    section_type: String,
-    featured: bool,
-    title: String,
-    library_id: Option<Id>,
-    items: Vec<Card>,
-    total_count: u32,
-    has_more: Option<bool>,
-}
-
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Progress {
@@ -62,6 +39,13 @@ struct Progress {
     position_seconds: Option<f64>,
     duration_seconds: Option<f64>,
     last_file_id: Option<Id>,
+}
+
+#[derive(Deserialize)]
+struct Credit<T> {
+    #[serde(flatten)]
+    credit: T,
+    photo_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +67,8 @@ struct Card {
     show_status: Option<String>,
     content_rating: Option<String>,
     overview: Option<String>,
+    original_title: Option<String>,
+    tagline: Option<String>,
     poster_url: Option<String>,
     series_poster_url: Option<String>,
     backdrop_url: Option<String>,
@@ -108,9 +94,9 @@ struct Card {
     #[serde(default)]
     networks: Vec<String>,
     #[serde(default)]
-    cast: Vec<CastCredit>,
+    cast: Vec<Credit<CastCredit>>,
     #[serde(default)]
-    crew: Vec<CrewCredit>,
+    crew: Vec<Credit<CrewCredit>>,
     #[serde(default, alias = "files")]
     versions: Vec<Version>,
     intro: Option<Marker>,
@@ -311,11 +297,32 @@ impl Card {
         }
         item.content_rating = self.content_rating.filter(|v| !v.is_empty());
         item.overview = self.overview.filter(|v| !v.is_empty());
+        item.original_title = self
+            .original_title
+            .filter(|v| !v.trim().is_empty() && !v.trim().eq_ignore_ascii_case(item.title.trim()));
+        item.tagline = self.tagline.filter(|v| {
+            !v.trim().is_empty() && v != &item.title && Some(v) != item.overview.as_ref()
+        });
         item.studios = self.studios;
         item.networks = self.networks;
         item.genres = self.genres;
-        item.cast = self.cast;
-        item.crew = self.crew;
+        let photo = |url: String| (!url.trim().is_empty()).then(|| art.image(&url));
+        item.cast = self
+            .cast
+            .into_iter()
+            .map(|row| CastCredit {
+                photo: row.photo_url.and_then(photo),
+                ..row.credit
+            })
+            .collect();
+        item.crew = self
+            .crew
+            .into_iter()
+            .map(|row| CrewCredit {
+                photo: row.photo_url.and_then(photo),
+                ..row.credit
+            })
+            .collect();
         item.ratings = self.ratings;
         if item.ratings.is_empty() {
             for (name, value, percent) in [
@@ -331,7 +338,7 @@ impl Card {
                         } else {
                             format!("{n:.1}")
                         },
-                        score: if percent { n / 10. } else { n },
+                        score: if percent { n } else { n * 10. },
                     });
                 }
             }
@@ -423,16 +430,11 @@ impl Card {
             }
             .build(art, &self.title);
             version.video_range = video_range(&overlay.hdr.unwrap_or_default(), false);
+            item.card_quality = version.quality_labels();
             item.summary_badges = version.badges();
         }
         Some(item)
     }
-}
-
-pub struct Home {
-    pub libraries: Vec<Library>,
-    pub sections: Vec<Section>,
-    pub items: Vec<Item>,
 }
 
 pub struct Batch {
@@ -442,58 +444,6 @@ pub struct Batch {
 }
 
 impl Client {
-    pub fn home(&self, art: &Artwork) -> Result<Home> {
-        let rows: Rows<LibraryRow> = self.get(&["user", "libraries"], &[])?;
-        let libraries = rows
-            .items
-            .into_iter()
-            .map(|row| Library {
-                id: row.id,
-                name: row.name,
-                kind: LibraryKind::parse(&row.r#type),
-                sort_order: row.sort_order.max(0) as u32,
-                total_count: 0,
-            })
-            .collect();
-        let home: Sections = self.get(
-            &["home", "sections"],
-            &[("poster_width", "320"), ("backdrop_width", "1280")],
-        )?;
-        let mut sections = Vec::new();
-        let mut items = Vec::new();
-        for row in home.sections {
-            let section_type = match row.section_type.as_str() {
-                _ if row.featured => SectionType::Featured,
-                "continue_watching" => SectionType::ContinueWatching,
-                "next_up" => SectionType::NextUp,
-                "recently_added" => SectionType::RecentlyAdded,
-                _ => SectionType::Other(row.section_type),
-            };
-            let mut ids = Vec::new();
-            for card in row.items {
-                if let Some(item) =
-                    card.build(row.library_id.as_deref().unwrap_or_default(), art, None)
-                {
-                    ids.push(item.id.clone());
-                    items.push(item);
-                }
-            }
-            sections.push(Section {
-                id: row.id,
-                section_type,
-                title: row.title,
-                library_id: row.library_id,
-                has_more: row.has_more.unwrap_or(row.total_count as usize > ids.len()),
-                item_ids: ids,
-            });
-        }
-        Ok(Home {
-            libraries,
-            sections,
-            items,
-        })
-    }
-
     pub fn browse(
         &self,
         art: &Artwork,
@@ -550,8 +500,30 @@ impl Client {
         })
     }
 
+    /// Recommendations are profile-scoped, may span libraries and are
+    /// optional even when the title itself is accessible.
+    pub fn similar(&self, art: &Artwork, id: &str) -> Result<Vec<Item>> {
+        let page: Rows<Card> = self.get(
+            &["recommendations", "similar", id],
+            &[("poster_width", "320"), ("limit", "20")],
+        )?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(page
+            .items
+            .into_iter()
+            .filter(|c| {
+                !c.content_id.is_empty() && c.content_id != id && seen.insert(c.content_id.clone())
+            })
+            .filter_map(|c| c.build("", art, None))
+            .collect())
+    }
+
     pub fn detail(&self, art: &Artwork, id: &str, library: &str) -> Result<Vec<Item>> {
-        let mut query = vec![("poster_width", "500"), ("backdrop_width", "1920")];
+        let mut query = vec![
+            ("poster_width", "500"),
+            ("backdrop_width", "1920"),
+            ("photo_width", "240"),
+        ];
         if !library.is_empty() {
             query.push(("library_id", library));
         }
@@ -639,17 +611,6 @@ impl Client {
     }
 }
 
-pub const WATCHLIST: &str = "korn:watchlist";
-pub const FAVOURITES: &str = "korn:favorites";
-
-#[derive(Clone, Copy)]
-pub enum Change {
-    Watched(bool),
-    Favourite(bool),
-    Watchlist(bool),
-    ClearProgress,
-}
-
 impl Client {
     pub fn change(&self, id: &str, change: Change) -> Result<()> {
         use reqwest::Method;
@@ -672,5 +633,94 @@ impl Client {
             .pop()
             .extend(["item", id]);
         Ok(url.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::silo::test_server::Server;
+    use serde_json::json;
+
+    #[test]
+    fn a_title_has_portraits_and_independent_profile_recommendations() {
+        let server = Server::new(|target, headers, _| {
+            assert!(
+                headers
+                    .to_ascii_lowercase()
+                    .contains("x-profile-id: viewer")
+            );
+            let body = match target.split('?').next().unwrap() {
+                "/api/v2/catalog/items/film" => {
+                    assert!(target.contains("photo_width=240"));
+                    json!({"content_id":"film","title":"Film","type":"movie",
+                        "tagline":"At the drive-in.", "original_title":"Film",
+                        "cast":[{"person_id":"actor","name":"Alex","order":1,
+                            "character":"Sam", "photo_url":"/actor"}],
+                        "crew":[{"person_id":"director","name":"Kim","job":"Director",
+                            "photo_url":"/director"}]})
+                }
+                "/api/v2/recommendations/similar/film" => {
+                    assert!(target.contains("poster_width=320"));
+                    json!({"items":[
+                        {"content_id":"film","title":"Film","type":"movie"},
+                        {"content_id":"second","title":"Second","type":"movie",
+                            "overlay_summary":{"resolution":"1080p","audio":"Dolby Atmos"}},
+                        {"content_id":"second","title":"Second","type":"movie"},
+                        {"content_id":"third","title":"Third","type":"series",
+                            "overlay_summary":{"resolution":"2160p","audio":"aac"}}
+                    ]})
+                }
+                path => panic!("unexpected fetch of {path}"),
+            };
+            (200, serde_json::to_vec(&body).unwrap())
+        });
+        let client = Client::new(&server.url(), "device".into())
+            .unwrap()
+            .as_profile("viewer", None);
+        let art = Artwork::new(&client);
+        let detail = client.detail(&art, "film", "movies").unwrap();
+        let film = &detail[0];
+        assert!(film.cast[0].photo.is_some() && film.crew[0].photo.is_some());
+        assert_eq!(film.cast[0].character, "Sam");
+        assert_eq!(film.crew[0].job, "Director");
+        assert_eq!(film.tagline.as_deref(), Some("At the drive-in."));
+        assert!(film.original_title.is_none());
+        let cards = client.similar(&art, "film").unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].id, "second");
+        assert_eq!(cards[0].quality_labels(), ["1080P", "ATMOS"]);
+        assert_eq!(cards[1].quality_labels(), ["4K", "AAC"]);
+        assert!(cards.iter().all(|i| i.versions.is_empty()));
+    }
+
+    #[test]
+    fn normalizes_native_scores_and_legacy_columns_on_the_same_ten_point_scale() {
+        let client = Client::new("http://127.0.0.1", "device".into()).unwrap();
+        let art = Artwork::new(&client);
+        let score = |data: serde_json::Value| {
+            let mut item = json!({"content_id":"movie", "type":"movie", "title":"Film"});
+            item.as_object_mut()
+                .unwrap()
+                .extend(data.as_object().unwrap().clone());
+            serde_json::from_value::<Card>(item)
+                .unwrap()
+                .build("", &art, None)
+                .unwrap()
+                .rating()
+        };
+        let native = json!({"ratings":[
+            {"source":"tmdb","name":"TMDB","display":"8.7","score":87.0},
+            {"source":"rt_critic","name":"RT","display":"96%","score":96.0}
+        ],"rating_imdb":6.2});
+        assert_eq!(score(native), Some(8.7));
+        assert_eq!(
+            score(json!({"ratings":[{"name":"RT","display":"7%","score":7.0}]})),
+            Some(0.7)
+        );
+        assert_eq!(score(json!({"rating_tmdb":8.7})), Some(8.7));
+        assert_eq!(score(json!({"rating_rt_critic":87})), Some(8.7));
+        assert_eq!(score(json!({"rating_imdb":8.7})), Some(8.7));
+        assert_eq!(score(json!({})), None);
     }
 }

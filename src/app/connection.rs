@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct Connection {
+    #[serde(default)]
+    pub backend: crate::backend::Backend,
     pub device: String,
     #[serde(default)]
     pub playback: crate::player::Preferences,
@@ -22,6 +24,7 @@ pub struct Connection {
 impl Default for Connection {
     fn default() -> Self {
         Self {
+            backend: Default::default(),
             device: uuid::Uuid::new_v4().to_string(),
             playback: Default::default(),
             server: None,
@@ -66,7 +69,29 @@ impl Connection {
             .and_then(|()| std::fs::write(&tmp, value))
             .and_then(|()| std::fs::rename(tmp, path))
         {
-            eprintln!("korn: could not save connection settings: {e}");
+            eprintln!("lumen: could not save connection settings: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::Backend;
+
+    #[test]
+    fn existing_devices_default_to_silo_and_persist_their_backend() {
+        let previous =
+            "device = 'stable-id'\nserver = 'https://media.example.org'\nsigned_out = true";
+        let saved: Connection = toml::from_str(previous).unwrap();
+        assert_eq!(saved.backend, Backend::Silo);
+        assert!(saved.signed_out);
+        let text = toml::to_string(&saved).unwrap();
+        assert!(text.contains("backend = \"silo\""));
+        let loaded: Connection = toml::from_str(&text).unwrap();
+        assert_eq!(loaded.device, "stable-id");
+        assert!(loaded.signed_out);
+        // Never reinterpret another backend's saved login as Silo.
+        assert!(toml::from_str::<Connection>(&text.replace("\"silo\"", "\"other\"")).is_err());
     }
 }

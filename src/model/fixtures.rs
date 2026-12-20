@@ -27,6 +27,7 @@ pub const HOME_VIDEOS: &str = "lib-home-videos";
 pub const TIDEWATER: &str = "series-tidewater";
 /// Tidewater S2 E7, "The Breakwater": the home hero and the item in the player.
 pub const BREAKWATER: &str = "tidewater-s02e07";
+#[cfg(any(debug_assertions, test))]
 #[cfg(test)]
 pub const TIDEWATER_S2: &str = "tidewater-s02";
 /// A film with a title long enough to need two type steps down.
@@ -64,8 +65,7 @@ fn libraries() -> Vec<Library> {
             total_count,
         };
     vec![
-        // The board's header: Movies, Series, Anime, Audiobooks, then more than eight names in
-        // all, so the last two land behind More.
+        // Enough names to exercise overflow at common window sizes.
         lib(MOVIES, "Movies", LibraryKind::Movies, 1, 1204),
         lib(SERIES, "Series", LibraryKind::Series, 2, 5),
         lib(ANIME, "Anime", LibraryKind::Series, 3, 2),
@@ -157,6 +157,7 @@ fn profiles() -> Vec<Profile> {
     let p = |id: &str, name: &str, hue: f32, is_primary, is_child, has_pin| Profile {
         id: id.to_owned(),
         name: name.to_owned(),
+        avatar_url: None,
         hue,
         is_primary,
         is_child,
@@ -197,6 +198,7 @@ fn cast(list: &[(&str, &str)]) -> Vec<CastCredit> {
     list.iter()
         .enumerate()
         .map(|(i, (name, character))| CastCredit {
+            photo: None,
             person_id: person(name),
             name: (*name).to_owned(),
             character: (*character).to_owned(),
@@ -208,6 +210,7 @@ fn cast(list: &[(&str, &str)]) -> Vec<CastCredit> {
 fn crew(list: &[(&str, &str)]) -> Vec<CrewCredit> {
     list.iter()
         .map(|(job, name)| CrewCredit {
+            photo: None,
             person_id: person(name),
             name: (*name).to_owned(),
             job: (*job).to_owned(),
@@ -215,11 +218,11 @@ fn crew(list: &[(&str, &str)]) -> Vec<CrewCredit> {
         .collect()
 }
 
-fn rating(name: &str, display: &str, score: f32) -> Rating {
+fn rating(name: &str, display: &str, out_of_ten: f32) -> Rating {
     Rating {
         name: name.to_owned(),
         display: display.to_owned(),
-        score,
+        score: out_of_ten * 10.,
     }
 }
 
@@ -440,7 +443,7 @@ fn movies(items: &mut Vec<Item>) {
             .map(|g| (*g).to_owned())
             .collect();
         item.overview = (year.is_some())
-            .then(|| format!("{title} is a fictional film made up for korn's design boards."));
+            .then(|| format!("{title} is a fictional film made up for Lumen's design boards."));
         item.ratings = if year.is_some() {
             ratings(5.8 + (i * 3 % 30) as f32 / 10.0)
         } else {
@@ -890,7 +893,7 @@ fn plain_series(
     s.genres = genres.iter().map(|g| (*g).to_owned()).collect();
     s.content_rating = Some("FSK 12".into());
     s.overview = Some(format!(
-        "{title} is a fictional series made up for korn's design boards."
+        "{title} is a fictional series made up for Lumen's design boards."
     ));
     s.ratings = ratings(7.4);
     s.show_status = Some(if years.1.is_some() {
@@ -1186,7 +1189,7 @@ fn books_and_shows(items: &mut Vec<Item>) {
             }
             .to_owned(),
         ];
-        item.overview = Some(format!("{title} is made up for korn's design boards."));
+        item.overview = Some(format!("{title} is made up for Lumen's design boards."));
         item.user.played = played;
         items.push(item);
     }

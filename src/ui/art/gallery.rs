@@ -139,7 +139,7 @@ pub fn gallery(_s: &State, t: &Theme, _cx: &mut Cx<State>) -> El {
     let scenes = kit::samples((0u8..6).map(|n| {
         captioned(
             t,
-            framed(t, &Picture::poster("korn").scene(n), 136.0, 204.0, [])
+            framed(t, &Picture::poster("Lumen").scene(n), 136.0, 204.0, [])
                 .key(format!("scene-{n}")),
             SCENES[n as usize],
         )

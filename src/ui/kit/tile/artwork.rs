@@ -1,16 +1,16 @@
-//! Artwork tiles: poster, still and square. Square because you look at them: radius `R2`, no
-//! border. Hover is a ring and a 2% scale, keyboard focus the focus ring.
+//! Artwork tiles: poster, still and square. Square because you look at them: radius `R3`, no
+//! border. Hover is a hairline and a slight scale, keyboard focus the focus ring.
 
-use rune::{El, col, el, icon, row};
+use rune::{El, TextStyle, col, el, icon, row, text};
 
-use super::caption::caption;
+use super::caption;
 use super::mark::{Mark, seen};
 use crate::theme::{
     Theme,
-    tok::{motion, radius, space},
+    tok::{motion, radius},
 };
 use crate::ui::picture::Picture;
-use crate::ui::{icons, kit};
+use crate::ui::{font, icons, kit};
 
 /// The shape of a tile's artwork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,18 +40,24 @@ pub enum Pose {
     /// As the tile is at rest. Hover and focus still work.
     #[default]
     Live,
-    /// Drawn hovered: the ring and the 2% scale.
+    /// Drawn hovered: the ring and a slight scale.
     Hovered,
     /// Drawn with keyboard focus: the focus ring.
     Focused,
 }
 
 /// The gap between the artwork's edge and the marks on it.
-const INSET: f32 = 6.0;
+const INSET: f32 = 8.;
 /// The hover ring's width, outside the artwork.
-const RING: f32 = 2.0;
+const RING: f32 = 1.0;
 
-/// An artwork tile with its optional caption. It is one press target: attach `.on_press(..)`
+enum Caption {
+    Below,
+    Queue(String),
+    Hidden,
+}
+
+/// An artwork tile with its optional caption. Attach `.on_press(..)`
 /// and a `.key(..)` to what `build` returns.
 #[must_use]
 pub struct Tile {
@@ -63,8 +69,9 @@ pub struct Tile {
     progress: Option<f32>,
     mark: Option<Mark>,
     badges: Vec<String>,
-    caption: bool,
-    reveal: bool,
+    caption: Caption,
+    reveal: Option<El>,
+    more: Option<El>,
     pose: Pose,
 }
 
@@ -76,7 +83,7 @@ impl Tile {
             picture,
             shape,
             width: match shape {
-                Shape::Poster => 136.0,
+                Shape::Poster => super::POSTER_W,
                 Shape::Still => 216.0,
                 Shape::Square => 160.0,
             },
@@ -85,8 +92,9 @@ impl Tile {
             progress: None,
             mark: None,
             badges: Vec::new(),
-            caption: true,
-            reveal: false,
+            caption: Caption::Below,
+            reveal: None,
+            more: None,
             pose: Pose::Live,
         }
     }
@@ -134,14 +142,29 @@ impl Tile {
 
     /// Show the title and metadata under the artwork. On by default.
     pub fn caption(mut self, caption: bool) -> Self {
-        self.caption = caption;
+        self.caption = if caption {
+            Caption::Below
+        } else {
+            Caption::Hidden
+        };
         self
     }
 
-    /// On hover, lay a scrim over the lower part with a play button and the badges, as the
-    /// library grid does. The corner badges hide while it shows.
-    pub fn reveal(mut self, reveal: bool) -> Self {
-        self.reveal = reveal;
+    /// Show the episode line and its status below a landscape image.
+    pub fn queue(mut self, status: String) -> Self {
+        self.caption = Caption::Queue(status);
+        self
+    }
+
+    /// A separate play button in the centre of hovered artwork.
+    pub fn reveal(mut self, play: El) -> Self {
+        self.reveal = Some(play);
+        self
+    }
+
+    /// Other actions sit in the bottom right corner of the artwork.
+    pub fn more(mut self, button: El) -> Self {
+        self.more = Some(button);
         self
     }
 
@@ -155,6 +178,11 @@ impl Tile {
     pub fn spoken(&self) -> String {
         let mut parts = vec![self.title.clone()];
         parts.extend(self.meta.clone());
+        if let Caption::Queue(status) = &self.caption
+            && !status.is_empty()
+        {
+            parts.push(status.clone());
+        }
         parts.extend(self.mark.as_ref().map(Mark::spoken));
         if let Some(p) = self.progress {
             parts.push(format!("{}% played", (p.clamp(0.0, 1.0) * 100.0).round()));
@@ -176,15 +204,14 @@ impl Tile {
         };
         let mut frame = el()
             .size(w, h)
-            .radius(radius::R2)
+            .radius(radius::R3)
             .fill(t.surface_2)
-            .clip_rounded(radius::R2)
+            .clip_rounded(radius::R3)
             .a11y_hidden()
             .child(picture.el(t, w, h).a11y_hidden());
 
-        // The reveal scrim sits under the marks.
-        if self.reveal {
-            frame = frame.child(reveal(t, w, h, &self.badges, hovered));
+        if self.reveal.is_some() || self.more.is_some() {
+            frame = frame.child(reveal(t, w, h, hovered, self.reveal, self.more));
         }
         if let Some(p) = self.progress {
             frame = frame.child(
@@ -193,22 +220,17 @@ impl Tile {
                     .child(kit::progress(t, p).a11y_hidden()),
             );
         }
-        let lead_mark = self.mark.as_ref().filter(|m| m.leads());
-        if !self.badges.is_empty() || lead_mark.is_some() {
-            let mut corner = row().absolute(INSET, INSET).gap(4.0).items_center();
-            if let Some(mark) = lead_mark {
-                corner = corner.child(seen(t, mark));
-            }
-            let mut badges = row().gap(4.0).items_center();
-            for b in &self.badges {
-                badges = badges.child(over_art_badge(t, b));
-            }
-            if self.reveal {
-                badges = badges.group_opacity(if hovered { 0.0 } else { 1.0 }, 0.0);
-                badges = badges.group_motion(motion::SNAP, motion::SNAP);
-            }
-            corner = corner.child(badges);
-            frame = frame.child(corner);
+        if !self.badges.is_empty() {
+            frame = frame.child(
+                col()
+                    .absolute(INSET, INSET)
+                    .items_start()
+                    .gap(2.)
+                    .children(self.badges.iter().map(|b| over_art_badge(t, b))),
+            );
+        }
+        if let Some(mark) = self.mark.as_ref().filter(|m| m.leads()) {
+            frame = frame.child(seen(t, mark).absolute(INSET, INSET));
         }
         if let Some(mark) = self.mark.as_ref().filter(|m| !m.leads()) {
             // Absolute from the right: the pill's width depends on its content, so a row the
@@ -226,8 +248,8 @@ impl Tile {
         let ring = el()
             .absolute(-RING, -RING)
             .size(w + 2.0 * RING, h + 2.0 * RING)
-            .radius(radius::R2 + RING)
-            .border(RING, t.fg)
+            .radius(radius::R3 + RING)
+            .border(RING, t.fg.alpha(0.35))
             .a11y_hidden();
         let ring = if hovered {
             ring
@@ -238,22 +260,22 @@ impl Tile {
 
         let mut art = el()
             .size(w, h)
-            .radius(radius::R2)
+            .radius(radius::R3)
             .child(frame)
             .child(ring)
             .focus_ring(2.0, 2.0, t.accent_text)
-            .focus_ring_radius(radius::R2 + 4.0);
+            .focus_ring_radius(radius::R3 + 4.0);
         art = if hovered {
-            art.scale(1.02)
+            art.scale(1.012)
         } else {
-            art.group_scale(1.02)
+            art.group_scale(1.012)
                 .group_motion(motion::SETTLE, motion::SETTLE)
         };
         if self.pose == Pose::Focused {
             art = art.outline(2.0, 2.0, t.accent_text);
         }
 
-        let mut tile = col()
+        let tile = col()
             .w(w)
             .role("button")
             .label(label)
@@ -261,64 +283,82 @@ impl Tile {
             .hover_group_pointer()
             .press_scale(0.98)
             .child(art);
-        if self.caption {
-            tile = tile.child(caption(t, &self.title, self.meta.as_deref(), w));
+        match self.caption {
+            Caption::Below => tile.child(caption::caption(t, &self.title, self.meta.as_deref(), w)),
+            Caption::Queue(status) => tile.child(caption::queue(
+                t,
+                &self.title,
+                self.meta.as_deref(),
+                &status,
+                w,
+            )),
+            Caption::Hidden => tile,
         }
-        tile
     }
 }
 
 /// A technical badge over artwork: `kit::Badge` in its over-artwork look, on the scrim.
 pub fn over_art_badge(t: &Theme, label: &str) -> El {
-    kit::Badge::new(label)
-        .on_art(true)
-        .build(t)
-        .fill(t.scrim)
+    row()
+        .h(17.)
+        .px(6.)
+        .max_w(96.)
+        .center()
+        .radius(radius::FULL)
+        .fill(t.ink.alpha(0.72))
+        .border(1., t.on_ink.alpha(0.2))
+        .child(
+            text(label.to_owned())
+                .font(TextStyle {
+                    tracking: 0.65,
+                    ..TextStyle::new(11., 600.).family(font::TEXT).lh(14.)
+                })
+                .color(t.on_ink)
+                .truncate()
+                .shrink()
+                .min_w(0.),
+        )
         .a11y_hidden()
 }
 
-/// The library's hover reveal: a scrim over the lower 60% with the play button and the badges.
-fn reveal(t: &Theme, w: f32, h: f32, badges: &[String], shown: bool) -> El {
-    let top = h * 0.4;
-    let fade = |a: f32| t.ink.alpha(a);
-    let mut body = col()
-        .absolute(0.0, top)
-        .size(w, h - top)
-        .items_center()
-        .justify_end()
-        .gap(space::S3)
-        .pb(10.0)
+/// The play affordance inside a larger press target. The target still
+/// handles keyboard focus and the rest of the artwork opens the item.
+pub fn play_button(t: &Theme, small: bool) -> El {
+    let (side, glyph) = if small { (36., 20.) } else { (44., 22.) };
+    row()
+        .size(side, side)
+        .center()
+        .radius(radius::FULL)
+        .fill(t.accent)
+        .shadow(2., 8., t.ink.alpha(0.35))
+        .hover_scale(1.08)
+        .press_scale(0.96)
+        .hover_motion(motion::SNAP, motion::SNAP)
+        .child(icon(&icons::PLAY, glyph).color(t.on_accent))
+}
+
+/// The artwork stays visible behind both controls. Only the buttons
+/// themselves act on a press. The rest falls through to the tile.
+fn reveal(t: &Theme, w: f32, h: f32, shown: bool, play: Option<El>, more: Option<El>) -> El {
+    let overlay = el()
+        .absolute(0., 0.)
+        .size(w, h)
+        .center()
         .linear_gradient(
-            0.0,
+            0.,
             [
-                (0.0, fade(0.97)),
-                (0.34, fade(0.94)),
-                (0.62, fade(0.7)),
-                (1.0, fade(0.0)),
+                (0., t.ink.alpha(0.44)),
+                (0.32, t.ink.alpha(0.08)),
+                (1., t.ink.alpha(0.04)),
             ],
         )
-        .a11y_hidden()
-        .child(
-            row()
-                .size(40.0, 40.0)
-                .center()
-                .radius(radius::FULL)
-                .fill(t.accent)
-                .child(icon(&icons::PLAY, 16.0).color(t.on_accent).ml(2.0)),
-        );
-    if !badges.is_empty() {
-        body = body.child(
-            row().gap(4.0).children(
-                badges
-                    .iter()
-                    .map(|b| kit::Badge::new(b).on_art(true).build(t).a11y_hidden()),
-            ),
-        );
-    }
+        .children(play)
+        .children(more.map(|b| b.absolute(w - 46., h - 48.)));
     if shown {
-        body
+        overlay
     } else {
-        body.group_opacity(0.0, 1.0)
+        overlay
+            .group_opacity(0., 1.)
             .group_motion(motion::SNAP, motion::SNAP)
     }
 }

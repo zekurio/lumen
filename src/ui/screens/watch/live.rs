@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use super::{Action, Playback, corner, drag_band, finish, leave, player, routed};
 use crate::app::{State, online};
+use crate::backend::{Error, playback::Replan};
 use crate::player::{Command, Player, Request, Update};
-use crate::silo::{Error, playback::Replan};
 use crate::theme::{Theme, tok::space};
 use crate::ui::{
     font, icons,
@@ -82,7 +82,12 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             .catalog
             .item(&id)
             .map(|i| i.library_id.clone())
-            .filter(|id| !id.starts_with("korn:"))
+            .filter(|id| {
+                !matches!(
+                    id.as_str(),
+                    crate::backend::WATCHLIST | crate::backend::FAVOURITES
+                )
+            })
             .unwrap_or_default();
         let request = Request {
             library,
@@ -209,6 +214,10 @@ pub(super) fn plan(s: &State) -> Option<player::Plan> {
         });
     }
     Some(player::Plan {
+        summary: match info.active.as_deref() {
+            Some(active) if active != "original" => format!("{} · {active}", info.method.label()),
+            _ => info.method.label().into(),
+        },
         qualities,
         selected,
         subtitle_scale: s.connection.playback.subtitle_scale,
@@ -236,7 +245,13 @@ pub(super) fn send(s: &mut State, action: &Action, p: &Playback) {
         Action::PickSubtitle(index) => {
             let stored = index.and_then(|i| {
                 let version = s.catalog.item(&player.id)?.versions.first()?;
-                let id = version.subtitle_tracks.get(i)?.stored_id.clone()?;
+                let id = player
+                    .info
+                    .as_ref()?
+                    .subtitle_tracks
+                    .get(i)?
+                    .stored_id
+                    .clone()?;
                 Some(Replan::StoredSubtitle {
                     file: version.file_id.clone(),
                     id,

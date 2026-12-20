@@ -1,7 +1,7 @@
-//! A series' seasons and episodes, `.sc-seasons` and `.sc-eps`: the season picker with the
-//! season's tally, the folded line for the watched run, and one row per episode.
+//! The selected season in viewing order. Keep watched episodes reachable
+//! on the left and open the row at the current episode.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{Cx, El, Tx, col, el, icon, row, text};
 
 use super::Target;
 use super::actions;
@@ -9,22 +9,25 @@ use crate::app::{Route, State, online};
 use crate::model::{Availability, Item, format};
 use crate::theme::{
     Theme,
-    tok::{size, space},
+    tok::{motion, radius, size, space},
 };
 use crate::ui::font;
+use crate::ui::kit;
 use crate::ui::kit::Button;
-use crate::ui::kit::IconButton;
 use crate::ui::kit::controls::Segmented;
 use crate::ui::kit::overlay::Toast;
-use crate::ui::kit::tile::{Lead, ListRow, Mark, folded, rows};
+use crate::ui::kit::tile::{Shelf, play_button};
 use crate::ui::{icons, picture::Picture};
 
-pub fn section(s: &State, t: &Theme, target: &Target, width: f32, m: f32) -> El {
+pub fn section(s: &State, t: &Theme, target: &Target, cx: &Cx<State>) -> El {
+    let width = cx.window_width();
+    let m = crate::ui::shell::margin(width);
+    let compact = width < size::COMPACT_BELOW;
     let series = target.item;
     let seasons = s.catalog.seasons(&series.id);
-    let mut out = col().key("detail-episodes").w_full().px(m).mt(28.0);
+    let out = col().key("detail-episodes").w_full().mt(space::S5);
     let Some(season) = target.season else {
-        return out.child(
+        return out.px(m).child(
             text("No episodes yet. They show here once the server has them.")
                 .font(font::BODY)
                 .color(t.fg_3),
@@ -52,184 +55,240 @@ pub fn section(s: &State, t: &Theme, target: &Target, width: f32, m: f32) -> El 
         })
         .build(t);
 
-    let picker = if labels.len() as f32 * 96. > width - 2. * m {
-        row().w_full().scroll_x().child(picker)
-    } else {
-        picker
-    };
     let load = online::season_state(s, &season.id);
     let (total, watched) = s.catalog.season_tally(&season.id);
-    let tally = text(match load {
+    let tally = match load {
         Some(Ok(())) => "Loading episodes…".to_owned(),
         Some(Err(_)) => String::new(),
         None => format::season_progress(total, watched),
-    })
-    .key("detail-tally")
-    .font(font::num(font::SMALL))
-    .color(t.fg_3);
-    out = out.child(
-        row()
-            .key("detail-season-bar")
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .gaps(space::S2, space::S4)
-            .mb(10.0)
-            .child(picker)
-            .child(tally),
-    );
-    match load {
-        Some(Ok(())) => out,
-        Some(Err(message)) => out.child(
-            row()
-                .key("episodes-error")
-                .role("alert")
-                .items_center()
-                .gap(space::S3)
-                .child(
-                    text(message.to_owned())
-                        .wrap()
-                        .shrink()
-                        .font(font::BODY)
-                        .color(t.fg_2),
-                )
-                .child(
-                    Button::new("Try again")
-                        .build(t)
-                        .key("episodes-retry")
-                        .on_press(online::retry_season),
-                ),
-        ),
-        None => out.child(list(s, t, series, season, width)),
-    }
-}
-
-/// The rows of one season, with the watched run folded unless it was opened.
-fn list(s: &State, t: &Theme, series: &Item, season: &Item, width: f32) -> El {
-    let compact = width < size::COMPACT_BELOW;
-    let episodes = s.catalog.episodes(&season.id);
-    let next = s.catalog.play_id(series);
-    let unfolded = s.screens.detail.unfolded.contains(&season.id);
-    let fold = if unfolded {
-        None
-    } else {
-        s.catalog.folded_watched(&season.id)
     };
-
-    let mut items: Vec<(El, bool)> = Vec::new();
-    if let Some((first, last)) = fold {
-        let season_id = season.id.clone();
-        let show = Button::new("Show")
-            .quiet()
-            .sm()
-            .trailing(&icons::CHEVRON_DOWN)
-            .build(t)
-            .key("detail-fold-show")
-            .expanded(false)
-            .on_press(move |s: &mut State| {
-                s.screens.detail.unfolded.insert(season_id.clone());
-            });
-        let line = format::folded_watched(first, last);
-        let fold_row = if compact {
-            // The kit's fold leaves room for a wide still. A compact row has a narrow one.
-            row()
-                .w_full()
-                .gap(space::S4)
-                .items_center()
-                .px(space::S3)
-                .py(space::S2)
-                .child(el().w(22.0 + space::S4 + 112.0).a11y_hidden())
-                .child(
-                    text(line)
-                        .font(font::SMALL)
-                        .color(t.fg_3)
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .wrap(),
-                )
-                .child(show)
-        } else {
-            folded(t, &line, show)
+    let mut controls = row()
+        .key("detail-season-bar")
+        .items_center()
+        .min_w(0.)
+        .shrink()
+        .gap(space::S4);
+    let room = width - 2. * m - 190.;
+    if names.len() as f32 * 94. > room {
+        controls = controls.child(row().w(room).scroll_x().child(picker));
+    } else {
+        controls = controls.child(picker);
+    }
+    if !tally.is_empty() && (names.len() as f32 * 94. + 165. <= room || load.is_some()) {
+        controls = controls.child(
+            text(tally)
+                .font(font::num(font::BODY))
+                .color(t.fg_3)
+                .key("detail-tally")
+                .truncate()
+                .shrink(),
+        );
+    }
+    let mut shelf = Shelf::new("detail-episode-list", "Episodes")
+        .compact(compact)
+        .controls(controls);
+    if let Some(state) = load {
+        let header = out.child(shelf.build(t));
+        return match state {
+            Ok(()) => header,
+            Err(message) => header.child(
+                row()
+                    .key("episodes-error")
+                    .role("alert")
+                    .px(m)
+                    .items_center()
+                    .gap(space::S3)
+                    .child(
+                        text(message.to_owned())
+                            .wrap()
+                            .shrink()
+                            .font(font::BODY)
+                            .color(t.fg_2),
+                    )
+                    .child(
+                        Button::new("Try again")
+                            .build(t)
+                            .key("episodes-retry")
+                            .on_press(online::retry_season),
+                    ),
+            ),
         };
-        items.push((fold_row.key("detail-fold"), false));
     }
-    for ep in episodes {
-        let n = ep.episode_number.unwrap_or(0);
-        if fold.is_some_and(|(first, last)| n >= first && n <= last) {
-            continue;
-        }
-        let current = next.as_deref() == Some(ep.id.as_str());
-        items.push((episode_row(t, ep, current, compact), current));
-    }
-    el().key("detail-episode-list")
-        .w_full()
-        .mx(-space::S3)
-        .child(rows(t, items))
+
+    let episodes = s.catalog.episodes(&season.id);
+    let Some(first) = episodes.first() else {
+        return out.child(shelf.build(t)).child(
+            text("No episodes in this season yet.")
+                .font(font::BODY)
+                .color(t.fg_3)
+                .ml(m),
+        );
+    };
+    let gap = if compact { space::S3 } else { space::S4 };
+    let span = width - 2. * m + gap;
+    let count = (span / 312.).round().max(2.);
+    let w = span / count - gap;
+    let next = s.catalog.play_id(series);
+    let selected = episodes
+        .iter()
+        .position(|ep| ep.id == target.route_id)
+        .or_else(|| episodes.iter().position(|ep| Some(&ep.id) == next.as_ref()))
+        .unwrap_or(0);
+    let x = (w + gap) * selected.saturating_sub(1) as f32;
+    shelf = shelf
+        .paging(Shelf::directions(
+            cx,
+            &format!("detail-ep-{}", first.id),
+            episodes.len(),
+            w,
+        ))
+        .tiles(
+            episodes
+                .into_iter()
+                .map(|ep| episode(t, ep, Some(&ep.id) == next.as_ref(), w)),
+        );
+    out.child(
+        col()
+            .w_full()
+            .key(format!("season-{}", season.id))
+            .child(shelf.build(t))
+            .on_mount(move |_: &mut State, tx: &mut Tx| {
+                tx.scroll_to_instant("detail-episode-list-row", x, 0.);
+            }),
+    )
 }
 
-/// One episode as a row of the list. Pressing it plays the episode.
-fn episode_row(t: &Theme, ep: &Item, current: bool, compact: bool) -> El {
-    let upcoming = ep.availability != Availability::Available;
-    let lead = if upcoming {
-        Lead::Upcoming
-    } else {
-        Lead::Still(ep.still.clone().unwrap_or_else(|| Picture::still(&ep.id)))
+fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
+    let h = w * 9. / 16.;
+    let playable = ep.availability == Availability::Available;
+    let title = match ep.episode_number {
+        Some(number) => format!("{number}. {}", ep.title),
+        None => ep.title.clone(),
     };
-    let mark = if ep.is_played() {
-        Some(Mark::Watched)
-    } else if current && !ep.is_in_progress() {
-        Some(Mark::label("Next up"))
-    } else {
-        None
-    };
-    let mut end = vec![ep.row_length()];
-    end.extend(ep.row_date());
-    let left = ep
-        .remaining_seconds()
-        .map(format::remaining)
-        .filter(|_| ep.is_in_progress());
-    let mut r = ListRow::new(&ep.title)
-        .lead(lead)
-        .synopsis(ep.overview_or_placeholder().to_owned())
-        .end(end)
-        .left(left)
-        .progress(ep.progress())
-        .mark(mark)
-        .current(current)
-        .compact(compact);
-    if let Some(n) = ep.episode_number {
-        r = r.number(n);
-    }
-    if !upcoming {
-        let id = ep.id.clone();
+    let facts = [Some(ep.row_length()), ep.row_date()]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ·  ");
+    let picture = ep.still.clone().unwrap_or_else(|| Picture::still(&ep.id));
+    let mut image = el()
+        .size(w, h)
+        .clip_rounded(radius::R3)
+        .radius(radius::R3)
+        .fill(t.surface_2)
+        .child(picture.el(t, w, h).a11y_hidden());
+    if playable {
         let played = ep.is_played();
-        r = r.actions([IconButton::new(
-            &icons::CHECK,
-            if played {
-                "Mark as unwatched"
+        let id = ep.id.clone();
+        let label = if played {
+            "Mark as unwatched"
+        } else {
+            "Mark as watched"
+        };
+        let status = row()
+            .key(format!("detail-ep-watched-{id}"))
+            .absolute(w - 40., 8.)
+            .size(32., 32.)
+            .center()
+            .role("button")
+            .label(label)
+            .help(label)
+            .focusable(true)
+            .radius(radius::FULL)
+            .fill(if played { t.accent } else { t.scrim })
+            .hover_scale(1.08)
+            .press_scale(0.95)
+            .child(icon(&icons::CHECK, 18.).color(if played { t.on_accent } else { t.on_ink }))
+            .group_opacity(if played { 1. } else { 0. }, 1.)
+            .group_motion(motion::SNAP, motion::SNAP)
+            .on_press(move |s: &mut State, tx: &mut Tx| actions::toggle_episode(s, &id, tx));
+        image = image
+            .child(
+                el().absolute(0., 0.)
+                    .size(w, h)
+                    .center()
+                    .fill(t.ink.alpha(0.23))
+                    .child(play_button(t, false))
+                    .a11y_hidden()
+                    .group_opacity(0., 1.)
+                    .group_motion(motion::SNAP, motion::SNAP),
+            )
+            .child(kit::focus_ring(status, t));
+        if current && !played {
+            let label = if ep.is_in_progress() {
+                "Continue"
             } else {
-                "Mark as watched"
-            },
-        )
-        .sm()
-        .on(played)
-        .build(t)
-        .key(format!("detail-ep-watched-{}", ep.id))
-        .on_press(move |s: &mut State, tx: &mut Tx| actions::toggle_episode(s, &id, tx))]);
+                "Next up"
+            };
+            image = image.child(
+                row()
+                    .absolute(8., 8.)
+                    .h(24.)
+                    .px(10.)
+                    .center()
+                    .radius(radius::FULL)
+                    .fill(t.accent)
+                    .child(text(label).font(font::STRONG).color(t.on_accent)),
+            );
+        }
+        if let Some(progress) = ep.progress() {
+            image = image.child(
+                el().absolute(8., h - 11.)
+                    .w(w - 16.)
+                    .child(kit::progress(t, progress)),
+            );
+        }
     }
-    let id = ep.id.clone();
-    let row = r.build(t).key(format!("detail-ep-{}", ep.id));
-    if upcoming {
+    let mut card = col()
+        .key(format!("detail-ep-{}", ep.id))
+        .w(w)
+        .hover_group()
+        .role("button")
+        .label(format!("{title}, {facts}"))
+        .focusable(true)
+        .radius(radius::R3)
+        .child(image)
+        .child(
+            text(title.clone())
+                .w_full()
+                .mt(space::S2)
+                .font(font::BODY_L.lh(21.))
+                .color(t.fg)
+                .truncate()
+                .help_when_truncated(title),
+        )
+        .child(
+            text(facts)
+                .w_full()
+                .font(font::num(font::BODY))
+                .color(t.fg_3)
+                .truncate(),
+        );
+    if let Some(synopsis) = &ep.overview {
+        card = card.child(
+            text(synopsis.clone())
+                .w_full()
+                .mt(space::S1)
+                .font(font::BODY)
+                .color(t.fg_2)
+                .wrap()
+                .max_lines(2)
+                .help_when_truncated(synopsis.clone()),
+        );
+    }
+    let card = kit::focus_ring(card, t);
+    if playable {
+        let id = ep.id.clone();
+        card.on_press(move |s: &mut State| s.go(Route::Player(id.clone())))
+    } else {
         let message = if ep.availability == Availability::Upcoming {
             format!("This episode is not out yet. {}.", ep.row_length())
         } else {
             "This episode is missing from the library.".to_owned()
         };
-        row.on_press(move |s: &mut State, tx: &mut Tx| {
-            s.toasts.push(Toast::new(message.clone()), tx);
+        card.on_press(move |s: &mut State, tx: &mut Tx| {
+            s.toasts.push(Toast::new(message.clone()), tx)
         })
-    } else {
-        row.on_press(move |s: &mut State| s.go(Route::Player(id.clone())))
     }
 }

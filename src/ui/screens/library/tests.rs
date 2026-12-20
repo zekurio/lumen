@@ -4,16 +4,20 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::{shown, tile_key, toolbar};
 use crate::app::{self, Route, State};
-use crate::model::fixtures::{MOVIES, SERIES};
+use crate::model::fixtures::{BOOKS, MOVIES, SERIES};
 use crate::ui;
 use crate::ui::kit::overlay::menu::item_key;
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
 
 fn runtime(library: &str) -> Runtime<State> {
+    runtime_at(library, SIZE)
+}
+
+fn runtime_at(library: &str, size: (f32, f32)) -> Runtime<State> {
     let mut s = State::demo();
     s.route = Route::Library(library.into());
-    let mut rt = Runtime::new(s, ui::view, SIZE, Env::default());
+    let mut rt = Runtime::new(s, ui::view, size, Env::default());
     rt.poll = Some(app::poll);
     rt.on_key = Some(app::on_key);
     rt.frame(0.0);
@@ -44,6 +48,85 @@ fn ids(rt: &Runtime<State>, library: &str) -> Vec<String> {
         .into_iter()
         .map(|i| i.id.clone())
         .collect()
+}
+
+#[test]
+fn the_play_circle_and_its_shortcut_play_the_selected_movie() {
+    for (list, keyboard) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut rt = runtime(MOVIES);
+        if list {
+            click(&mut rt, "library-layout-1");
+            assert!(rt.state.screens.library.kept(MOVIES).list);
+        }
+        let id = ids(&rt, MOVIES)[0].clone();
+        if keyboard {
+            // The layout switch is a radio group. Arrows select a mode
+            // there, and Tab leaves the group for the first title.
+            press(&mut rt, if list { Key::Tab } else { Key::Down });
+            assert_eq!(rt.presented_focus_key(), Some(tile_key(&id).as_str()));
+            press(&mut rt, Key::Text("p".into()));
+        } else {
+            let (x, y) = rt.find(&tile_key(&id)).unwrap();
+            rt.pointer_move(x, y);
+            step(&mut rt);
+            click(&mut rt, &format!("{}-play", tile_key(&id)));
+        }
+        assert_eq!(
+            rt.state.route,
+            Route::Player(id.clone()),
+            "list {list}, keyboard {keyboard}"
+        );
+        rt.update(|s, _| {
+            s.back();
+        });
+        step(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(tile_key(&id).as_str()));
+        rt.update(move |_, tx| assert_eq!(tx.focus_visible(), keyboard));
+    }
+}
+
+#[test]
+fn enter_opens_the_focused_title_and_back_keeps_the_keyboard_outline() {
+    for list in [false, true] {
+        let mut rt = runtime(MOVIES);
+        if list {
+            click(&mut rt, "library-layout-1");
+        }
+        let id = ids(&rt, MOVIES)[0].clone();
+        press(&mut rt, if list { Key::Tab } else { Key::Down });
+        assert_eq!(rt.presented_focus_key(), Some(tile_key(&id).as_str()));
+        assert!(rt.find("library-shortcuts").is_some());
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.route, Route::Detail(id.clone()));
+        rt.update(|s, _| {
+            s.back();
+        });
+        step(&mut rt);
+        assert_eq!(rt.presented_focus_key(), Some(tile_key(&id).as_str()));
+        rt.update(|_, tx| assert!(tx.focus_visible()));
+    }
+}
+
+#[test]
+fn shortcuts_fit_the_gap_and_only_advertise_available_actions() {
+    for (library, size, details, play) in [
+        (MOVIES, SIZE, true, true),
+        (BOOKS, SIZE, true, false),
+        (MOVIES, (640., 360.), false, false),
+    ] {
+        let mut rt = runtime_at(library, size);
+        assert!(rt.find("library-shortcuts").is_none());
+        // On very short windows the toolbar scrolls up with the posters.
+        let (x, _) = rt.find("library-layout-0").unwrap();
+        press(&mut rt, Key::Down);
+        assert_eq!(rt.find("library-layout-0").unwrap().0, x);
+        assert_eq!(rt.find("library-shortcuts").is_some(), details);
+        assert_eq!(rt.find("library-play-shortcut").is_some(), play);
+        if library == BOOKS {
+            press(&mut rt, Key::Text("p".into()));
+            assert_eq!(rt.state.route, Route::Library(BOOKS.into()));
+        }
+    }
 }
 
 #[test]
@@ -137,7 +220,11 @@ fn arrow_keys_move_between_tiles() {
     press(&mut rt, Key::Right);
     assert_eq!(rt.presented_focus_key(), Some(tile_key(&all[1]).as_str()));
     press(&mut rt, Key::Down);
-    let cols = 8;
+    let cols = 6;
+    let above = rt.find(&tile_key(&all[1])).unwrap();
+    let below = rt.find(&tile_key(&all[1 + cols])).unwrap();
+    assert_eq!(above.0, below.0);
+    assert!(above.1 < below.1);
     assert_eq!(
         rt.presented_focus_key(),
         Some(tile_key(&all[1 + cols]).as_str())
@@ -162,7 +249,7 @@ fn the_query_and_the_scroll_survive_opening_an_item() {
     for _ in 0..2 {
         press(&mut rt, Key::Down);
     }
-    let target = all[16].clone();
+    let target = all[2 * 6].clone();
     let key = tile_key(&target);
     assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
     let (_, y) = rt.find(&key).expect("the focused tile is built");
