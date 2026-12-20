@@ -111,7 +111,8 @@ impl Shell {
 
 /// Keys no focused control and no page took, window-wide. True when the key was used.
 ///
-/// Ctrl K focuses search, Alt Left goes back, Escape closes an open menu or the jump list.
+/// Cmd+K / Ctrl+K focuses search, Cmd+[ / Cmd+Left / Alt+Left goes back, Escape closes an open
+/// menu or the jump list.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     // Search needs a catalogue, so the shortcut waits for a profile.
     let signed_in = s.session == Session::SignedIn;
@@ -119,14 +120,14 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         search::focus(s, tx);
         return true;
     }
+    if crate::ui::kit::controls::kbd::is_back_shortcut(key) {
+        if s.back() {
+            s.shell.close_search(true);
+        }
+        return true;
+    }
     let plain = !(key.mods.ctrl || key.mods.cmd || key.mods.shift || key.mods.logo);
     match &key.key {
-        Key::Left if key.mods.alt && plain => {
-            if s.back() {
-                s.shell.close_search(true);
-            }
-            true
-        }
         Key::Escape if !key.mods.alt && plain => {
             if s.menus.menu.is_some() {
                 s.menus.close();
@@ -168,10 +169,10 @@ pub fn margin(window_width: f32) -> f32 {
 #[cfg(any(debug_assertions, test))]
 pub const SCENES: &[crate::app::Scene] = scenes::SCENES;
 
-/// Minimise, maximise and close, for a page that draws its own top bar. Empty where the
-/// window manager draws none.
-pub fn window_buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool) -> El {
-    bar::window_buttons(t, cx, on_art, false)
+/// Minimise, maximise and close, for a page that draws its own top bar. `None` where native
+/// controls or the window manager handle them.
+pub fn window_buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool) -> Option<El> {
+    bar::buttons(t, cx, on_art, false)
 }
 
 /// The window: the header, the page under or below it, and the page's overlays on top.
@@ -193,12 +194,13 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         _ => bar::header(s, t, cx, !solid),
     };
 
+    let top_inset = cx.chrome_insets().top;
     let body = if page.own_scroll {
         page.body.grow(1.0).min_h(0.0)
     } else {
         let mut content = col().w_full().child(page.body);
         if page.chrome == Chrome::OverArt {
-            content = content.child(fold_watch(page.hero));
+            content = content.child(fold_watch(page.hero, top_inset));
         }
         col()
             .key(SCROLL_KEY)
@@ -247,10 +249,13 @@ fn slot_key(route: &Route) -> String {
 /// A line as tall as the hero. The intersection margin excludes the header once. While any of
 /// it shows below the header the bar stays clear; once it has scrolled under, the bar turns
 /// solid.
-fn fold_watch(hero: f32) -> El {
-    let spec = IntersectionSpec::new()
-        .root(SCROLL_KEY)
-        .root_margin([-size::HEADER, 0.0, 0.0, 0.0]);
+fn fold_watch(hero: f32, top_inset: f32) -> El {
+    let spec = IntersectionSpec::new().root(SCROLL_KEY).root_margin([
+        -(size::HEADER + top_inset),
+        0.0,
+        0.0,
+        0.0,
+    ]);
     el().key("header-fold")
         .absolute(0.0, 0.0)
         .w(1.0)

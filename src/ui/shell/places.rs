@@ -4,7 +4,6 @@
 use rune::{Color, Current, Cx, El, Icon, Tx, col, el, icon, row, text};
 
 use super::bar::{self, Look};
-use super::margin;
 use crate::app::{Route, State};
 use crate::model::{Library, LibraryKind};
 use crate::theme::{
@@ -57,13 +56,24 @@ fn link_width(name: &str, on: bool) -> f32 {
 
 /// How many library names fit in a bar this wide, beside `right` points of search, bell,
 /// avatar and window buttons. `None` below 960, where the places fold into one button.
+#[cfg(test)]
 pub fn shown(width: f32, names: &[(&str, bool)], home_on: bool, right: f32) -> Option<usize> {
+    shown_with_leading(width, super::margin(width), names, home_on, right)
+}
+
+pub fn shown_with_leading(
+    width: f32,
+    left_pad: f32,
+    names: &[(&str, bool)],
+    home_on: bool,
+    right: f32,
+) -> Option<usize> {
     if width < size::COMPACT_BELOW {
         return None;
     }
-    // The margin, the mark's press target less the 4 it reaches past the margin, a gap and
-    // the nav's own 14.
-    let left = margin(width) + 28.0 + 4.0 + 14.0;
+    // The leading padding, the mark's press target less the 4 it reaches past the margin, a gap
+    // and the nav's own 14.
+    let left = left_pad + 28.0 + 4.0 + 14.0;
     let more = text_width("More", false) + 4.0 + 16.0 + 20.0 + 2.0;
     let room = width - left - link_width("Home", home_on) - 2.0 - 16.0 - right;
     let mut used = 0.;
@@ -141,6 +151,7 @@ fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
 /// How many names the bar shows for this window and state. `None` when folded.
 pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
     let width = cx.window_width();
+    let left_pad = bar::leading_pad(width, cx.chrome_insets());
     let current = super::current_place(s);
     let libs = libraries(s);
     let names: Vec<(&str, bool)> = libs
@@ -148,7 +159,13 @@ pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
         .map(|l| (l.name.as_str(), current.as_deref() == Some(l.id.as_str())))
         .collect();
     let right = bar::right_width(s, cx, true);
-    shown(width, &names, current.as_deref() == Some(HOME), right)
+    shown_with_leading(
+        width,
+        left_pad,
+        &names,
+        current.as_deref() == Some(HOME),
+        right,
+    )
 }
 
 /// The places in the bar: names and More, or the folded button.

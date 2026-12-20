@@ -258,7 +258,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 /// nothing focused, an arrow key puts focus on the first tile, and Down does the same from the
 /// bar above the grid.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if key.mods.cmd || key.mods.alt || key.mods.ctrl || key.mods.shift {
+    if key.mods.cmd || key.mods.alt || key.mods.ctrl || key.mods.shift || key.mods.logo {
         return false;
     }
     if matches!(&key.key, Key::Text(letter) if letter == "p")

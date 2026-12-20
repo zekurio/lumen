@@ -410,16 +410,17 @@ fn server(s: &State, t: &Theme, mut body: El) -> El {
 }
 
 fn shortcuts(t: &Theme, mut body: El) -> El {
+    use crate::ui::kit::controls::kbd;
     for (i, (action, keys)) in [
-        ("Search", "Ctrl K"),
-        ("Go back", "Alt ←"),
+        ("Search", kbd::SEARCH_SHORTCUT),
+        ("Go back", kbd::BACK_SHORTCUT),
         ("Open focused item", "Enter"),
         ("Play focused library title", "P"),
         ("Play or pause", "Space / K"),
         ("Back or forward 10 seconds", "← / →"),
         ("Volume", "↑ / ↓"),
         ("Mute", "M"),
-        ("Fullscreen", "F"),
+        ("Fullscreen", kbd::FULLSCREEN_SHORTCUT),
         ("Audio tracks", "A"),
         ("Subtitles", "C"),
         ("Skip intro or credits", "S"),

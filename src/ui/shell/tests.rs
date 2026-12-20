@@ -276,6 +276,23 @@ fn alt_left_goes_back() {
 }
 
 #[test]
+fn cmd_bracket_and_cmd_left_go_back() {
+    let mut rt = runtime(1280.0);
+    let mac_cmd = Mods {
+        cmd: true,
+        logo: true,
+        ..Mods::default()
+    };
+    click(&mut rt, &places::key(fixtures::MOVIES));
+    press(&mut rt, Key::Command('['), mac_cmd);
+    assert_eq!(rt.state.route, Route::Home);
+
+    click(&mut rt, &places::key(fixtures::SERIES));
+    press(&mut rt, Key::Left, mac_cmd);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
 fn escape_closes_an_open_menu() {
     let mut rt = runtime(1280.0);
     click(&mut rt, bar::AVATAR);
@@ -287,7 +304,80 @@ fn escape_closes_an_open_menu() {
 fn the_window_buttons_are_there() {
     let rt = runtime(1280.0);
     for k in ["window-minimize", "window-maximize", "window-close"] {
-        assert!(shown(&rt, k), "{k}");
+        if cfg!(target_os = "macos") {
+            assert!(
+                !shown(&rt, k),
+                "{k} hidden when native macOS controls own chrome"
+            );
+        } else {
+            assert!(shown(&rt, k), "{k}");
+        }
+    }
+}
+
+#[test]
+fn chrome_insets_offset_header_guest_and_bare_and_hide_custom_buttons() {
+    let mut insets = rune::ChromeInsets::default();
+    insets.leading = 78.0;
+
+    // Signed-in header reserves leading inset and hides custom window buttons.
+    let mut rt = runtime(1280.0);
+    let baseline_home = rt.presented(bar::HOME_MARK).expect("home mark").0;
+    let baseline_header = rt.presented("header").expect("header").0;
+    rt.set_chrome_insets(insets);
+    rt.frame(0.5);
+    let inset_home = rt.presented(bar::HOME_MARK).expect("home mark").0;
+    assert!(
+        inset_home[0] >= insets.leading,
+        "home mark x={} must clear leading inset {}",
+        inset_home[0],
+        insets.leading
+    );
+    assert!(inset_home[0] > baseline_home[0]);
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(!shown(&rt, k), "{k} hidden with leading inset");
+    }
+
+    // Revealed macOS full-screen menu bar pushes the header band down.
+    let mut fs_insets = rune::ChromeInsets::default();
+    fs_insets.top = 36.0;
+    rt.set_chrome_insets(fs_insets);
+    rt.frame(0.5);
+    let shifted_header = rt.presented("header").expect("header").0;
+    assert!(
+        (shifted_header[1] - (baseline_header[1] + 36.0)).abs() < 1.0,
+        "expected header y near {}, got {}",
+        baseline_header[1] + 36.0,
+        shifted_header[1]
+    );
+
+    // Guest header (Settings opened while signed out).
+    let mut guest_rt = Runtime::new(State::default(), ui::view, (1280.0, 720.0), Env::default());
+    guest_rt.update(|s, _| s.go(Route::Settings(app::SettingsPane::Appearance)));
+    guest_rt.frame(0.5);
+    let base_back = guest_rt.presented(bar::GUEST_BACK).expect("guest back").0;
+    guest_rt.set_chrome_insets(insets);
+    guest_rt.frame(0.5);
+    let inset_back = guest_rt.presented(bar::GUEST_BACK).expect("guest back").0;
+    assert!(inset_back[0] >= insets.leading);
+    assert!(inset_back[0] > base_back[0]);
+    guest_rt.set_chrome_insets(fs_insets);
+    guest_rt.frame(0.5);
+    let shifted_guest = guest_rt.presented("header").expect("guest header").0;
+    assert!((shifted_guest[1] - 36.0).abs() < 1.0);
+
+    // Bare header (start screen).
+    let mut bare_rt = Runtime::new(State::default(), ui::view, (1280.0, 720.0), Env::default());
+    bare_rt.frame(0.0);
+    bare_rt.set_chrome_insets(fs_insets);
+    bare_rt.frame(0.5);
+    let shifted_bare = bare_rt.presented("header").expect("bare header").0;
+    assert!((shifted_bare[1] - 36.0).abs() < 1.0);
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(
+            !shown(&bare_rt, k),
+            "{k} hidden in bare header with top inset"
+        );
     }
 }
 
