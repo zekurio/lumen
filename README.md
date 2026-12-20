@@ -67,12 +67,6 @@ Pass a server address at launch, or enter it on the start screen:
 nix run github:zekurio/lumen -- --server https://media.example.org
 ```
 
-Want to click around without a server? `--demo` boots offline with sample libraries and simulated playback:
-
-```sh
-nix run github:zekurio/lumen -- --demo
-```
-
 ## Inside Lumen
 
 <table>
@@ -114,7 +108,7 @@ See the [User guide](docs/usage.md) for sign-in steps, playback controls, local 
 
 - [User guide](docs/usage.md) covers sign-in, browsing, playback controls, keyboard shortcuts, and config files.
 - [Themes](docs/themes.md) documents the built-in presets, custom TOML files, and `[roles]` overrides.
-- [Contributing](CONTRIBUTING.md) explains the Nix dev shell, `--demo`, headless PNG rendering, checks, CI, and live smoke tests.
+- [Contributing](CONTRIBUTING.md) explains the Nix dev shell, headless PNG rendering, checks, CI, and live smoke tests.
 - [Releasing](docs/releasing.md) describes the release workflow, `changelog:*` PR labels, multi-platform packaging, and signing secrets.
 - [Security](SECURITY.md) explains how to report vulnerabilities privately.
 - [AGENTS.md](AGENTS.md) maps the codebase and links to upstream Silo playback docs.

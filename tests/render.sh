@@ -4,7 +4,7 @@
 # Pass a directory to keep the PNGs. Without one they go to a temp directory.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --locked -j 1
+cargo build --locked -j 1 --features devtools
 export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$LAVAPIPE_ICD}"
 if [ $# -gt 0 ]; then
     out=$1
@@ -16,6 +16,10 @@ fi
 lumen=target/debug/lumen
 small=640x360
 
+# Verify the binary was built with Rune's headless CLI before snapping.
+scenes=$("$lumen" --list-scenes)
+test -n "$scenes"
+
 # Writes one PNG and fails when the renderer left none.
 snap() {
     local png=$1
@@ -26,7 +30,6 @@ snap() {
 
 snap "$out/window.png" --tree "$out/window.json"
 snap "$out/window-small.png" --size "$small"
-scenes=$("$lumen" --list-scenes)
 for scene in $scenes; do
     snap "$out/$scene.png" --scene "$scene"
     snap "$out/$scene-small.png" --scene "$scene" --size "$small"

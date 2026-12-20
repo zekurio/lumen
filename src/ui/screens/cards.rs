@@ -173,6 +173,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme) -> Option<El> {
             &s.menus,
             |s| &mut s.menus,
             move |s, action, tx| {
+                let is_demo = s.is_demo();
                 let Some(item) = s.catalog.item_mut(&id) else {
                     return;
                 };
@@ -183,7 +184,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme) -> Option<El> {
                     "watched" => Change::Watched(!item.is_played()),
                     _ => return,
                 };
-                if !s.demo {
+                if !is_demo {
                     return online::change(s, id.clone(), change);
                 }
                 match change {

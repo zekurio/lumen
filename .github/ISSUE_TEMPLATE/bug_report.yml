@@ -50,7 +50,7 @@ body:
     id: silo_version
     attributes:
       label: Silo server version
-      description: Optional. Leave blank if you are using `--demo` or the bug is offline.
+      description: Optional. Leave blank if the bug happens before signing in or offline.
       placeholder: ""
     validations:
       required: false
@@ -109,7 +109,7 @@ body:
     id: context
     attributes:
       label: Additional context
-      description: Add screenshots rendered with `--demo` or a `--scene`, or any extra notes. Do not include personal server data.
+      description: Add screenshots (for example from a debug `--scene`), or any extra notes. Do not include personal server data.
     validations:
       required: false
 

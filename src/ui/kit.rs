@@ -45,6 +45,7 @@ pub fn pop_shadow(el: El, t: &Theme) -> El {
 }
 
 /// A titled block on a gallery page.
+#[cfg(any(debug_assertions, test))]
 pub fn specimen(t: &Theme, title: &str, body: El) -> El {
     col()
         .gap(space::S3)
@@ -53,6 +54,7 @@ pub fn specimen(t: &Theme, title: &str, body: El) -> El {
 }
 
 /// A wrapping row of gallery samples.
+#[cfg(any(debug_assertions, test))]
 pub fn samples(items: impl IntoIterator<Item = El>) -> El {
     row()
         .gap(space::S3)
@@ -62,6 +64,7 @@ pub fn samples(items: impl IntoIterator<Item = El>) -> El {
 }
 
 /// A gallery page: a title over specimens, on the window background.
+#[cfg(any(debug_assertions, test))]
 pub fn gallery_page(t: &Theme, title: &str, specimens: impl IntoIterator<Item = El>) -> El {
     col()
         .key("gallery")
@@ -74,6 +77,7 @@ pub fn gallery_page(t: &Theme, title: &str, specimens: impl IntoIterator<Item = 
 }
 
 /// The foundation's own gallery page: buttons, badges and progress bars.
+#[cfg(any(debug_assertions, test))]
 pub fn gallery(t: &Theme) -> El {
     gallery_page(
         t,

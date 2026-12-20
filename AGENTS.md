@@ -2,7 +2,7 @@
 
 Developer and agent guide for Lumen, a Rust 2024 desktop media client. The first supported server is [Silo](https://siloserver.org). [Rune](https://github.com/anomalyco/rune) draws the window and libmpv decodes and plays the media.
 
-Lumen connects to a Silo server, browses a profile's catalogue and plays films and episodes. `--demo` runs the same views offline with sample data. See [What works](#what-works).
+Lumen connects to a Silo server, browses a profile's catalogue and plays films and episodes. See [What works](#what-works).
 
 ## Invariants
 
@@ -70,7 +70,7 @@ Build conventions:
 - **Catalogue.** Home, libraries, search, seasons, episodes, cast and crew, similar titles, notifications and artwork use the signed-in profile. The main surface of a poster or Continue Watching card opens details. Playback has a separate target. List membership, watched state and playback progress are written to Silo.
 - **Playback.** libmpv plays direct, remuxed and transcoded video. Track and quality changes and seeks outside the plan's window go back to Silo. Report source positions including the timeline offset. The seek bar shows previews when Silo provides them. The software output is SDR, capped at 1920×1080. HDR and Dolby Vision output and picture-in-picture are not implemented.
 - **Subtitles.** Only show provider search when Silo reports it available. Downloads are non-retryable, including on an authentication challenge. Resolve stored tracks by `stored_subtitle_id` in the active plan before passing their current indices to Silo.
-- **Offline.** `lumen --demo` uses [fixtures.rs](src/model/fixtures.rs) and the [sample clock](src/ui/screens/watch/standin.rs). Demo catalogue changes stay in memory.
+- **Debug fixtures.** [fixtures.rs](src/model/fixtures.rs) and the [sample clock](src/ui/screens/watch/standin.rs) are compiled only under `#[cfg(any(debug_assertions, test))]` for tests and headless `--scene` renders, never in release binaries.
 
 ## Themes
 
@@ -124,12 +124,12 @@ The test account needs password login, device pairing, an unlocked primary profi
 
 ## Headless rendering
 
-A debug build renders without opening a window when it gets any Rune tooling flag. The run uses the real renderer and layout engine on a virtual clock. Set `VK_DRIVER_FILES` to use Mesa's software Vulkan, which works over SSH and in CI.
+A debug build built with `--features devtools` renders without opening a window when it gets any Rune tooling flag. The run uses the real renderer and layout engine on a virtual clock. Set `VK_DRIVER_FILES` to use Mesa's software Vulkan, which works over SSH and in CI.
 
-The release package from `nix build` leaves Rune's `tooling` feature off. It ignores these flags and opens the window, so use `target/debug/lumen` for renders.
+The default and release builds omit `devtools` (and `nix build` builds without it). They ignore these flags and open the window, so use `cargo build --locked -j 1 --features devtools` and `target/debug/lumen` for renders.
 
 ```sh
-cargo build --locked -j 1
+cargo build --locked -j 1 --features devtools
 export VK_DRIVER_FILES="$LAVAPIPE_ICD"
 target/debug/lumen --snap /tmp/lumen.png --tree /tmp/lumen.json
 target/debug/lumen --scene home --snap /tmp/home.png

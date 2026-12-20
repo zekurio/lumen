@@ -34,6 +34,7 @@ fn track(t: &Theme, fraction: f32, height: f32) -> El {
         )
 }
 
+#[cfg(any(debug_assertions, test))]
 pub fn gallery(t: &Theme) -> El {
     let bar = |fraction: f32| {
         el().w(160.0)

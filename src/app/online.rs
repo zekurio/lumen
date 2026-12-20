@@ -129,7 +129,7 @@ fn current(s: &State) -> Option<Resource> {
 }
 
 pub fn page_state(s: &State) -> Option<Result<(), &str>> {
-    if s.demo || s.client.is_none() {
+    if s.is_demo() || s.client.is_none() {
         return None;
     }
     let key = current(s)?;
@@ -153,7 +153,7 @@ pub fn retry(s: &mut State) {
 
 /// Keep the series and season picker available while one season loads.
 pub fn season_state<'a>(s: &'a State, season: &str) -> Option<Result<(), &'a str>> {
-    if s.demo || s.client.is_none() {
+    if s.is_demo() || s.client.is_none() {
         return None;
     }
     let load = s.online.requests.get(&Resource::Episodes(season.into()));
@@ -548,7 +548,7 @@ fn previews(s: &mut State, client: &Client, art: &Artwork, now: f64) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    if s.demo || s.session != Session::SignedIn {
+    if s.is_demo() || s.session != Session::SignedIn {
         return false;
     }
     let (Some(client), Some(art)) = (s.client.clone(), s.artwork.clone()) else {

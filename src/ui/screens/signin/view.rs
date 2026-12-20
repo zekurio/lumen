@@ -171,7 +171,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     }
     form = form.child(submit_button(t, cx, "Sign in", "Signing in", busy));
     form = form.child(alternative(s, t, host, busy, short));
-    if s.demo {
+    if s.is_demo() {
         form = form.child(sample_note(t));
     }
     form

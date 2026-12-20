@@ -371,7 +371,7 @@ fn pick(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "watched" => {
             let now = !item.user.played;
-            if !s.demo {
+            if !s.is_demo() {
                 return online::change(s, item_id, Change::Watched(now));
             }
             s.catalog.set_played(&[item_id], now);
@@ -383,7 +383,7 @@ fn pick(s: &mut State, id: &str, tx: &mut Tx) {
             s.toasts.push(Toast::ok(message), tx);
         }
         "watchlist" => {
-            if !s.demo {
+            if !s.is_demo() {
                 return online::change(s, target.id, Change::Watchlist(!target.user.in_watchlist));
             }
             let Some(it) = s.catalog.item_mut(&target.id) else {

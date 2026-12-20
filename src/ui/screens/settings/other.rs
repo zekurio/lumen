@@ -78,7 +78,7 @@ pub(super) fn about(s: &State, t: &Theme) -> El {
                 .build(t, fact("settings-about-engine", engine, engine_color)),
         )
         .child(SettingRow::new("Server").build(t, fact("settings-about-server", server, t.fg_2)));
-    if s.demo {
+    if s.is_demo() {
         rows = rows.child(
             SettingRow::new("Sample data").build(
                 t,
@@ -344,7 +344,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
                     .build(t)
                     .key(format!("settings-profile-{id}"))
                     .on_press(move |s: &mut State| {
-                        if s.demo {
+                        if s.is_demo() {
                             s.catalog.set_profile(&id);
                         } else {
                             crate::ui::screens::signin::select(s, &id);
@@ -373,7 +373,11 @@ fn server(s: &State, t: &Theme, mut body: El) -> El {
         SettingRow::new(&server.name)
             .label_width(None)
             .first()
-            .help(if s.demo { "Sample data" } else { &server.url })
+            .help(if s.is_demo() {
+                "Sample data"
+            } else {
+                &server.url
+            })
             .end(true)
             .build(
                 t,

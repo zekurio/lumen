@@ -59,6 +59,7 @@ impl<'a> Badge<'a> {
     }
 }
 
+#[cfg(any(debug_assertions, test))]
 pub fn gallery(t: &Theme) -> El {
     let plain =
         ["4K", "HDR10", "DV", "ATMOS", "5.1", "AV1"].map(|label| Badge::new(label).build(t));

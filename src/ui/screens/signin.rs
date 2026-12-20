@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 #[cfg(any(debug_assertions, test))]
-use crate::app::Scene;
-use crate::app::{Pairing, Route, Session, State};
+use crate::app::{Pairing, Scene};
+use crate::app::{Route, Session, State};
 use crate::backend::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
 use crate::model::{Catalog, Profile};
 use crate::ui::kit::overlay::Toast;
@@ -64,6 +64,7 @@ pub struct Missing {
     pub address: bool,
 }
 
+#[cfg(any(debug_assertions, test))]
 fn sample_pairing() -> Pairing {
     Pairing {
         user_code: "48217396".into(),
@@ -123,6 +124,8 @@ pub fn connect(s: &mut State, address: String) {
 }
 
 pub fn submit(s: &mut State, tx: &mut Tx) {
+    #[cfg(any(debug_assertions, test))]
+    let is_demo = s.is_demo();
     let page = &mut s.screens.signin;
     if page.busy {
         return;
@@ -182,7 +185,8 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
         tx.focus("signin-password-input", true);
         return;
     }
-    if s.demo {
+    #[cfg(any(debug_assertions, test))]
+    if is_demo {
         s.screens.signin = Screen::default();
         s.enter_demo();
         return;
@@ -319,7 +323,8 @@ pub fn start_pairing(s: &mut State, tx: &mut Tx) {
 }
 
 fn start(s: &mut State, _tx: &mut Tx, open: bool) {
-    if s.demo {
+    #[cfg(any(debug_assertions, test))]
+    if s.is_demo() {
         s.session = Session::Pairing(sample_pairing());
         return;
     }

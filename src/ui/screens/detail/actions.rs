@@ -181,7 +181,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     out.push(
         MenuItem::new(
             "refresh",
-            if s.demo {
+            if s.is_demo() {
                 "Refresh metadata"
             } else {
                 "Refresh details"
@@ -190,7 +190,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
         .icon(&icons::REFRESH)
         .into(),
     );
-    if s.demo {
+    if s.is_demo() {
         out.push(
             MenuItem::new("download", "Download")
                 .icon(&icons::DOWNLOAD)
@@ -261,7 +261,7 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "restart" => restart(s, tx),
         "season-watched" => toggle_season(s, tx),
-        "copy-link" if !s.demo => {
+        "copy-link" if !s.is_demo() => {
             if let Some(client) = s.client.as_ref()
                 && let Some(id) = subject(s)
                 && let Ok(url) = client.item_link(&id)
@@ -270,7 +270,7 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
                 s.toasts.push(Toast::ok("Link copied"), tx);
             }
         }
-        "refresh" if !s.demo => s.online.refresh(),
+        "refresh" if !s.is_demo() => s.online.refresh(),
         "copy-link" => toast(s, tx, "Sign in to your server to share a link."),
         "refresh" => toast(s, tx, "Sign in to your server to refresh metadata."),
         "download" => toast(s, tx, "Sign in to your server to download."),
@@ -280,7 +280,7 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
 }
 
 fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
-    if !s.demo {
+    if !s.is_demo() {
         if let Ok(index) = id.parse::<usize>()
             && let Some(item_id) = target(s).and_then(|t| s.catalog.play_id(t.item))
             && let Some(item) = s.catalog.item_mut(&item_id)
@@ -309,11 +309,12 @@ fn subject(s: &State) -> Option<String> {
 }
 
 fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
+    let is_demo = s.is_demo();
     let Some(id) = subject(s) else { return };
     let Some(item) = s.catalog.item_mut(&id) else {
         return;
     };
-    if !s.demo {
+    if !is_demo {
         let add = !item.user.in_watchlist;
         return online::change(s, id, Change::Watchlist(add));
     }
@@ -327,11 +328,12 @@ fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
 }
 
 fn toggle_favourite(s: &mut State, tx: &mut Tx) {
+    let is_demo = s.is_demo();
     let Some(id) = subject(s) else { return };
     let Some(item) = s.catalog.item_mut(&id) else {
         return;
     };
-    if !s.demo {
+    if !is_demo {
         let add = !item.user.is_favorite;
         return online::change(s, id, Change::Favourite(add));
     }
@@ -348,7 +350,7 @@ fn toggle_favourite(s: &mut State, tx: &mut Tx) {
 /// available episode played.
 pub fn is_watched(s: &State, target: &Target) -> bool {
     let item = target.item;
-    if !s.demo || item.kind != Kind::Series {
+    if !s.is_demo() || item.kind != Kind::Series {
         return item.is_played();
     }
     let eps: Vec<_> = s
@@ -370,7 +372,7 @@ fn toggle_watched(s: &mut State, tx: &mut Tx) {
     let Some(target) = target(s) else { return };
     let watched = is_watched(s, &target);
     let item = target.item;
-    if !s.demo {
+    if !s.is_demo() {
         return online::change(s, item.id.clone(), Change::Watched(!watched));
     }
     let ids: Vec<String> = if item.kind == Kind::Series {
@@ -399,7 +401,7 @@ pub fn toggle_episode(s: &mut State, id: &str, tx: &mut Tx) {
     let Some(played) = s.catalog.item(id).map(|e| e.is_played()) else {
         return;
     };
-    if !s.demo {
+    if !s.is_demo() {
         return online::change(s, id.to_owned(), Change::Watched(!played));
     }
     set_played(s, &[id.to_owned()], !played);
@@ -426,7 +428,7 @@ fn toggle_season(s: &mut State, tx: &mut Tx) {
         .to_lowercase();
     let (total, watched) = s.catalog.season_tally(&season.id);
     let played = !(total > 0 && watched >= total);
-    if !s.demo {
+    if !s.is_demo() {
         return online::change(s, season.id.clone(), Change::Watched(played));
     }
     let ids: Vec<String> = s
@@ -451,7 +453,7 @@ fn restart(s: &mut State, _tx: &mut Tx) {
     let Some(id) = s.catalog.play_id(target.item) else {
         return;
     };
-    if !s.demo {
+    if !s.is_demo() {
         s.online.restart = Some(id.clone());
     } else if let Some(item) = s.catalog.item_mut(&id) {
         item.user.position_seconds = None;
@@ -461,7 +463,7 @@ fn restart(s: &mut State, _tx: &mut Tx) {
 
 fn forget(s: &mut State, tx: &mut Tx) {
     let Some(id) = subject(s) else { return };
-    if !s.demo {
+    if !s.is_demo() {
         return online::change(s, id, Change::ClearProgress);
     }
     if let Some(item) = s.catalog.item_mut(&id) {

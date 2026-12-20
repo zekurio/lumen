@@ -4,6 +4,7 @@
 //! catalogue uses the stand-in clock and still artwork.
 
 use std::borrow::Cow;
+#[cfg(any(debug_assertions, test))]
 use std::time::Duration;
 
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, PointerEvent, Tx, col, el, row, text};
@@ -27,12 +28,14 @@ use crate::ui::{font, icons, shell};
 mod live;
 pub(super) use live::retire_finished;
 mod session;
+#[cfg(any(debug_assertions, test))]
 mod standin;
 mod subtitles;
 pub(crate) use subtitles::Finder;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(debug_assertions, test))]
 pub use standin::StandIn;
 
 /// The band at the top of the window that moves the window, as tall as the top bar's row of
@@ -41,6 +44,7 @@ const TOP_BAND: f32 = 72.0;
 /// The control bar's inset from the window's edges, as the kit draws it.
 const BAR_INSET: f32 = 16.0;
 /// How often the stand-in clock steps while playing.
+#[cfg(any(debug_assertions, test))]
 const TICK: Duration = Duration::from_millis(250);
 /// What Left and Right skip, in seconds.
 const SKIP: f64 = 10.0;
@@ -76,6 +80,7 @@ pub struct Screen {
     /// The page asked for full screen. Rune answers whether the window is full screen only
     /// while drawing, so the page keeps its own request to undo it.
     pub fullscreen: bool,
+    #[cfg(any(debug_assertions, test))]
     pub clock: StandIn,
     pub skipped_intro: bool,
     picture_height: f32,
@@ -96,6 +101,7 @@ impl Default for Screen {
             last_activity: 0.0,
             over_controls: false,
             fullscreen: false,
+            #[cfg(any(debug_assertions, test))]
             clock: StandIn::default(),
             skipped_intro: false,
             picture_height: 0.,
@@ -104,6 +110,18 @@ impl Default for Screen {
 }
 
 impl Screen {
+    /// True while a debug scene holds its stand-in clock still.
+    #[cfg(any(debug_assertions, test))]
+    fn clock_held(&self) -> bool {
+        self.clock.held
+    }
+
+    #[cfg(not(any(debug_assertions, test)))]
+    #[inline(always)]
+    fn clock_held(&self) -> bool {
+        false
+    }
+
     /// A fresh state for `item`, playing from its resume point with its default tracks. The
     /// volume, mute and speed carry over from what played before.
     fn for_item(&self, item: &Item) -> Screen {
@@ -121,6 +139,7 @@ impl Screen {
             last_activity: 0.0,
             over_controls: false,
             fullscreen: self.fullscreen,
+            #[cfg(any(debug_assertions, test))]
             clock: StandIn::default(),
             skipped_intro: false,
             picture_height: self.picture_height,
@@ -148,8 +167,9 @@ fn screen_for<'a>(s: &'a State, item: &Item) -> Cow<'a, Screen> {
 }
 
 /// Loads the routed item into the page's state when it is not there yet. True when it did.
+#[cfg(any(debug_assertions, test))]
 fn ensure(s: &mut State, now: f64) -> bool {
-    if !s.demo {
+    if !s.is_demo() {
         return false;
     }
     let Some(id) = routed(s) else {
@@ -167,6 +187,12 @@ fn ensure(s: &mut State, now: f64) -> bool {
     true
 }
 
+#[cfg(not(any(debug_assertions, test)))]
+#[inline(always)]
+fn ensure(_s: &mut State, _now: f64) -> bool {
+    false
+}
+
 /// The kit's [`Playback`] for an item and the page's state.
 fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
     let version = session::version(item);
@@ -179,7 +205,7 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
             return Some(picture);
         }
         let thumbnail = &file.chapter_at(at as f32)?.thumbnail;
-        (s.demo || thumbnail.remote.is_some()).then(|| thumbnail.clone())
+        (s.is_demo() || thumbnail.remote.is_some()).then(|| thumbnail.clone())
     });
     let now = s.catalog.now;
     let info = s.player.as_ref().and_then(|p| p.info.as_ref());
@@ -218,14 +244,14 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let night = night(s);
     let t = &night;
     let (w, h) = (cx.window_width(), cx.window_height());
-    if !s.demo
+    if !s.is_demo()
         && s.client.is_some()
         && let Some(pending) = live::pending(s, t, cx, w, h)
     {
         return pending;
     }
     let Some(item) = routed(s).and_then(|id| {
-        if s.demo {
+        if s.is_demo() {
             session::playable(&s.catalog, id)
         } else {
             s.catalog.item(id)
@@ -284,7 +310,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         )
         .child(player::chrome(t, &p, c, w, h, &on).absolute(0.0, 0.0))
         .child(fade(
-            corner(t, cx, if s.demo { &badges } else { &[] }, w),
+            corner(t, cx, if s.is_demo() { &badges } else { &[] }, w),
             c.visible,
         ));
     if s.online.subtitles.open {
@@ -409,25 +435,37 @@ fn pointer_moved(s: &mut State, y: f32, h: f32, tx: &mut Tx) {
 /// clock starts.
 fn activity(s: &mut State, tx: &mut Tx) {
     let now = tx.clock();
+    let is_demo = s.is_demo();
     let w = &mut s.screens.watch;
-    w.clock.held = false;
+    #[cfg(any(debug_assertions, test))]
+    {
+        w.clock.held = false;
+    }
     w.last_activity = now;
     w.chrome.visible = true;
     tx.wake_at(now + HIDE_AFTER.as_secs_f64());
-    if !w.paused {
+    #[cfg(any(debug_assertions, test))]
+    if is_demo && !w.paused {
         tx.wake_after(TICK);
     }
+    #[cfg(not(any(debug_assertions, test)))]
+    let _ = is_demo;
 }
 
 /// Moves the stand-in clock up to now, so a change of play state or position starts from
 /// where playback is.
+#[cfg(any(debug_assertions, test))]
 fn sync(s: &mut State, now: f64) {
-    if !s.demo {
+    if !s.is_demo() {
         return;
     }
     let w = &mut s.screens.watch;
     w.clock.step(now, &mut w.position, !w.paused, w.speed);
 }
+
+#[cfg(not(any(debug_assertions, test)))]
+#[inline(always)]
+fn sync(_s: &mut State, _now: f64) {}
 
 /// Carries out what the controls report.
 fn act(s: &mut State, action: Action, tx: &mut Tx) {
@@ -462,16 +500,15 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
             w.fullscreen = !w.fullscreen;
             tx.set_full_screen(w.fullscreen);
         }
-        Action::PictureInPicture => s.toasts.push(
-            Toast::new("Picture in picture comes with playback. Lumen shows a still for now."),
-            tx,
-        ),
-        Action::SubtitleSearch if !s.demo => subtitles::open(s),
+        Action::PictureInPicture => s
+            .toasts
+            .push(Toast::new("Picture in picture is not implemented yet."), tx),
+        Action::SubtitleSearch if !s.is_demo() => subtitles::open(s),
         Action::SubtitleSearch => s.toasts.push(
             Toast::new("Searching for subtitles needs a server. This is sample data."),
             tx,
         ),
-        Action::SubtitleSettings if !s.demo => {
+        Action::SubtitleSettings if !s.is_demo() => {
             s.screens.watch.chrome.open = Some(Panel::SubtitleSize)
         }
         Action::SubtitleSettings => {
@@ -490,16 +527,17 @@ fn apply(s: &mut State, id: &str, action: &Action) {
     };
     let mut p = playback(s, item, &s.screens.watch, false);
     p.apply(action);
-    if !s.demo {
+    if !s.is_demo() {
         live::send(s, action, &p);
     }
+    let is_demo = s.is_demo();
     let w = &mut s.screens.watch;
     w.position = p.position;
     w.paused = p.paused;
     w.volume = p.volume;
     w.muted = p.muted;
     w.speed = p.speed;
-    if s.demo {
+    if is_demo {
         w.subtitle = p.subtitle;
         w.audio = p.audio_track;
     }
@@ -509,21 +547,24 @@ fn apply(s: &mut State, id: &str, action: &Action) {
 /// still returns to the page the player was opened from.
 fn switch(s: &mut State, to: String, tx: &mut Tx) {
     if let Some(id) = s.screens.watch.id.take()
-        && s.demo
+        && s.is_demo()
     {
         session::record(&mut s.catalog, &id, s.screens.watch.position);
     }
     s.menus.close();
     s.route = Route::Player(to);
     ensure(s, tx.clock());
-    tx.wake_after(TICK);
+    #[cfg(any(debug_assertions, test))]
+    if s.is_demo() {
+        tx.wake_after(TICK);
+    }
 }
 
 /// Closes the player: writes where playback stopped and returns to where it came from, or to
 /// Home.
 fn leave(s: &mut State, tx: &mut Tx) {
     if let Some(id) = s.screens.watch.id.take()
-        && s.demo
+        && s.is_demo()
     {
         sync(s, tx.clock());
         session::record(&mut s.catalog, &id, s.screens.watch.position);
@@ -655,7 +696,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if routed(s).is_none() {
         return false;
     }
-    let mut changed = if s.demo {
+    let mut changed = if s.is_demo() {
         ensure(s, now)
     } else {
         live::poll(s, now, tx)
@@ -663,20 +704,28 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(id) = s.screens.watch.id.clone() else {
         return changed;
     };
-    let length = s.catalog.item(&id).map_or(0.0, session::duration);
+    #[cfg(any(debug_assertions, test))]
+    {
+        let length = s.catalog.item(&id).map_or(0.0, session::duration);
+        let is_demo = s.is_demo();
+        let w = &mut s.screens.watch;
+        let playing = !w.paused;
+        if is_demo {
+            changed |= w.clock.step(now, &mut w.position, playing, w.speed) > 0.0;
+        }
+        if is_demo && playing && !w.clock.held && w.position >= length {
+            finish(s, &id, tx);
+            return true;
+        }
+        if playing && is_demo {
+            tx.wake_after(TICK);
+        }
+    }
+    #[cfg(not(any(debug_assertions, test)))]
+    let _ = &id;
     let w = &mut s.screens.watch;
     let playing = !w.paused;
-    if s.demo {
-        changed |= w.clock.step(now, &mut w.position, playing, w.speed) > 0.0;
-    }
-    if s.demo && playing && !w.clock.held && w.position >= length {
-        finish(s, &id, tx);
-        return true;
-    }
-    if playing && s.demo {
-        tx.wake_after(TICK);
-    }
-    if w.chrome.visible && !w.clock.held {
+    if w.chrome.visible && !w.clock_held() {
         let idle = now - w.last_activity;
         let rest = Playback {
             paused: w.paused,

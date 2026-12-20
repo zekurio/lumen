@@ -28,7 +28,7 @@ fn retire(s: &mut State) {
 pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
     if s.player
         .as_ref()
-        .is_some_and(|p| Some(p.id.as_str()) != routed(s) || s.demo)
+        .is_some_and(|p| Some(p.id.as_str()) != routed(s) || s.is_demo())
     {
         retire(s);
         if routed(s).is_none() && std::mem::take(&mut s.screens.watch.fullscreen) {
@@ -43,7 +43,7 @@ pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
             continue;
         }
         let result = s.stopping.swap_remove(i).join();
-        if !s.demo && s.session == crate::app::Session::SignedIn {
+        if !s.is_demo() && s.session == crate::app::Session::SignedIn {
             if let Err(reason) = result {
                 s.toasts.push(
                     Toast::error(format!(

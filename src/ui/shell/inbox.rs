@@ -23,7 +23,7 @@ pub struct Notifications {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
-    if s.demo || s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
+    if s.is_demo() || s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
         return;
     }
     let n = &mut s.online.notifications;

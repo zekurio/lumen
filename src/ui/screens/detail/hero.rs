@@ -142,7 +142,7 @@ pub fn hero(
         width.to_bits(),
         height.to_bits(),
         s.menus.is(actions::MORE_MENU),
-        s.demo,
+        s.is_demo(),
     );
     let built = memo("detail-hero", version, || {
         if let Some(image) = &item.backdrop.remote {

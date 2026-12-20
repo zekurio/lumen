@@ -351,6 +351,7 @@ pub static PLAY_LINE: Icon = Icon {
 };
 
 /// Every icon, for the gallery and the tests.
+#[cfg(any(debug_assertions, test))]
 pub static ALL: &[&Icon] = &[
     &PLAY,
     &PAUSE,
