@@ -36,7 +36,7 @@ fetch_tool() {
     if [ ! -x "$dest" ]; then
         curl --fail --silent --show-error --location "$url" -o "$dest"
         if [ -n "$expected_sha" ]; then
-            printf '%s  %s\n' "$expected_sha" "$dest" | sha256sum --check -
+            printf '%s  %s\n' "$expected_sha" "$dest" | sha256sum --check - >&2
         fi
         chmod +x "$dest"
     fi
