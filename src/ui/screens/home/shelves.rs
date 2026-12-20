@@ -123,6 +123,19 @@ fn shelf(
         // The play queue sits entirely over ink. Its hover ring must
         // stay visible even when the library uses a light palette.
         let tile_theme = if queue { head_theme } else { t };
+        if first {
+            let visible = ((m.width - 2. * m.margin + m.gap) / (tile_w + m.gap)).round() as usize;
+            for item in section.items.iter().take(visible) {
+                let picture = if queue {
+                    item.still.as_ref().unwrap_or(&item.backdrop)
+                } else {
+                    &item.poster
+                };
+                if let Some(image) = &picture.remote {
+                    image.prioritize();
+                }
+            }
+        }
         let tiles = section
             .items
             .iter()

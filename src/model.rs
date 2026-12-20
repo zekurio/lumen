@@ -631,14 +631,20 @@ impl MediaVersion {
             .iter()
             .find(|a| a.default)
             .or_else(|| self.audio_tracks.first())
-            .map(|a| if a.atmos { "ATMOS" } else { a.codec.as_str() })
-            .unwrap_or("");
+            .map(|a| {
+                if a.atmos {
+                    "ATMOS".to_owned()
+                } else {
+                    format::audio_codec(&a.codec)
+                }
+            })
+            .unwrap_or_default();
         let resolution = if self.resolution == "2160p" {
             "4K"
         } else {
             &self.resolution
         };
-        [resolution, sound]
+        [resolution, sound.as_str()]
             .into_iter()
             .map(str::trim)
             .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("unknown"))

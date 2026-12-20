@@ -71,6 +71,9 @@ pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El
         m.backdrop_scale.to_bits(),
     );
     memo("home-hero-art", version, || {
+        if let Some(image) = &picture.remote {
+            image.prioritize();
+        }
         let bw = w * m.backdrop_scale;
         // Keep the focus of a widescreen backdrop above the controls.
         let bh = h.max((bw * 9. / 16.).min(h * 1.4));

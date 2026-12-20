@@ -336,6 +336,31 @@ impl Mpv {
     pub fn speed(&self, speed: f32) -> Result<(), String> {
         self.set(c"speed", &speed.clamp(0.25, 4.).to_string())
     }
+    pub fn subtitle_style(&self, style: &crate::player::SubtitleStyle) -> Result<(), String> {
+        let color = match style.color.as_str() {
+            "yellow" => "#FFFF00",
+            "cyan" => "#00FFFF",
+            "green" => "#00FF00",
+            _ => "#FFFFFF",
+        };
+        let font = match style.font.as_str() {
+            "serif" => "serif",
+            "monospace" => "monospace",
+            _ => "sans-serif",
+        };
+        let (border, outline, shadow) = match style.edge.as_str() {
+            "box" => ("background-box", "0", "0"),
+            "shadow" => ("outline-and-shadow", "0", "2"),
+            "none" => ("outline-and-shadow", "0", "0"),
+            _ => ("outline-and-shadow", "1.65", "0"),
+        };
+        self.set(c"sub-font", font)?;
+        self.set(c"sub-color", color)?;
+        self.set(c"sub-border-style", border)?;
+        self.set(c"sub-outline-size", outline)?;
+        self.set(c"sub-shadow-offset", shadow)
+    }
+
     pub fn subtitle_scale(&self, scale: f32) -> Result<(), String> {
         self.set(c"sub-scale", &scale.clamp(0.5, 2.).to_string())
     }
@@ -609,6 +634,23 @@ pub fn versions() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subtitle_style_reaches_the_decoder() {
+        let mpv = Mpv::new().unwrap();
+        mpv.subtitle_style(&crate::player::SubtitleStyle {
+            font: "serif".into(),
+            color: "yellow".into(),
+            edge: "box".into(),
+        })
+        .unwrap();
+        assert_eq!(mpv.property(c"sub-font").as_deref(), Some("serif"));
+        assert_eq!(mpv.property(c"sub-color").as_deref(), Some("#FFFFFF00"));
+        assert_eq!(
+            mpv.property(c"sub-border-style").as_deref(),
+            Some("background-box")
+        );
+    }
 
     #[test]
     fn a_core_starts_and_reports_its_version() {

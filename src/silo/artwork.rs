@@ -25,6 +25,7 @@ struct Request {
 
 struct Entry {
     request: Arc<Request>,
+    priority: bool,
     retry: Option<Instant>,
     size: u64,
 }
@@ -40,7 +41,18 @@ impl Cache {
     // fill up with large images without another call from the view.
     fn trim(&mut self) {
         while self.bytes > BUDGET || self.entries.len() > CACHE_ENTRIES {
-            let Some(entry) = self.entries.pop_front() else {
+            // Home requests the backdrop and first row before the long tail
+            // of posters. Keep their most recent half-budget across playback,
+            // even when a refresh rebuilds the whole page in the same order.
+            let mut reserved = 0;
+            let mut count = 0;
+            for entry in self.entries.iter_mut().rev().filter(|e| e.priority) {
+                reserved += entry.size;
+                count += 1;
+                entry.priority = reserved <= BUDGET / 2 && count <= CACHE_ENTRIES / 2;
+            }
+            let index = self.entries.iter().position(|e| !e.priority).unwrap_or(0);
+            let Some(entry) = self.entries.remove(index) else {
                 break;
             };
             self.bytes -= entry.size;
@@ -163,11 +175,16 @@ fn load(client: &Client, path: &str) -> Option<image::RgbaImage> {
 }
 
 impl Image {
-    fn request(&self) -> Option<Arc<Request>> {
+    pub fn prioritize(&self) {
+        self.request(true);
+    }
+
+    fn request(&self, priority: bool) -> Option<Arc<Request>> {
         let pool = self.pool.upgrade()?;
         let mut cache = pool.cache.lock().unwrap();
         if let Some(i) = cache.entries.iter().position(|e| e.request.url == self.url) {
             let mut entry = cache.entries.remove(i)?;
+            entry.priority |= priority;
             let request = entry.request.clone();
             if entry.retry.is_some_and(|at| Instant::now() >= at)
                 && pool.queue.try_send(request.clone()).is_ok()
@@ -184,6 +201,7 @@ impl Image {
         });
         pool.queue.try_send(request.clone()).ok()?;
         cache.entries.push_back(Entry {
+            priority,
             request: request.clone(),
             retry: None,
             size: 0,
@@ -193,11 +211,11 @@ impl Image {
     }
 
     pub fn pixels(&self) -> Option<Pixels> {
-        Some(self.request()?.pixels.clone())
+        Some(self.request(false)?.pixels.clone())
     }
 
     pub fn hue(&self) -> Option<f32> {
-        self.request()?.hue.get().copied()
+        self.request(false)?.hue.get().copied()
     }
 }
 
@@ -247,6 +265,32 @@ mod tests {
     }
 
     #[test]
+    fn later_posters_do_not_displace_home_artwork_on_refresh() {
+        let (queue, rx) = mpsc::sync_channel(16);
+        let art = Artwork(Arc::new(Pool {
+            cache: Mutex::default(),
+            changed: AtomicBool::new(false),
+            queue,
+        }));
+        for n in 0..10 {
+            let image = art.image(&n.to_string());
+            if n < 2 {
+                image.prioritize();
+            } else {
+                image.pixels();
+            }
+            let request = rx.try_recv().unwrap();
+            request.pixels.replace(1, 1, vec![255; 4]);
+            art.0.cache.lock().unwrap().complete(&request, BUDGET / 4);
+        }
+        for n in 0..2 {
+            assert_eq!(art.image(&n.to_string()).pixels().unwrap().size(), (1, 1));
+        }
+        assert!(rx.try_recv().is_err());
+        assert_eq!(art.0.cache.lock().unwrap().bytes, BUDGET);
+    }
+
+    #[test]
     fn cache_is_bounded_even_if_the_view_never_asks_again() {
         let mut cache = Cache::default();
         for n in 0..8 {
@@ -256,6 +300,7 @@ mod tests {
                 hue: OnceLock::new(),
             });
             cache.entries.push_back(Entry {
+                priority: false,
                 request: request.clone(),
                 size: 0,
                 retry: None,

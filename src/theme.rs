@@ -8,6 +8,9 @@ use rune::{Color, oklch};
 
 pub mod file;
 
+/// Match the black bars encoded in video, independent of the theme.
+pub const VIDEO_BLACK: Color = Color::BLACK;
+
 /// The name Lumen gives the theme the user makes by changing a seed in Settings. A theme file
 /// may not take it.
 pub const OWN_THEME: &str = "My theme";

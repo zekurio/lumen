@@ -87,7 +87,12 @@ impl Look {
 }
 
 /// How wide the part of the bar right of the spacer is, for the places to fit beside it.
-pub(super) fn right_width(cx: &Cx<State>, search_field: bool) -> f32 {
+pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 {
+    let back = if search_field && matches!(s.route, Route::Detail(_)) {
+        GAP + size::CONTROL
+    } else {
+        0.0
+    };
     let search = if search_field {
         search::field_width(cx.window_width()) + 8.0
     } else {
@@ -99,7 +104,16 @@ pub(super) fn right_width(cx: &Cx<State>, search_field: bool) -> f32 {
         0.0
     };
     // Search, the bell, and the avatar with its margins of 6, the gap included, and 4.
-    GAP + search + GAP + size::CONTROL + GAP + (6.0 - GAP) + size::AVATAR + 4.0 + buttons + PAD_END
+    back + GAP
+        + search
+        + GAP
+        + size::CONTROL
+        + GAP
+        + (6.0 - GAP)
+        + size::AVATAR
+        + 4.0
+        + buttons
+        + PAD_END
 }
 
 /// The header for a solid or a clear bar.
@@ -119,29 +133,26 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         .items_center()
         .window_drag()
         .role("banner")
-        .child(if matches!(s.route, Route::Detail(_)) {
-            // Home already has its own link. Use the same slot for Back
-            // throughout a title, including loading and the pinned header.
-            icon_button(t, look, &icons::ARROW_LEFT, "Back", "detail-back")
-                .ml(-4.)
-                .fill(if clear { t.scrim } else { t.surface_2 })
-                .border(1., look.line)
-                .on_press(|s: &mut State| {
-                    s.shell.close_search(true);
-                    s.back_or_home();
-                })
-        } else {
-            mark(t, look)
-        });
+        .child(mark(t, look));
     if compact && s.shell.search_open {
         // The folded field opens across the bar, in place of the places and the spacer.
         // What is left of the bar after the mark, a gap and 8, and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
-        let rest = right_width(cx, false) - GAP - size::CONTROL;
+        let rest = right_width(s, cx, false) - GAP - size::CONTROL;
         let field = width - (m + 28.0) - GAP - 8.0 - rest;
         bar = bar.child(search::field(s, t, clear, field.max(120.0)).ml(8.0));
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
+        if matches!(s.route, Route::Detail(_)) {
+            bar = bar.child(
+                icon_button(t, look, &icons::ARROW_LEFT, "Back", "detail-back").on_press(
+                    |s: &mut State| {
+                        s.shell.close_search(true);
+                        s.back_or_home();
+                    },
+                ),
+            );
+        }
         bar = if compact {
             bar.child(
                 icon_button(t, look, &icons::SEARCH, "Search", SEARCH_OPEN)

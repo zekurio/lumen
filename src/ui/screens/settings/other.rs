@@ -105,12 +105,41 @@ enum List {
     Quality,
     Audio,
     Subtitles,
+    Font,
+    Color,
+    Edge,
     Output,
 }
 
 impl List {
     fn options(self, s: &State) -> Vec<(String, String)> {
         match self {
+            Self::Font | Self::Color | Self::Edge => {
+                let options: &[(&str, &str)] = match self {
+                    Self::Font => &[
+                        ("sans-serif", "Sans serif"),
+                        ("serif", "Serif"),
+                        ("monospace", "Monospace"),
+                    ],
+                    Self::Color => &[
+                        ("white", "White"),
+                        ("yellow", "Yellow"),
+                        ("cyan", "Cyan"),
+                        ("green", "Green"),
+                    ],
+                    Self::Edge => &[
+                        ("outline", "Outline"),
+                        ("shadow", "Shadow"),
+                        ("box", "Dark background"),
+                        ("none", "None"),
+                    ],
+                    _ => unreachable!(),
+                };
+                options
+                    .iter()
+                    .map(|&(id, name)| (id.into(), name.into()))
+                    .collect()
+            }
             Self::Quality => ["auto", "2160p", "1080p", "720p", "480p"]
                 .iter()
                 .map(|&id| {
@@ -152,6 +181,9 @@ impl List {
             Self::Quality => &mut p.quality,
             Self::Audio => &mut p.audio_language,
             Self::Subtitles => &mut p.subtitle_language,
+            Self::Font => &mut p.subtitle_style.font,
+            Self::Color => &mut p.subtitle_style.color,
+            Self::Edge => &mut p.subtitle_style.edge,
             Self::Output => &mut p.audio_device,
         }
     }
@@ -166,12 +198,27 @@ impl List {
             Self::Audio => (
                 "settings-audio-language",
                 "Audio language",
-                "Use the first matching track when available.",
+                "Use the first match, or let the server choose.",
             ),
             Self::Subtitles => (
                 "settings-sub-language",
                 "Subtitle language",
-                "Use a matching subtitle when the title has one.",
+                "The server can select a track or leave subtitles off.",
+            ),
+            Self::Font => (
+                "settings-sub-font",
+                "Font",
+                "Applies to plain text subtitles on your next playback.",
+            ),
+            Self::Color => (
+                "settings-sub-color",
+                "Text colour",
+                "Styled subtitles may specify their own colours.",
+            ),
+            Self::Edge => (
+                "settings-sub-edge",
+                "Text contrast",
+                "Keep subtitles legible over bright scenes.",
             ),
             Self::Output => (
                 "settings-output",
@@ -228,7 +275,7 @@ impl List {
             .label_width(None)
             .help(hint)
             .end(true);
-        let setting = if matches!(self, Self::Output) {
+        let setting = if matches!(self, Self::Output | Self::Font | Self::Color | Self::Edge) {
             setting
         } else {
             setting.first()
@@ -422,27 +469,31 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 .iter()
                 .position(|v| *v == prefs.subtitle_scale)
                 .unwrap_or(1);
-            body.child(List::Subtitles.row(s, t, layers)).child(
-                SettingRow::new("Text size")
-                    .help("Applies to text rendered by Lumen.")
-                    .label_width(None)
-                    .end(true)
-                    .build(
-                        t,
-                        Segmented::new(
-                            "settings-size",
-                            "Subtitle size",
-                            &["75%", "100%", "125%", "150%", "200%"],
-                            selected,
-                        )
-                        .tight(true)
-                        .on_select(move |s, i, _| {
-                            s.connection.playback.subtitle_scale = sizes[i];
-                            s.connection.save();
-                        })
-                        .build(t),
-                    ),
-            )
+            body.child(List::Subtitles.row(s, t, layers))
+                .child(
+                    SettingRow::new("Text size")
+                        .help("Applies to text rendered by Lumen.")
+                        .label_width(None)
+                        .end(true)
+                        .build(
+                            t,
+                            Segmented::new(
+                                "settings-size",
+                                "Subtitle size",
+                                &["75%", "100%", "125%", "150%", "200%"],
+                                selected,
+                            )
+                            .tight(true)
+                            .on_select(move |s, i, _| {
+                                s.connection.playback.subtitle_scale = sizes[i];
+                                s.connection.save();
+                            })
+                            .build(t),
+                        ),
+                )
+                .child(List::Font.row(s, t, layers))
+                .child(List::Color.row(s, t, layers))
+                .child(List::Edge.row(s, t, layers))
         }
         SettingsPane::Profiles => profiles(s, t, body),
         SettingsPane::Server => server(s, t, body),
