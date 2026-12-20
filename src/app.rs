@@ -186,7 +186,8 @@ pub struct State {
     pub session: Session,
     /// What the server holds, for the active profile. Empty until a server fills it.
     pub catalog: Catalog,
-    /// True when the catalogue is sample data, not a server's.
+    /// True when the catalogue is sample data, not a server's. Used only by debug scenes and tests.
+    #[cfg(any(debug_assertions, test))]
     pub demo: bool,
     pub route: Route,
     /// The pages `back` returns to, oldest first.
@@ -216,7 +217,6 @@ pub struct Boot {
     appearance_path: Option<PathBuf>,
     appearance: Option<Appearance>,
     headless: bool,
-    demo: bool,
 }
 
 impl Boot {
@@ -231,7 +231,6 @@ impl Boot {
                 appearance_path: None,
                 appearance: None,
                 headless: true,
-                demo: false,
             };
         }
         themefile::import_preferences();
@@ -248,7 +247,6 @@ impl Boot {
         let appearance = appearance_path
             .as_deref()
             .and_then(|path| themefile::load_appearance(path, &all_themes));
-        let demo = rune::extra_args().iter().any(|arg| arg == "--demo");
         Self {
             engine,
             connection,
@@ -256,7 +254,6 @@ impl Boot {
             appearance_path,
             appearance,
             headless: false,
-            demo,
         }
     }
 
@@ -278,9 +275,6 @@ impl Boot {
         }
         #[cfg(any(debug_assertions, test))]
         state.apply_env();
-        if self.demo {
-            state.enter_demo();
-        }
         state
     }
 }
@@ -311,6 +305,7 @@ impl State {
             server: None,
             session: Session::SignedOut,
             catalog: Catalog::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+            #[cfg(any(debug_assertions, test))]
             demo: false,
             route: Route::Start,
             history: Vec::new(),
@@ -463,6 +458,19 @@ impl State {
         }
     }
 
+    /// True when the state holds fixture data for a debug scene or test. Always false in release builds.
+    #[cfg(any(debug_assertions, test))]
+    pub fn is_demo(&self) -> bool {
+        self.demo
+    }
+
+    /// True when the state holds fixture data for a debug scene or test. Always false in release builds.
+    #[cfg(not(any(debug_assertions, test)))]
+    #[inline(always)]
+    pub const fn is_demo(&self) -> bool {
+        false
+    }
+
     /// A server that exists only on screen, for the debug galleries. The accent is the test
     /// server's.
     #[cfg(any(debug_assertions, test))]
@@ -472,8 +480,8 @@ impl State {
     }
 
     /// Fills the window with sample data: a server, a signed-in profile and the fixture
-    /// catalogue, opened on Home. The `--demo` flag, debug scenes
-    /// and tests use it. Nothing here comes from a real server.
+    /// catalogue, opened on Home. Debug scenes and tests use it. Nothing here comes from a real server.
+    #[cfg(any(debug_assertions, test))]
     pub fn enter_demo(&mut self) {
         self.jobs.reset();
         self.online = online::Online::default();
@@ -538,16 +546,20 @@ impl State {
     /// Forgets the server and returns to the start screen.
     pub fn leave_server(&mut self) {
         self.sign_out();
-        if !self.demo && self.connection.server.is_some() {
+        if !self.is_demo() && self.connection.server.is_some() {
             self.connection.set_server(None, true);
         }
         self.screens.signin = Default::default();
         self.server = None;
         self.client = None;
-        self.demo = false;
+        #[cfg(any(debug_assertions, test))]
+        {
+            self.demo = false;
+        }
         self.route = Route::Start;
     }
 
+    #[cfg(any(debug_assertions, test))]
     fn demo_server() -> Option<Server> {
         Some(Server {
             url: "https://media.example.org".into(),
@@ -588,7 +600,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
         watch.start_background(wake.clone());
     }
     s.jobs.wake = Some(wake);
-    if s.demo || rune::is_headless() {
+    if s.is_demo() || rune::is_headless() {
         return;
     }
     let server = rune::extra_args()

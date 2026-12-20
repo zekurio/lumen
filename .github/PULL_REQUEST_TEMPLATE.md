@@ -25,7 +25,7 @@
 ## Screenshots
 
 <!-- Optional for non-UI changes. Delete this section if it does not apply.
-     For UI changes, use headless captures from `--demo` or a `--scene`.
+     For UI changes, use headless captures from a `--scene`.
      Never attach screenshots containing personal server data, tokens, or signed URLs. -->
 
 ### Before

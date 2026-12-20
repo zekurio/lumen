@@ -430,7 +430,7 @@ fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
             s.sign_out();
         }
         other => {
-            if !s.demo {
+            if !s.is_demo() {
                 crate::ui::screens::signin::select(s, other);
                 return;
             }

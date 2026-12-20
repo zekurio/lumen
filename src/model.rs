@@ -6,6 +6,7 @@
 //! [`fixtures::catalog`] supplies the sample and headless scenes.
 
 mod catalog;
+#[cfg(any(debug_assertions, test))]
 pub mod fixtures;
 pub mod format;
 
@@ -72,6 +73,7 @@ pub enum Kind {
 
 impl Kind {
     /// Silo's spelling of the kind.
+    #[cfg(any(debug_assertions, test))]
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::Movie => "movie",

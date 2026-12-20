@@ -13,11 +13,7 @@ cargo run --locked -j 1
 
 If you use direnv, put `use flake .` in `.envrc` and run `direnv allow`.
 
-A normal run reads your saved connection and theme files from `~/.config/lumen`. To work on the UI without touching a server or your own settings, start offline with sample data and simulated playback:
-
-```sh
-cargo run --locked -j 1 -- --demo
-```
+A normal run reads your saved connection and theme files from `~/.config/lumen`. To inspect UI layouts without connecting to a server or touching your saved config, use the headless debug scenes below (`--scene`).
 
 For a release build with the desktop entry and icons, run `nix build` and launch `./result/bin/lumen`, or run `nix run .`. Because Nix flakes only see files tracked by git, run `git add` on new files before `nix build` or `nix flake check`.
 
@@ -26,14 +22,14 @@ For a release build with the desktop entry and icons, run `nix build` and launch
 Debug builds render any screen to PNG without opening a window. They use the real Rune renderer and layout engine on a virtual clock and ignore your saved config. Set `VK_DRIVER_FILES` to Mesa's software Vulkan driver so renders work over SSH and in CI.
 
 ```sh
-cargo build --locked -j 1
+cargo build --locked -j 1 --features devtools
 export VK_DRIVER_FILES="$LAVAPIPE_ICD"
 target/debug/lumen --list-scenes
 target/debug/lumen --scene home --snap /tmp/home.png
 LUMEN_THEME=Kornblume LUMEN_MODE=light target/debug/lumen --scene detail --snap /tmp/detail.png
 ```
 
-Release builds from `nix build` leave Rune's tooling feature off and open a normal window, so use `target/debug/lumen` for headless captures.
+Release builds from `nix build` omit `devtools` and open a normal window, so build with `--features devtools` and use `target/debug/lumen` for headless captures.
 
 The screenshots in `docs/images/` come from the debug binary at 2× scale (`1200x720`, or `1200x770` for `settings`), downscaled to 1600 px wide with ImageMagick:
 
@@ -124,6 +120,6 @@ LUMEN_TEST_PASSWORD=secret \
 
 ## Pull requests
 
-Keep commits focused and describe what you tested. For UI changes, attach headless screenshots rendered from sample data (`--demo` or a `--scene`) rather than personal server data.
+Keep commits focused and describe what you tested. For UI changes, attach headless screenshots rendered from a debug `--scene` rather than personal server data.
 
 Add one `changelog:*` label (`changelog:breaking`, `changelog:feature`, `changelog:bugfix`, `changelog:performance`, `changelog:improvement`, `changelog:documentation`, `changelog:other`, or `changelog:skip`) so generated release notes categorize the pull request cleanly. See [docs/releasing.md](docs/releasing.md) for the release process and [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
