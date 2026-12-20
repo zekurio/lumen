@@ -9,7 +9,13 @@ Dispatch the **release** workflow from the Actions tab on `main`. Choose a `bump
 The workflow runs five steps:
 
 1. **Preflight and tag.** Computes or recovers the version from `Cargo.toml`, updates `Cargo.toml` and `Cargo.lock` with `scripts/bump-version.py`, and creates a local `chore: release vX.Y.Z` commit when the version changed. It runs `scripts/check-rune-pins.py --require-rune-manifest`, `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `cargo check --release --locked`, and `cargo check --release --tests --locked` on that exact commit. Only after all checks pass does it push the commit and tag `vX.Y.Z` atomically with `git push --atomic`. If `main` moved during verification, the push fails cleanly and the next run tests the new head.
-2. **Build Linux (`x86_64`).** Compiles the release binary on `ubuntu-latest` and runs `scripts/package-linux.sh` to create `lumen-vX.Y.Z-x86_64-linux.tar.gz` containing `bin/lumen`, `dev.zekurio.Lumen.desktop`, hicolor icons, and `INSTALL.txt`. Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag.
+2. **Build Linux (`x86_64`).** Compiles the release binary on `ubuntu-24.04` (glibc 2.39 and `libmpv2` so binaries run across Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch, and openSUSE Tumbleweed) and produces five release artifacts:
+   - `lumen_<ver>_amd64.deb` (Debian, Ubuntu, Mint, Pop!_OS) via `nfpm` ([packaging/linux/nfpm.yaml](../packaging/linux/nfpm.yaml))
+   - `lumen-<ver>-1.x86_64.rpm` (Fedora and openSUSE via soname dependencies such as `libmpv.so.2()(64bit)`)
+   - `lumen-<ver>-1-x86_64.pkg.tar.zst` (Arch Linux, installable directly with `pacman -U`)
+   - `lumen-vX.Y.Z-x86_64.AppImage` (distro-agnostic, bundles `libmpv` and its non-system codecs via [scripts/package-appimage.sh](../scripts/package-appimage.sh))
+   - `lumen-vX.Y.Z-x86_64-linux.tar.gz` (generic tarball with binary, desktop file, AppStream metainfo, icons, `LICENSE`, and `INSTALL.txt`)
+   Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag, and [packaging/aur/PKGBUILD.in](../packaging/aur/PKGBUILD.in) provides a ready template for an AUR `lumen-bin` package.
 3. **Build Windows (`x86_64`).** Fetches the pinned, SHA-256-verified `libmpv` dev archive (`scripts/fetch-libmpv-windows.ps1`), builds `mpv.lib`, compiles `lumen.exe`, and packs `lumen.exe` + `libmpv-2.dll` into `lumen-vX.Y.Z-x86_64-windows.zip` (`scripts/package-windows.ps1`).
 4. **Build macOS (`aarch64`).** Installs `mpv` and `dylibbundler` via Homebrew, compiles `lumen`, and runs `scripts/package-macos.sh` to assemble `Lumen.app` (`Info.plist`, `Lumen.icns`, relocated `Contents/Frameworks/` dylibs) into `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
 5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
@@ -70,6 +76,8 @@ Signing and notarization are opt-in through repository secrets. When unset, Wind
 
 Each platform script runs locally as well as in CI:
 
-- **Linux:** `bash scripts/package-linux.sh 0.1.0 target/release/lumen dist`
+- **Linux tarball:** `bash scripts/package-linux.sh 0.1.0 target/release/lumen dist`
+- **Linux `.deb`, `.rpm`, Arch `.pkg.tar.zst`:** `nix shell nixpkgs#nfpm -c bash scripts/package-linux-distros.sh 0.1.0 target/release/lumen dist`
+- **Linux AppImage (standard Linux host with `libmpv2`, `patchelf`, `file`):** `bash scripts/package-appimage.sh 0.1.0 target/release/lumen dist`
 - **Windows (PowerShell):** `scripts\fetch-libmpv-windows.ps1` then `scripts\package-windows.ps1 -Version 0.1.0 -Binary target\release\lumen.exe -MpvDir target\libmpv -OutDir dist`
 - **macOS:** `bash scripts/package-macos.sh 0.1.0 aarch64 target/release/lumen dist`
