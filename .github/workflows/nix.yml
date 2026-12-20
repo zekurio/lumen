@@ -1,0 +1,75 @@
+name: nix
+
+on:
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "flake.nix"
+      - "flake.lock"
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/nix.yml"
+      - "!**/*.md"
+  push:
+    branches:
+      - main
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "flake.nix"
+      - "flake.lock"
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/nix.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nix:
+    name: nix flake and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: install nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            ${{ vars.NIX_EXTRA_SUBSTITUTERS != '' && format('extra-substituters = {0}', vars.NIX_EXTRA_SUBSTITUTERS) || '' }}
+            ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS != '' && format('extra-trusted-public-keys = {0}', vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS) || '' }}
+
+      - name: set up magic nix cache
+        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+
+      - name: check nix flake
+        run: nix flake check --print-build-logs
+
+      - name: verify dev shell
+        run: |
+          # $LAVAPIPE_ICD is defined inside the Nix dev shell.
+          # shellcheck disable=SC2016
+          nix develop --command bash -c '
+            set -euo pipefail
+            cargo --version
+            pkg-config --modversion mpv
+            test -f "$LAVAPIPE_ICD"
+          '
+
+      - name: build release package
+        run: nix build --print-build-logs

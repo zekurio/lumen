@@ -448,14 +448,16 @@ fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
 pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -> Vec<El> {
     let mut layer = Vec::new();
     layer.extend(places::menus(s, t, cx));
-    let entries = profile_entries(s);
-    layer.extend(
-        Menu::new(PROFILE_MENU, AVATAR, &entries)
-            .label("Profile")
-            .width(240.0)
-            .place(rune::Side::Bottom, rune::Align::End)
-            .build(t, &s.menus, |s| &mut s.menus, pick_profile),
-    );
+    if s.menus.is(PROFILE_MENU) {
+        let entries = profile_entries(s);
+        layer.extend(
+            Menu::new(PROFILE_MENU, AVATAR, &entries)
+                .label("Profile")
+                .width(240.0)
+                .place(rune::Side::Bottom, rune::Align::End)
+                .build(t, &s.menus, |s| &mut s.menus, pick_profile),
+        );
+    }
     if s.menus.is(BELL_MENU) {
         layer.push(
             overlay::popover(

@@ -1,0 +1,61 @@
+name: Feature request
+description: Propose a change or new capability for Lumen.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Playback / libmpv
+        - Catalogue / Silo API
+        - Sign-in / Keyring
+        - UI / Layout / Scrolling
+        - Themes / Appearance
+        - Performance
+        - Packaging / Nix / Releases
+        - Accessibility
+        - Documentation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What gets in your way today, or what are you trying to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed
+    attributes:
+      label: Proposed behaviour
+      description: Describe how Lumen should behave instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other designs you looked at.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, links to upstream Silo docs, or related issues. Do not include personal server data.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true

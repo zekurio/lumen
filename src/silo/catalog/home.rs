@@ -165,30 +165,88 @@ impl Remaining {
     /// hand the rest to a second job without holding up the first paint.
     fn read(mut self, mut home: Home, initial: bool) -> Result<Home> {
         let mut failure = None;
-        while let Some(slot) = self.slots.pop_front() {
-            if initial && !home.sections.is_empty() && !self.included.contains_key(&slot.id) {
-                self.slots.push_front(slot);
-                break;
+        if initial {
+            while let Some(slot) = self.slots.pop_front() {
+                if !home.sections.is_empty() && !self.included.contains_key(&slot.id) {
+                    self.slots.push_front(slot);
+                    break;
+                }
+                let id = slot.id;
+                let row = match self.included.remove(&id) {
+                    Some(row) => row,
+                    None => match self
+                        .client
+                        .get::<Shelf>(&["home", "sections", &id, "items"], WIDTHS)
+                    {
+                        Ok(row) if row.id == id => row,
+                        Err(error @ (Error::Expired | Error::Locked)) => return Err(error),
+                        result => {
+                            failure = Some(result.err().unwrap_or(Error::Response));
+                            continue;
+                        }
+                    },
+                };
+                if self.avoid.contains(&row.section_type) {
+                    self.distinct.insert(id);
+                }
+                home.push(row, &self.art);
             }
-            let id = slot.id;
-            let row = match self.included.remove(&id) {
-                Some(row) => row,
-                None => match self
-                    .client
-                    .get::<Shelf>(&["home", "sections", &id, "items"], WIDTHS)
-                {
-                    Ok(row) if row.id == id => row,
-                    Err(error @ (Error::Expired | Error::Locked)) => return Err(error),
-                    result => {
-                        failure = Some(result.err().unwrap_or(Error::Response));
-                        continue;
+        } else {
+            // Fetch all remaining non-included shelves concurrently while preserving layout order.
+            let slots: Vec<Slot> = self.slots.drain(..).collect();
+            let mut fetched: HashMap<Id, Result<Shelf>> = HashMap::new();
+            let to_fetch: Vec<Id> = slots
+                .iter()
+                .filter(|s| !self.included.contains_key(&s.id))
+                .map(|s| s.id.clone())
+                .collect();
+            if to_fetch.len() <= 1 {
+                for id in to_fetch {
+                    let res = self
+                        .client
+                        .get::<Shelf>(&["home", "sections", &id, "items"], WIDTHS);
+                    fetched.insert(id, res);
+                }
+            } else {
+                let workers = to_fetch.len().min(6);
+                let queue = std::sync::Mutex::new(VecDeque::from(to_fetch));
+                let results = std::sync::Mutex::new(HashMap::new());
+                std::thread::scope(|scope| {
+                    for _ in 0..workers {
+                        let client = &self.client;
+                        let queue = &queue;
+                        let results = &results;
+                        scope.spawn(move || {
+                            loop {
+                                let next = queue.lock().unwrap().pop_front();
+                                let Some(id) = next else { break };
+                                let res = client
+                                    .get::<Shelf>(&["home", "sections", &id, "items"], WIDTHS);
+                                results.lock().unwrap().insert(id, res);
+                            }
+                        });
                     }
-                },
-            };
-            if self.avoid.contains(&row.section_type) {
-                self.distinct.insert(id);
+                });
+                fetched = results.into_inner().unwrap();
             }
-            home.push(row, &self.art);
+            for slot in slots {
+                let id = slot.id;
+                let row = match self.included.remove(&id) {
+                    Some(row) => row,
+                    None => match fetched.remove(&id).unwrap_or(Err(Error::Response)) {
+                        Ok(row) if row.id == id => row,
+                        Err(error @ (Error::Expired | Error::Locked)) => return Err(error),
+                        result => {
+                            failure = Some(result.err().unwrap_or(Error::Response));
+                            continue;
+                        }
+                    },
+                };
+                if self.avoid.contains(&row.section_type) {
+                    self.distinct.insert(id);
+                }
+                home.push(row, &self.art);
+            }
         }
         if home.sections.is_empty()
             && let Some(error) = failure
@@ -214,12 +272,23 @@ impl Remaining {
 }
 
 impl Client {
-    fn layout(&self) -> Result<Layout> {
-        let include = match self.get::<Capabilities>(&["home", "capabilities"], &[]) {
-            Ok(caps) => caps.include_items_max.unwrap_or_default().min(4),
-            Err(error @ (Error::Expired | Error::Locked)) => return Err(error),
-            Err(_) => 0,
-        };
+    fn include_max(&self) -> Result<Option<usize>> {
+        if let Some(&cached) = self.home_include_max().get() {
+            return Ok(Some(cached));
+        }
+        match self.get::<Capabilities>(&["home", "capabilities"], &[]) {
+            Ok(caps) => {
+                let n = caps.include_items_max.unwrap_or_default().min(4);
+                let _ = self.home_include_max().set(n);
+                Ok(Some(n))
+            }
+            Err(error @ (Error::Expired | Error::Locked)) => Err(error),
+            Err(Error::Status(404, _)) => Ok(None),
+            Err(_) => Ok(Some(0)),
+        }
+    }
+
+    fn layout_with_include(&self, include: usize) -> Result<Layout> {
         if include > 0 {
             let count = include.to_string();
             let mut query = WIDTHS.to_vec();
@@ -233,15 +302,26 @@ impl Client {
     }
 
     fn avoid_duplicates(&self) -> Result<HashSet<String>> {
+        if let Some(cached) = self.avoid_duplicates_cache().get() {
+            return Ok(cached.clone());
+        }
         match self.get::<Recipes>(&["sections", "recipes"], &[]) {
-            Ok(recipes) => Ok(recipes
-                .categories
-                .into_iter()
-                .flat_map(|group| group.recipes)
-                .filter(|r| r.avoid_duplicates)
-                .map(|r| r.r#type)
-                .collect()),
+            Ok(recipes) => {
+                let set: HashSet<String> = recipes
+                    .categories
+                    .into_iter()
+                    .flat_map(|group| group.recipes)
+                    .filter(|r| r.avoid_duplicates)
+                    .map(|r| r.r#type)
+                    .collect();
+                let _ = self.avoid_duplicates_cache().set(set.clone());
+                Ok(set)
+            }
             Err(error @ (Error::Expired | Error::Locked)) => Err(error),
+            Err(Error::Status(404, _)) => {
+                let _ = self.avoid_duplicates_cache().set(HashSet::new());
+                Ok(HashSet::new())
+            }
             // The recipe catalogue is optional. Showing the unfiltered
             // rows is preferable to treating an unknown recipe as empty.
             Err(_) => Ok(HashSet::new()),
@@ -249,7 +329,49 @@ impl Client {
     }
 
     pub fn home(&self, art: &Artwork) -> Result<Home> {
-        let rows: Rows<LibraryRow> = self.get(&["user", "libraries"], &[])?;
+        // Warm path: capabilities and recipes are cached, so fetch libraries and layout
+        // concurrently in a single RTT.
+        let (rows, layout, avoid) = if let (Some(&include), Some(avoid)) = (
+            self.home_include_max().get(),
+            self.avoid_duplicates_cache().get(),
+        ) {
+            let (rows, layout) = std::thread::scope(|scope| {
+                let libs =
+                    scope.spawn(|| self.get::<Rows<LibraryRow>>(&["user", "libraries"], &[]));
+                let layout = scope.spawn(|| self.layout_with_include(include));
+                (libs.join().unwrap(), layout.join().unwrap())
+            });
+            (rows, layout, Ok(avoid.clone()))
+        } else {
+            // Cold path: overlap libraries with capabilities first, then overlap layout
+            // and recipes only on servers that support the layout API.
+            let (rows, caps) = std::thread::scope(|scope| {
+                let libs =
+                    scope.spawn(|| self.get::<Rows<LibraryRow>>(&["user", "libraries"], &[]));
+                let caps = scope.spawn(|| self.include_max());
+                (libs.join().unwrap(), caps.join().unwrap())
+            });
+            match caps? {
+                Some(include) => {
+                    let (layout, avoid) = std::thread::scope(|scope| {
+                        let layout = scope.spawn(|| self.layout_with_include(include));
+                        let recipes = scope.spawn(|| self.avoid_duplicates());
+                        (layout.join().unwrap(), recipes.join().unwrap())
+                    });
+                    (rows, layout, avoid)
+                }
+                None => {
+                    let layout = self.layout_with_include(0);
+                    let avoid = if layout.is_ok() {
+                        self.avoid_duplicates()
+                    } else {
+                        Ok(HashSet::new())
+                    };
+                    (rows, layout, avoid)
+                }
+            }
+        };
+        let rows = rows?;
         let libraries = rows
             .items
             .into_iter()
@@ -265,7 +387,7 @@ impl Client {
             libraries,
             ..Home::default()
         };
-        let layout = match self.layout() {
+        let layout = match layout {
             Ok(layout) => layout,
             Err(Error::Status(404, _)) => {
                 let rows: Sections = self.get(&["home", "sections"], WIDTHS)?;
@@ -285,7 +407,7 @@ impl Client {
                 .into_iter()
                 .map(|row| (row.id.clone(), row))
                 .collect(),
-            avoid: self.avoid_duplicates()?,
+            avoid: avoid?,
             prefix: Vec::new(),
             distinct: HashSet::new(),
         };

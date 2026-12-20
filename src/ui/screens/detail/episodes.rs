@@ -1,7 +1,7 @@
 //! The selected season in viewing order. Keep watched episodes reachable
 //! on the left and open the row at the current episode.
 
-use rune::{Cx, El, Tx, col, el, icon, row, text};
+use rune::{Cx, El, Tx, col, el, icon, memo, row, text};
 
 use super::Target;
 use super::actions;
@@ -19,143 +19,205 @@ use crate::ui::kit::overlay::Toast;
 use crate::ui::kit::tile::{Shelf, play_button};
 use crate::ui::{icons, picture::Picture};
 
-pub fn section(s: &State, t: &Theme, target: &Target, cx: &Cx<State>) -> El {
+pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
+    let Some(season) = target.season else {
+        return (false, false);
+    };
+    if online::season_state(s, &season.id).is_some() {
+        return (false, false);
+    }
     let width = cx.window_width();
     let m = crate::ui::shell::margin(width);
     let compact = width < size::COMPACT_BELOW;
-    let series = target.item;
-    let seasons = s.catalog.seasons(&series.id);
-    let out = col().key("detail-episodes").w_full().mt(space::S5);
-    let Some(season) = target.season else {
-        return out.px(m).child(
-            text("No episodes yet. They show here once the server has them.")
-                .font(font::BODY)
-                .color(t.fg_3),
-        );
-    };
-
-    let names: Vec<String> = seasons
-        .iter()
-        .map(|x| {
-            x.season_number
-                .map(format::season_name)
-                .unwrap_or_else(|| x.title.clone())
-        })
-        .collect();
-    let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-    let selected = seasons.iter().position(|x| x.id == season.id).unwrap_or(0);
-    let ids: Vec<String> = seasons.iter().map(|x| x.id.clone()).collect();
-    let series_id = series.id.clone();
-    let route_id = target.route_id.to_owned();
-    let picker = Segmented::new("detail-seasons", "Season", &labels, selected)
-        .on_select(move |s: &mut State, i, _tx: &mut Tx| {
-            if let Some(id) = ids.get(i) {
-                s.screens.detail.pick_season(&series_id, &route_id, id);
-            }
-        })
-        .build(t);
-
-    let load = online::season_state(s, &season.id);
-    let (total, watched) = s.catalog.season_tally(&season.id);
-    let tally = match load {
-        Some(Ok(())) => "Loading episodes…".to_owned(),
-        Some(Err(_)) => String::new(),
-        None => format::season_progress(total, watched),
-    };
-    let mut controls = row()
-        .key("detail-season-bar")
-        .items_center()
-        .min_w(0.)
-        .shrink()
-        .gap(space::S4);
-    let room = width - 2. * m - 190.;
-    if names.len() as f32 * 94. > room {
-        controls = controls.child(row().w(room).scroll_x().child(picker));
-    } else {
-        controls = controls.child(picker);
-    }
-    if !tally.is_empty() && (names.len() as f32 * 94. + 165. <= room || load.is_some()) {
-        controls = controls.child(
-            text(tally)
-                .font(font::num(font::BODY))
-                .color(t.fg_3)
-                .key("detail-tally")
-                .truncate()
-                .shrink(),
-        );
-    }
-    let mut shelf = Shelf::new("detail-episode-list", "Episodes")
-        .compact(compact)
-        .controls(controls);
-    if let Some(state) = load {
-        let header = out.child(shelf.build(t));
-        return match state {
-            Ok(()) => header,
-            Err(message) => header.child(
-                row()
-                    .key("episodes-error")
-                    .role("alert")
-                    .px(m)
-                    .items_center()
-                    .gap(space::S3)
-                    .child(
-                        text(message.to_owned())
-                            .wrap()
-                            .shrink()
-                            .font(font::BODY)
-                            .color(t.fg_2),
-                    )
-                    .child(
-                        Button::new("Try again")
-                            .build(t)
-                            .key("episodes-retry")
-                            .on_press(online::retry_season),
-                    ),
-            ),
-        };
-    }
-
     let episodes = s.catalog.episodes(&season.id);
     let Some(first) = episodes.first() else {
-        return out.child(shelf.build(t)).child(
-            text("No episodes in this season yet.")
-                .font(font::BODY)
-                .color(t.fg_3)
-                .ml(m),
-        );
+        return (false, false);
     };
     let gap = if compact { space::S3 } else { space::S4 };
     let span = width - 2. * m + gap;
     let count = (span / 312.).round().max(2.);
     let w = span / count - gap;
-    let next = s.catalog.play_id(series);
-    let selected = episodes
-        .iter()
-        .position(|ep| ep.id == target.route_id)
-        .or_else(|| episodes.iter().position(|ep| Some(&ep.id) == next.as_ref()))
-        .unwrap_or(0);
-    let x = (w + gap) * selected.saturating_sub(1) as f32;
-    shelf = shelf
-        .paging(Shelf::directions(
-            cx,
-            &format!("detail-ep-{}", first.id),
-            episodes.len(),
-            w,
-        ))
-        .tiles(
+    Shelf::directions(cx, &format!("detail-ep-{}", first.id), episodes.len(), w)
+}
+
+pub fn section(
+    s: &State,
+    t: &Theme,
+    target: &Target,
+    width: f32,
+    paging: (bool, bool),
+    theme_fp: u64,
+    catalog_seq: u64,
+) -> El {
+    let m = crate::ui::shell::margin(width);
+    let compact = width < size::COMPACT_BELOW;
+    let series = target.item;
+    let Some(season) = target.season else {
+        return memo(
+            "detail-episodes",
+            (
+                theme_fp,
+                catalog_seq,
+                series.id.as_str(),
+                width.to_bits(),
+                0u8,
+            ),
+            || {
+                col()
+                    .key("detail-episodes")
+                    .w_full()
+                    .mt(space::S5)
+                    .px(m)
+                    .child(
+                        text("No episodes yet. They show here once the server has them.")
+                            .font(font::BODY)
+                            .color(t.fg_3),
+                    )
+            },
+        );
+    };
+
+    let load = online::season_state(s, &season.id);
+    let load_tag: u8 = match load {
+        None => 0,
+        Some(Ok(())) => 1,
+        Some(Err(_)) => 2,
+    };
+    let load_err = load.and_then(Result::err).unwrap_or("");
+    let gap = if compact { space::S3 } else { space::S4 };
+    let span = width - 2. * m + gap;
+    let count = (span / 312.).round().max(2.);
+    let w = span / count - gap;
+
+    let version = (
+        theme_fp,
+        catalog_seq,
+        series.id.as_str(),
+        target.route_id,
+        season.id.as_str(),
+        load_tag,
+        load_err,
+        width.to_bits(),
+        paging,
+    );
+    memo("detail-episodes", version, || {
+        let episodes = if load.is_none() {
+            s.catalog.episodes(&season.id)
+        } else {
+            Vec::new()
+        };
+        let seasons = s.catalog.seasons(&series.id);
+        let out = col().key("detail-episodes").w_full().mt(space::S5);
+        let names: Vec<String> = seasons
+            .iter()
+            .map(|x| {
+                x.season_number
+                    .map(format::season_name)
+                    .unwrap_or_else(|| x.title.clone())
+            })
+            .collect();
+        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+        let selected = seasons.iter().position(|x| x.id == season.id).unwrap_or(0);
+        let ids: Vec<String> = seasons.iter().map(|x| x.id.clone()).collect();
+        let series_id = series.id.clone();
+        let route_id = target.route_id.to_owned();
+        let picker = Segmented::new("detail-seasons", "Season", &labels, selected)
+            .on_select(move |s: &mut State, i, _tx: &mut Tx| {
+                if let Some(id) = ids.get(i) {
+                    s.screens.detail.pick_season(&series_id, &route_id, id);
+                }
+            })
+            .build(t);
+
+        let (total, watched) = s.catalog.season_tally(&season.id);
+        let tally = match load {
+            Some(Ok(())) => "Loading episodes…".to_owned(),
+            Some(Err(_)) => String::new(),
+            None => format::season_progress(total, watched),
+        };
+        let mut controls = row()
+            .key("detail-season-bar")
+            .items_center()
+            .min_w(0.)
+            .shrink()
+            .gap(space::S4);
+        let room = width - 2. * m - 190.;
+        if names.len() as f32 * 94. > room {
+            controls = controls.child(row().w(room).scroll_x().child(picker));
+        } else {
+            controls = controls.child(picker);
+        }
+        if !tally.is_empty() && (names.len() as f32 * 94. + 165. <= room || load.is_some()) {
+            controls = controls.child(
+                text(tally)
+                    .font(font::num(font::BODY))
+                    .color(t.fg_3)
+                    .key("detail-tally")
+                    .truncate()
+                    .shrink(),
+            );
+        }
+        let mut shelf = Shelf::new("detail-episode-list", "Episodes")
+            .compact(compact)
+            .controls(controls);
+        if let Some(state) = load {
+            let header = out.child(shelf.build(t));
+            return match state {
+                Ok(()) => header,
+                Err(message) => header.child(
+                    row()
+                        .key("episodes-error")
+                        .role("alert")
+                        .px(m)
+                        .items_center()
+                        .gap(space::S3)
+                        .child(
+                            text(message.to_owned())
+                                .wrap()
+                                .shrink()
+                                .font(font::BODY)
+                                .color(t.fg_2),
+                        )
+                        .child(
+                            Button::new("Try again")
+                                .build(t)
+                                .key("episodes-retry")
+                                .on_press(online::retry_season),
+                        ),
+                ),
+            };
+        }
+
+        if episodes.is_empty() {
+            return out.child(shelf.build(t)).child(
+                text("No episodes in this season yet.")
+                    .font(font::BODY)
+                    .color(t.fg_3)
+                    .ml(m),
+            );
+        }
+        let next = s.catalog.play_id(series);
+        let selected = episodes
+            .iter()
+            .position(|ep| ep.id == target.route_id)
+            .or_else(|| episodes.iter().position(|ep| Some(&ep.id) == next.as_ref()))
+            .unwrap_or(0);
+        let x = (w + gap) * selected.saturating_sub(1) as f32;
+        shelf = shelf.paging(paging).tiles(
             episodes
                 .into_iter()
                 .map(|ep| episode(t, ep, Some(&ep.id) == next.as_ref(), w)),
         );
-    out.child(
-        col()
-            .w_full()
-            .key(format!("season-{}", season.id))
-            .child(shelf.build(t))
-            .on_mount(move |_: &mut State, tx: &mut Tx| {
-                tx.scroll_to_instant("detail-episode-list-row", x, 0.);
-            }),
-    )
+        out.child(
+            col()
+                .w_full()
+                .key(format!("season-{}", season.id))
+                .child(shelf.build(t))
+                .on_mount(move |_: &mut State, tx: &mut Tx| {
+                    tx.scroll_to_instant("detail-episode-list-row", x, 0.);
+                }),
+        )
+    })
 }
 
 fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {

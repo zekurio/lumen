@@ -1,7 +1,9 @@
 //! Background completions run on the window thread in poll. Replacing the
 //! mailbox cuts off outstanding work when a server or profile is left.
 
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 
 use rune::{Tx, Waker};
@@ -9,6 +11,49 @@ use rune::{Tx, Waker};
 use super::State;
 
 type Completion = Box<dyn FnOnce(&mut State, &mut Tx) + Send>;
+type Task = Box<dyn FnOnce() + Send>;
+
+const POOL_WORKERS: usize = 6;
+
+struct WorkerPool {
+    queue: Mutex<VecDeque<Task>>,
+    ready: Condvar,
+}
+
+impl WorkerPool {
+    fn global() -> &'static Arc<Self> {
+        static POOL: OnceLock<Arc<WorkerPool>> = OnceLock::new();
+        POOL.get_or_init(|| {
+            let pool = Arc::new(WorkerPool {
+                queue: Mutex::default(),
+                ready: Condvar::new(),
+            });
+            for _ in 0..POOL_WORKERS {
+                let p = pool.clone();
+                thread::spawn(move || {
+                    loop {
+                        let task = {
+                            let mut q = p.queue.lock().unwrap();
+                            loop {
+                                if let Some(task) = q.pop_front() {
+                                    break task;
+                                }
+                                q = p.ready.wait(q).unwrap();
+                            }
+                        };
+                        task();
+                    }
+                });
+            }
+            pool
+        })
+    }
+
+    fn spawn(&self, task: Task) {
+        self.queue.lock().unwrap().push_back(task);
+        self.ready.notify_one();
+    }
+}
 
 pub struct Jobs {
     inbox: Receiver<Completion>,
@@ -45,7 +90,7 @@ impl Jobs {
         let sender = self.sender.clone();
         let wake = self.wake.clone();
         self.pending += 1;
-        thread::spawn(move || {
+        WorkerPool::global().spawn(Box::new(move || {
             let value = work();
             if sender
                 .send(Box::new(move |s, tx| finish(s, value, tx)))
@@ -54,7 +99,7 @@ impl Jobs {
             {
                 wake();
             }
-        });
+        }));
     }
 }
 

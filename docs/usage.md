@@ -1,0 +1,93 @@
+# Using Lumen
+
+[Install](../README.md#get-started) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
+
+## Sign in
+
+Enter your Silo server address on the start screen and press **Connect** or **Enter**. You can also hand Lumen the address on the command line:
+
+```sh
+lumen --server https://media.example.org
+```
+
+<p align="center">
+  <img src="images/start.png" width="840" alt="Lumen start screen over the seascape illustration with the server address field and Connect button." />
+</p>
+
+Lumen uses whichever sign-in method your server offers.
+
+- **Browser sign-in.** Compare the eight digits shown in Lumen with the code on the approval page, or type the code on another signed-in device.
+- **Password sign-in.** Enter your username and password directly when the server enables password login.
+
+After sign-in, pick a profile and enter its PIN if it is locked. You can switch profiles later from the header avatar menu or **Settings → Profiles**.
+
+Lumen stores its refresh token in your desktop keyring through Secret Service. If no keyring daemon is running, you can still watch normally and sign in again on the next launch. **Sign out** in **Settings → Server** (or the avatar menu) clears the saved login.
+
+## Browse your library
+
+Home follows the section order configured for your profile. Scroll vertically anywhere on the page, even with the pointer over a horizontal row. To move sideways along a row, use a horizontal touchpad gesture, hold **Shift** while scrolling, or click the row arrows.
+
+<p align="center">
+  <img src="images/home.png" width="840" alt="Lumen Home screen showing Tidewater in the hero banner and Continue Watching cards below." />
+</p>
+
+- **Search.** Press **Ctrl+K** (or click the search field in the header) to search across all libraries.
+- **Libraries.** Open a library from the header to filter by genre or year, change sort order, or switch between grid and list views.
+- **Cards.** Click a poster or Continue Watching card to open details, or click the round play button over the artwork to start immediately. With a card focused, **Enter** opens details, **P** starts playback, and **Shift+F10** opens the same menu as a right-click.
+- **Details.** Add or remove from your watchlist, toggle favourite or watched state, switch files with **Change version**, and browse seasons and episodes horizontally. The episode row opens near your current episode. Cast, crew, and similar titles appear when Silo returns them.
+- **Pinned title bar.** As you scroll down a detail page, the title and **Play** or **Resume** button stay pinned under the header. Click the title to jump back to the top, or use the back arrow, **Alt+Left**, or **Escape** to return to the previous page.
+
+## Watch
+
+Silo chooses between direct play, remuxing, and transcoding based on what your device reports. Open **Video quality** in the lower player bar to see the active route and pick another quality. On a narrow window, open **More controls** to reach it.
+
+<p align="center">
+  <img src="images/watch.png" width="840" alt="Lumen video player showing chapter segments on the seek bar, playback time, end time, quality badges, and track controls." />
+</p>
+
+- **Seek previews.** Hover over the seek bar to see thumbnails when Silo has generated trickplay previews for that version.
+- **Audio and subtitles.** Press **A** to switch audio tracks and **C** to switch subtitles.
+- **Subtitle search.** When your server has a subtitle provider configured, open **Subtitles → Search for subtitles** and enter a language code such as `en`, `de`, or `pt-BR`. **Save & use** stores the track on Silo for that version and activates it right away.
+- **Playback preferences.** Open **Settings** to pick default audio and subtitle languages, audio output device, subtitle text size (75% to 200%), automatic intro skipping, and automatic next-episode playback.
+
+Lumen sends playback progress and the final stop position back to Silo. If a stream drops, it reconnects, and if libmpv fails to decode a route, Lumen asks Silo for a fallback route.
+
+The current software video renderer outputs SDR at up to 1920×1080. Higher-resolution sources decode and scale down. HDR and Dolby Vision output are not supported yet.
+
+## Keyboard shortcuts
+
+**Settings → Shortcuts** shows the full list inside the app:
+
+| Action | Shortcut |
+| --- | --- |
+| Search | `Ctrl+K` |
+| Go back | `Alt+Left` |
+| Open focused item | `Enter` |
+| Play focused library title | `P` |
+| Card context menu | `Shift+F10` |
+| Play or pause | `Space` / `K` |
+| Seek back or forward 10 seconds | `Left` / `Right` |
+| Volume up or down | `Up` / `Down` |
+| Mute | `M` |
+| Full screen | `F` |
+| Audio tracks | `A` |
+| Subtitles | `C` |
+| Skip intro or credits | `S` |
+| Previous or next episode | `Shift+P` / `Shift+N` |
+| Playback speed | `<` / `>` |
+| Jump to 0% through 90% | `0` to `9` |
+| Close menu, exit full screen, or go back | `Esc` |
+
+## Local files
+
+Lumen keeps its configuration under `$XDG_CONFIG_HOME/lumen` (normally `~/.config/lumen`):
+
+| Path | Contents |
+| --- | --- |
+| `connection.toml` | Server type, server address, stable device ID, sign-out flag, and playback preferences. |
+| `appearance.toml` | Selected theme, colour mode, and any seed adjustments made in **Settings → Appearance**. |
+| `themes/*.toml` | Custom user themes. See [Themes](themes.md). |
+
+Passwords, profile PINs, and refresh tokens are never written to these files. Refresh tokens live in your desktop keyring under `dev.zekurio.Lumen.silo`, scoped to the exact server URL.
+
+Cached poster and backdrop artwork is stored under `$XDG_CACHE_HOME/lumen/artwork` (normally `~/.cache/lumen/artwork`, bounded to 512 MiB). Presigned and token-bearing URLs are never written to disk.

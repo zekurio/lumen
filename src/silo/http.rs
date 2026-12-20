@@ -1,5 +1,6 @@
+use std::collections::HashSet;
 use std::io::Read;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::{Client as Http, Response};
@@ -79,6 +80,8 @@ struct Site {
     http: Http,
     base: Url,
     device: String,
+    home_include_max: OnceLock<usize>,
+    avoid_duplicates: OnceLock<HashSet<String>>,
 }
 
 struct Login {
@@ -177,10 +180,24 @@ impl Client {
             .pool_idle_timeout(Duration::from_secs(60))
             .build()?;
         Ok(Self {
-            site: Arc::new(Site { http, base, device }),
+            site: Arc::new(Site {
+                http,
+                base,
+                device,
+                home_include_max: OnceLock::new(),
+                avoid_duplicates: OnceLock::new(),
+            }),
             login: None,
             profile: None,
         })
+    }
+
+    pub(super) fn home_include_max(&self) -> &OnceLock<usize> {
+        &self.site.home_include_max
+    }
+
+    pub(super) fn avoid_duplicates_cache(&self) -> &OnceLock<HashSet<String>> {
+        &self.site.avoid_duplicates
     }
 
     pub fn base(&self) -> &str {

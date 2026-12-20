@@ -323,13 +323,11 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
         }
         Resource::Detail(id) => {
             let id = id.clone();
-            let library = s
-                .catalog
-                .item(&id)
-                .map(|i| i.library_id.clone())
-                .unwrap_or_default();
+            let item = s.catalog.item(&id);
+            let library = item.map(|i| i.library_id.clone()).unwrap_or_default();
+            let known_series = item.is_some_and(|i| i.kind == crate::model::Kind::Series);
             s.jobs.run(
-                move || client.detail(&art, &id, &library),
+                move || client.detail_with_hint(&art, &id, &library, known_series),
                 move |s, result, tx| {
                     complete_items(s, key, ticket, result, tx);
                 },

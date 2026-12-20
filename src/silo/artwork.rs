@@ -1,71 +1,128 @@
-//! Artwork is requested only when Rune builds a visible tile. Keep a small
-//! per-profile cache and publish decoded pixels straight into the mounted view.
+//! Artwork is requested only when Rune builds a visible tile. Keep a generous
+//! per-profile RAM cache backed by a bounded on-disk cache and publish decoded
+//! pixels straight into the mounted view.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Cursor;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use image::{ImageReader, Limits};
 use rune::Pixels;
 
 use super::Client;
 
-const BUDGET: u64 = 128 * 1024 * 1024;
-const CACHE_ENTRIES: usize = 384;
+/// 512 MiB decoded RGBA budget in RAM (~800 posters + dozens of HD backdrops).
+const BUDGET: u64 = 512 * 1024 * 1024;
+const CACHE_ENTRIES: usize = 2048;
+/// Trimmed budget when the OS signals memory pressure.
+const PRESSURE_BUDGET: u64 = 64 * 1024 * 1024;
+const PRESSURE_ENTRIES: usize = 256;
+/// 512 MiB bounded on-disk cache for encoded same-site artwork bytes.
+const DISK_BUDGET: u64 = 512 * 1024 * 1024;
+const DISK_PRUNE_EVERY: u64 = 64;
+const WORKERS: usize = 8;
+const NORMAL_QUEUE_CAP: usize = 512;
 const RETRY_DELAY: Duration = Duration::from_secs(30);
 
 struct Request {
     url: String,
     pixels: Pixels,
     hue: OnceLock<f32>,
+    disk_cache: bool,
+    compute_hue: bool,
+    queued: AtomicBool,
 }
 
 struct Entry {
     request: Arc<Request>,
-    priority: bool,
+    priority: AtomicBool,
+    last_used: AtomicU64,
     retry: Option<Instant>,
     size: u64,
 }
 
 #[derive(Default)]
 struct Cache {
-    entries: VecDeque<Entry>,
+    entries: HashMap<String, Entry>,
     bytes: u64,
 }
 
 impl Cache {
+    fn trim(&mut self) {
+        self.trim_to(BUDGET, CACHE_ENTRIES);
+    }
+
     // Limit the cache as downloads finish. A burst of pending requests can
     // fill up with large images without another call from the view.
-    fn trim(&mut self) {
-        while self.bytes > BUDGET || self.entries.len() > CACHE_ENTRIES {
-            // Home requests the backdrop and first row before the long tail
-            // of posters. Keep their most recent half-budget across playback,
-            // even when a refresh rebuilds the whole page in the same order.
-            let mut reserved = 0;
-            let mut count = 0;
-            for entry in self.entries.iter_mut().rev().filter(|e| e.priority) {
-                reserved += entry.size;
-                count += 1;
-                entry.priority = reserved <= BUDGET / 2 && count <= CACHE_ENTRIES / 2;
-            }
-            let index = self.entries.iter().position(|e| !e.priority).unwrap_or(0);
-            let Some(entry) = self.entries.remove(index) else {
-                break;
+    fn trim_to(&mut self, max_bytes: u64, max_entries: usize) {
+        if self.bytes <= max_bytes && self.entries.len() <= max_entries {
+            return;
+        }
+        // Home requests the backdrop and first row before the long tail
+        // of posters. Keep their most recent half-budget across playback,
+        // even when a refresh rebuilds the whole page in the same order.
+        let mut order: Vec<(String, u64, bool, u64)> = self
+            .entries
+            .iter()
+            .map(|(url, e)| {
+                (
+                    url.clone(),
+                    e.last_used.load(Ordering::Relaxed),
+                    e.priority.load(Ordering::Relaxed),
+                    e.size,
+                )
+            })
+            .collect();
+        // Newest first to assign the reserved priority half-budget.
+        order.sort_unstable_by_key(|a| std::cmp::Reverse(a.1));
+        let mut reserved_bytes = 0u64;
+        let mut reserved_count = 0usize;
+        let mut keep_priority: HashMap<&str, bool> = HashMap::with_capacity(order.len());
+        for (url, _, prio, size) in &order {
+            let keep = if *prio {
+                reserved_bytes += *size;
+                reserved_count += 1;
+                let ok = reserved_bytes <= max_bytes / 2 && reserved_count <= max_entries / 2;
+                if !ok && let Some(entry) = self.entries.get(url) {
+                    entry.priority.store(false, Ordering::Relaxed);
+                }
+                ok
+            } else {
+                false
             };
-            self.bytes -= entry.size;
+            keep_priority.insert(url.as_str(), keep);
+        }
+        // Evict non-priority oldest first, then priority oldest if still over.
+        let mut victims: Vec<(bool, u64, String)> = order
+            .iter()
+            .map(|(url, used, _, _)| {
+                (
+                    *keep_priority.get(url.as_str()).unwrap_or(&false),
+                    *used,
+                    url.clone(),
+                )
+            })
+            .collect();
+        victims.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        for (_, _, url) in victims {
+            if self.bytes <= max_bytes && self.entries.len() <= max_entries {
+                break;
+            }
+            if let Some(removed) = self.entries.remove(&url) {
+                self.bytes = self.bytes.saturating_sub(removed.size);
+            }
         }
     }
 
     fn complete(&mut self, request: &Arc<Request>, size: u64) {
-        if let Some(entry) = self
-            .entries
-            .iter_mut()
-            .find(|e| Arc::ptr_eq(&e.request, request))
+        if let Some(entry) = self.entries.get_mut(&request.url)
+            && Arc::ptr_eq(&entry.request, request)
         {
-            self.bytes = self.bytes - entry.size + size;
+            self.bytes = self.bytes.saturating_sub(entry.size) + size;
             entry.size = size;
             entry.retry = (size == 0).then(|| Instant::now() + RETRY_DELAY);
             self.trim();
@@ -73,10 +130,246 @@ impl Cache {
     }
 }
 
+#[derive(Default)]
+struct QueueState {
+    high: VecDeque<Arc<Request>>,
+    normal: VecDeque<Arc<Request>>,
+    closed: bool,
+}
+
+struct WorkQueue {
+    state: Mutex<QueueState>,
+    ready: Condvar,
+}
+
+impl WorkQueue {
+    fn new() -> Self {
+        Self {
+            state: Mutex::default(),
+            ready: Condvar::new(),
+        }
+    }
+
+    fn push(&self, request: Arc<Request>, priority: bool) -> Option<Arc<Request>> {
+        if request.queued.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let mut q = self.state.lock().unwrap();
+        if q.closed {
+            request.queued.store(false, Ordering::Release);
+            return None;
+        }
+        let mut evicted = None;
+        if priority {
+            q.high.push_back(request);
+        } else {
+            // Keep the newest visible tiles at the back (popped LIFO). Drop the oldest
+            // unstarted offscreen request when a fast scroll outpaces the workers.
+            if q.normal.len() >= NORMAL_QUEUE_CAP
+                && let Some(stale) = q.normal.pop_front()
+            {
+                stale.queued.store(false, Ordering::Release);
+                evicted = Some(stale);
+            }
+            q.normal.push_back(request);
+        }
+        self.ready.notify_one();
+        evicted
+    }
+
+    fn pop(&self) -> Option<Arc<Request>> {
+        let mut q = self.state.lock().unwrap();
+        loop {
+            if let Some(req) = q.high.pop_front() {
+                req.queued.store(false, Ordering::Release);
+                return Some(req);
+            }
+            if let Some(req) = q.normal.pop_back() {
+                req.queued.store(false, Ordering::Release);
+                return Some(req);
+            }
+            if q.closed {
+                return None;
+            }
+            q = self.ready.wait(q).unwrap();
+        }
+    }
+
+    fn close(&self) {
+        let mut q = self.state.lock().unwrap();
+        q.closed = true;
+        q.high.clear();
+        q.normal.clear();
+        self.ready.notify_all();
+    }
+}
+
+struct DiskCache {
+    dir: PathBuf,
+    writes: AtomicU64,
+    pruning: AtomicBool,
+}
+
+impl DiskCache {
+    fn open() -> Option<Self> {
+        let root = cache_root()?;
+        let dir = root.join("artwork");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(Self {
+            dir,
+            writes: AtomicU64::new(0),
+            pruning: AtomicBool::new(false),
+        })
+    }
+
+    fn path_for(&self, base: &str, url: &str) -> PathBuf {
+        let key = cache_key(base, url);
+        self.dir.join(&key[..2]).join(format!("{key}.img"))
+    }
+
+    fn read(&self, base: &str, url: &str) -> Option<Vec<u8>> {
+        let path = self.path_for(base, url);
+        std::fs::read(path).ok()
+    }
+
+    fn write(&self, base: &str, url: &str, bytes: &[u8]) {
+        if bytes.is_empty() || bytes.len() as u64 > 12 * 1024 * 1024 {
+            return;
+        }
+        let path = self.path_for(base, url);
+        if let Some(parent) = path.parent()
+            && std::fs::create_dir_all(parent).is_err()
+        {
+            return;
+        }
+        let seq = self.writes.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("img.{}.{seq}.tmp", std::process::id()));
+        if std::fs::write(&tmp, bytes).is_ok() {
+            if std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            } else if seq > 0 && seq.is_multiple_of(DISK_PRUNE_EVERY) {
+                self.prune_if_needed();
+            }
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    fn prune_if_needed(&self) {
+        if self.pruning.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let mut files: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+        let mut total = 0u64;
+        if let Ok(buckets) = std::fs::read_dir(&self.dir) {
+            for bucket in buckets.flatten() {
+                if let Ok(entries) = std::fs::read_dir(bucket.path()) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().and_then(|e| e.to_str()) != Some("img") {
+                            continue;
+                        }
+                        if let Ok(meta) = entry.metadata() {
+                            let len = meta.len();
+                            let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+                            total = total.saturating_add(len);
+                            files.push((mtime, len, path));
+                        }
+                    }
+                }
+            }
+        }
+        if total > DISK_BUDGET {
+            let target = DISK_BUDGET * 4 / 5;
+            files.sort_unstable_by_key(|(mtime, _, _)| *mtime);
+            for (_, len, path) in files {
+                if total <= target {
+                    break;
+                }
+                if std::fs::remove_file(path).is_ok() {
+                    total = total.saturating_sub(len);
+                }
+            }
+        }
+        self.pruning.store(false, Ordering::Release);
+    }
+}
+
+fn cache_root() -> Option<PathBuf> {
+    if rune::is_headless() {
+        return None;
+    }
+    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(PathBuf::from(xdg).join("lumen"));
+    }
+    // In unit tests, do not pollute the user's real ~/.cache unless XDG_CACHE_HOME is set.
+    #[cfg(test)]
+    {
+        None
+    }
+    #[cfg(not(test))]
+    {
+        let home = std::env::var("HOME").ok()?;
+        if home.is_empty() {
+            return None;
+        }
+        Some(PathBuf::from(home).join(".cache").join("lumen"))
+    }
+}
+
+/// 128-bit opaque hex cache key from `(base, url)` using two independent 64-bit FNV-1a passes.
+fn cache_key(base: &str, url: &str) -> String {
+    const P1: u64 = 0x0000_0100_0000_01b3;
+    const P2: u64 = 0x0000_0100_0000_0163;
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 =
+        0x8422_2325_cbf2_9ce4 ^ (base.len() as u64).rotate_left(17) ^ url.len() as u64;
+    for b in base.bytes().chain([0xff]).chain(url.bytes()) {
+        h1 ^= u64::from(b);
+        h1 = h1.wrapping_mul(P1);
+        h2 = h2.rotate_left(7) ^ u64::from(b);
+        h2 = h2.wrapping_mul(P2);
+    }
+    format!("{h1:016x}{h2:016x}")
+}
+
+/// Never persist external presigned URLs or query strings carrying auth/signature parameters.
+fn disk_cacheable(client: &Client, url: &reqwest::Url) -> bool {
+    if !client.same_site(url) {
+        return false;
+    }
+    if let Some(query) = url.query() {
+        let lower = query.to_ascii_lowercase();
+        for forbidden in [
+            "token",
+            "sig",
+            "signature",
+            "expires",
+            "auth",
+            "grant",
+            "key=",
+        ] {
+            if lower.contains(forbidden) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 struct Pool {
-    cache: Mutex<Cache>,
+    cache: RwLock<Cache>,
+    clock: AtomicU64,
     changed: AtomicBool,
-    queue: mpsc::SyncSender<Arc<Request>>,
+    queue: Arc<WorkQueue>,
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.queue.close();
+    }
 }
 
 #[derive(Clone)]
@@ -86,6 +379,8 @@ pub struct Artwork(Arc<Pool>);
 pub struct Image {
     pool: Weak<Pool>,
     url: String,
+    disk_cache: bool,
+    compute_hue: bool,
     pub(super) tile: Option<super::trickplay::Tile>,
 }
 
@@ -104,31 +399,32 @@ impl std::fmt::Debug for Image {
 
 impl Artwork {
     pub fn new(client: &Client) -> Self {
-        let (queue, rx) = mpsc::sync_channel::<Arc<Request>>(320);
-        let rx = Arc::new(Mutex::new(rx));
+        let queue = Arc::new(WorkQueue::new());
         let pool = Arc::new(Pool {
-            cache: Mutex::default(),
+            cache: RwLock::default(),
+            clock: AtomicU64::new(1),
             changed: AtomicBool::new(false),
-            queue,
+            queue: queue.clone(),
         });
-        for _ in 0..4 {
+        let disk = DiskCache::open().map(Arc::new);
+        for _ in 0..WORKERS {
             let client = client.clone();
-            let rx = rx.clone();
             let active = Arc::downgrade(&pool);
+            let queue = queue.clone();
+            let disk = disk.clone();
             thread::spawn(move || {
-                loop {
-                    let Ok(request) = rx.lock().unwrap().recv() else {
-                        break;
-                    };
+                while let Some(request) = queue.pop() {
                     if active.strong_count() == 0 {
                         break;
                     }
-                    let image = load(&client, &request.url);
+                    let image = load(&client, disk.as_deref(), &request);
                     let Some(pool) = active.upgrade() else { break };
                     let size = image.as_ref().map_or(0, |im| im.as_raw().len() as u64);
-                    pool.cache.lock().unwrap().complete(&request, size);
+                    pool.cache.write().unwrap().complete(&request, size);
                     if let Some(image) = image {
-                        if let Some(hue) = poster_hue(&image) {
+                        if request.compute_hue
+                            && let Some(hue) = poster_hue(&image)
+                        {
                             let _ = request.hue.set(hue);
                             pool.changed.store(true, Ordering::Release);
                         }
@@ -146,18 +442,37 @@ impl Artwork {
         self.0.changed.swap(false, Ordering::Acquire)
     }
 
+    pub fn trim_for_memory_pressure(&self) {
+        self.0
+            .cache
+            .write()
+            .unwrap()
+            .trim_to(PRESSURE_BUDGET, PRESSURE_ENTRIES);
+    }
+
     pub fn image(&self, url: &str) -> Image {
         Image {
             pool: Arc::downgrade(&self.0),
             url: url.into(),
+            disk_cache: true,
+            compute_hue: true,
+            tile: None,
+        }
+    }
+
+    /// Signed or expiring images (such as trickplay sheets): RAM-only, no hue scan.
+    pub(super) fn ephemeral_image(&self, url: &str) -> Image {
+        Image {
+            pool: Arc::downgrade(&self.0),
+            url: url.into(),
+            disk_cache: false,
+            compute_hue: false,
             tile: None,
         }
     }
 }
 
-fn load(client: &Client, path: &str) -> Option<image::RgbaImage> {
-    let url = client.resolve(path).ok()?;
-    let bytes = client.bytes(url, 12 * 1024 * 1024).ok()?;
+fn decode_bytes(bytes: Vec<u8>) -> Option<image::RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -174,6 +489,23 @@ fn load(client: &Client, path: &str) -> Option<image::RgbaImage> {
     })
 }
 
+fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<image::RgbaImage> {
+    let url = client.resolve(&request.url).ok()?;
+    let can_cache = request.disk_cache && disk_cacheable(client, &url);
+    if can_cache
+        && let Some(disk) = disk
+        && let Some(cached) = disk.read(client.base(), &request.url)
+        && let Some(decoded) = decode_bytes(cached)
+    {
+        return Some(decoded);
+    }
+    let bytes = client.bytes(url, 12 * 1024 * 1024).ok()?;
+    if can_cache && let Some(disk) = disk {
+        disk.write(client.base(), &request.url, &bytes);
+    }
+    decode_bytes(bytes)
+}
+
 impl Image {
     pub fn prioritize(&self) {
         self.request(true);
@@ -181,31 +513,66 @@ impl Image {
 
     fn request(&self, priority: bool) -> Option<Arc<Request>> {
         let pool = self.pool.upgrade()?;
-        let mut cache = pool.cache.lock().unwrap();
-        if let Some(i) = cache.entries.iter().position(|e| e.request.url == self.url) {
-            let mut entry = cache.entries.remove(i)?;
-            entry.priority |= priority;
-            let request = entry.request.clone();
-            if entry.retry.is_some_and(|at| Instant::now() >= at)
-                && pool.queue.try_send(request.clone()).is_ok()
-            {
-                entry.retry = None;
+        let tick = pool.clock.fetch_add(1, Ordering::Relaxed);
+        // Fast path: shared read lock with O(1) HashMap lookup and atomic LRU touch.
+        {
+            let cache = pool.cache.read().unwrap();
+            if let Some(entry) = cache.entries.get(&self.url) {
+                if priority {
+                    entry.priority.store(true, Ordering::Relaxed);
+                }
+                entry.last_used.store(tick, Ordering::Relaxed);
+                let due = entry.retry.is_some_and(|at| Instant::now() >= at);
+                if !due {
+                    return Some(entry.request.clone());
+                }
             }
-            cache.entries.push_back(entry);
+        }
+        // Slow path: cache miss or retry due.
+        let mut cache = pool.cache.write().unwrap();
+        if let Some(entry) = cache.entries.get_mut(&self.url) {
+            if priority {
+                entry.priority.store(true, Ordering::Relaxed);
+            }
+            entry.last_used.store(tick, Ordering::Relaxed);
+            let request = entry.request.clone();
+            if entry.retry.is_some_and(|at| Instant::now() >= at) {
+                entry.retry = None;
+                let dropped = pool.queue.push(request.clone(), priority);
+                if let Some(stale) = dropped
+                    && let Some(e) = cache.entries.get_mut(&stale.url)
+                    && Arc::ptr_eq(&e.request, &stale)
+                {
+                    e.retry = Some(Instant::now());
+                }
+            }
             return Some(request);
         }
         let request = Arc::new(Request {
             url: self.url.clone(),
             pixels: Pixels::new(),
             hue: OnceLock::new(),
+            disk_cache: self.disk_cache,
+            compute_hue: self.compute_hue,
+            queued: AtomicBool::new(false),
         });
-        pool.queue.try_send(request.clone()).ok()?;
-        cache.entries.push_back(Entry {
-            priority,
-            request: request.clone(),
-            retry: None,
-            size: 0,
-        });
+        let dropped = pool.queue.push(request.clone(), priority);
+        if let Some(stale) = dropped
+            && let Some(e) = cache.entries.get_mut(&stale.url)
+            && Arc::ptr_eq(&e.request, &stale)
+        {
+            e.retry = Some(Instant::now());
+        }
+        cache.entries.insert(
+            self.url.clone(),
+            Entry {
+                priority: AtomicBool::new(priority),
+                last_used: AtomicU64::new(tick),
+                request: request.clone(),
+                retry: None,
+                size: 0,
+            },
+        );
         cache.trim();
         Some(request)
     }
@@ -266,11 +633,11 @@ mod tests {
 
     #[test]
     fn later_posters_do_not_displace_home_artwork_on_refresh() {
-        let (queue, rx) = mpsc::sync_channel(16);
         let art = Artwork(Arc::new(Pool {
-            cache: Mutex::default(),
+            cache: RwLock::default(),
+            clock: AtomicU64::new(1),
             changed: AtomicBool::new(false),
-            queue,
+            queue: Arc::new(WorkQueue::new()),
         }));
         for n in 0..10 {
             let image = art.image(&n.to_string());
@@ -279,40 +646,50 @@ mod tests {
             } else {
                 image.pixels();
             }
-            let request = rx.try_recv().unwrap();
+            let request = art.0.queue.pop().unwrap();
             request.pixels.replace(1, 1, vec![255; 4]);
-            art.0.cache.lock().unwrap().complete(&request, BUDGET / 4);
+            art.0.cache.write().unwrap().complete(&request, BUDGET / 4);
         }
         for n in 0..2 {
             assert_eq!(art.image(&n.to_string()).pixels().unwrap().size(), (1, 1));
         }
-        assert!(rx.try_recv().is_err());
-        assert_eq!(art.0.cache.lock().unwrap().bytes, BUDGET);
+        assert!(art.0.queue.state.lock().unwrap().high.is_empty());
+        assert!(art.0.queue.state.lock().unwrap().normal.is_empty());
+        assert_eq!(art.0.cache.read().unwrap().bytes, BUDGET);
     }
 
     #[test]
     fn cache_is_bounded_even_if_the_view_never_asks_again() {
         let mut cache = Cache::default();
-        for n in 0..8 {
+        for n in 0..8u64 {
+            let url = n.to_string();
             let request = Arc::new(Request {
-                url: n.to_string(),
+                url: url.clone(),
                 pixels: Pixels::new(),
                 hue: OnceLock::new(),
+                disk_cache: false,
+                compute_hue: false,
+                queued: AtomicBool::new(false),
             });
-            cache.entries.push_back(Entry {
-                priority: false,
-                request: request.clone(),
-                size: 0,
-                retry: None,
-            });
+            cache.entries.insert(
+                url,
+                Entry {
+                    priority: AtomicBool::new(false),
+                    last_used: AtomicU64::new(n + 1),
+                    request: request.clone(),
+                    retry: None,
+                    size: 0,
+                },
+            );
             cache.complete(&request, BUDGET / 4);
         }
         assert_eq!(cache.entries.len(), 4);
         assert_eq!(cache.bytes, BUDGET);
-        assert_eq!(cache.entries[0].request.url, "4");
-        let failed = cache.entries[0].request.clone();
+        assert!(cache.entries.contains_key("4"));
+        assert!(!cache.entries.contains_key("3"));
+        let failed = cache.entries["4"].request.clone();
         cache.complete(&failed, 0);
-        assert!(cache.entries[0].retry.is_some());
+        assert!(cache.entries["4"].retry.is_some());
         assert_eq!(cache.bytes, 3 * BUDGET / 4);
     }
 }

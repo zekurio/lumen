@@ -15,10 +15,18 @@ pub struct Catalog {
     libraries: Vec<Library>,
     items: Vec<Item>,
     index: HashMap<Id, usize>,
+    /// Secondary indices so lookups never scan the whole catalogue.
+    seasons_by_series: HashMap<Id, Vec<usize>>,
+    episodes_by_season: HashMap<Id, Vec<usize>>,
+    episodes_by_series: HashMap<Id, Vec<usize>>,
+    top_level_by_library: HashMap<Id, Vec<usize>>,
+    top_level: Vec<usize>,
     sections: Vec<Section>,
     /// The same title may appear in multiple libraries or saved lists.
     pages: HashMap<Id, HashSet<Id>>,
     pub revision: u64,
+    /// Monotonic counter bumped on every catalogue mutation so views can cache derived queries.
+    change_seq: u64,
     profiles: Vec<Profile>,
     active_profile: usize,
     /// The wall clock, for "Ends at 22:14". Fixed in fixtures so renders do not drift.
@@ -64,15 +72,101 @@ impl Catalog {
             libraries,
             items,
             index,
+            seasons_by_series: HashMap::new(),
+            episodes_by_season: HashMap::new(),
+            episodes_by_series: HashMap::new(),
+            top_level_by_library: HashMap::new(),
+            top_level: Vec::new(),
             sections,
             pages: HashMap::new(),
             revision: 0,
+            change_seq: 1,
             profiles,
             active_profile,
             now: TimeOfDay::new(21, 56),
         };
+        for pos in 0..catalog.items.len() {
+            catalog.index_item(pos);
+        }
         catalog.roll_up();
         catalog
+    }
+
+    /// Monotonic version counter bumped on every mutation to items, libraries, pages, or sections.
+    pub fn change_seq(&self) -> u64 {
+        self.change_seq
+    }
+
+    fn bump(&mut self) {
+        self.change_seq = self.change_seq.wrapping_add(1);
+    }
+
+    fn push_unique(map: &mut HashMap<Id, Vec<usize>>, key: &str, pos: usize) {
+        let bucket = match map.get_mut(key) {
+            Some(b) => b,
+            None => map.entry(key.to_owned()).or_default(),
+        };
+        if !bucket.contains(&pos) {
+            bucket.push(pos);
+        }
+    }
+
+    fn remove_pos(map: &mut HashMap<Id, Vec<usize>>, key: &str, pos: usize) {
+        if let Some(bucket) = map.get_mut(key)
+            && let Some(i) = bucket.iter().position(|&p| p == pos)
+        {
+            bucket.swap_remove(i);
+        }
+    }
+
+    fn index_item(&mut self, pos: usize) {
+        let item = &self.items[pos];
+        let kind = item.kind;
+        if kind.is_top_level() {
+            if !self.top_level.contains(&pos) {
+                self.top_level.push(pos);
+            }
+            if !item.library_id.is_empty() {
+                let lib = item.library_id.clone();
+                Self::push_unique(&mut self.top_level_by_library, &lib, pos);
+            }
+        } else if kind == Kind::Season {
+            if let Some(series) = item.series_id.clone() {
+                Self::push_unique(&mut self.seasons_by_series, &series, pos);
+            }
+        } else if kind == Kind::Episode {
+            if let Some(season) = item.season_id.clone() {
+                Self::push_unique(&mut self.episodes_by_season, &season, pos);
+            }
+            if let Some(series) = item.series_id.clone() {
+                Self::push_unique(&mut self.episodes_by_series, &series, pos);
+            }
+        }
+    }
+
+    fn deindex_item(&mut self, pos: usize) {
+        let item = &self.items[pos];
+        let kind = item.kind;
+        if kind.is_top_level() {
+            if let Some(i) = self.top_level.iter().position(|&p| p == pos) {
+                self.top_level.swap_remove(i);
+            }
+            if !item.library_id.is_empty() {
+                let lib = item.library_id.clone();
+                Self::remove_pos(&mut self.top_level_by_library, &lib, pos);
+            }
+        } else if kind == Kind::Season {
+            if let Some(series) = item.series_id.clone() {
+                Self::remove_pos(&mut self.seasons_by_series, &series, pos);
+            }
+        } else if kind == Kind::Episode {
+            if let Some(season) = item.season_id.clone() {
+                Self::remove_pos(&mut self.episodes_by_season, &season, pos);
+            }
+            if let Some(series) = item.series_id.clone() {
+                Self::remove_pos(&mut self.episodes_by_series, &series, pos);
+            }
+        }
     }
 
     pub fn replace_home(
@@ -104,6 +198,7 @@ impl Catalog {
             .collect();
         self.sections = sections;
         self.revision = self.revision.wrapping_add(1);
+        self.bump();
         // A recently-added card can repeat a Continue Watching title without
         // its position. Keep the richer card from this response, even when
         // the shelf order changes. A later response can still clear progress.
@@ -127,20 +222,24 @@ impl Catalog {
         if let Some(lib) = self.libraries.iter_mut().find(|l| l.id == library) {
             lib.total_count = total.unwrap_or(lib.total_count).max(page.len() as u32);
         }
-    }
-
-    fn belongs(&self, item: &Item, library: &str) -> bool {
-        self.pages.get(library).map_or_else(
-            || item.library_id == library,
-            |page| page.contains(&item.id),
-        )
+        self.bump();
     }
 
     /// Keep rich details, episode links, and large artwork when smaller
     /// representations of a title arrive later. Progress always comes from
     /// the current profile.
     pub fn insert(&mut self, mut item: Item, detailed: bool) {
-        if let Some(old) = self.item_mut(&item.id) {
+        self.bump();
+        if let Some(&pos) = self.index.get(&item.id) {
+            let old = &self.items[pos];
+            let key_changed = old.kind != item.kind
+                || (!item.library_id.is_empty() && old.library_id != item.library_id)
+                || (item.series_id.is_some() && old.series_id != item.series_id)
+                || (item.season_id.is_some() && old.season_id != item.season_id);
+            if key_changed {
+                self.deindex_item(pos);
+            }
+            let old = &mut self.items[pos];
             if detailed {
                 if item.library_id.is_empty() {
                     item.library_id.clone_from(&old.library_id);
@@ -188,16 +287,28 @@ impl Catalog {
                 old.runtime_seconds = item.runtime_seconds.or(old.runtime_seconds);
                 old.user = item.user;
             }
+            if key_changed {
+                self.index_item(pos);
+            }
         } else {
-            self.index.insert(item.id.clone(), self.items.len());
+            let pos = self.items.len();
+            self.index.insert(item.id.clone(), pos);
             self.items.push(item);
+            self.index_item(pos);
         }
     }
 
     /// A watch response describes the media and resume point, not the
     /// complete cast, shelf membership or favourite/watchlist state.
     pub fn merge_watch(&mut self, item: Item) {
-        if let Some(old) = self.item_mut(&item.id) {
+        if let Some(&pos) = self.index.get(&item.id) {
+            self.bump();
+            let series_changed =
+                item.series_id.is_some() && self.items[pos].series_id != item.series_id;
+            if series_changed {
+                self.deindex_item(pos);
+            }
+            let old = &mut self.items[pos];
             old.series_id = item.series_id.or_else(|| old.series_id.take());
             old.series_title = item.series_title.or_else(|| old.series_title.take());
             old.season_number = item.season_number.or(old.season_number);
@@ -206,6 +317,9 @@ impl Catalog {
             old.runtime_seconds = item.runtime_seconds.or(old.runtime_seconds);
             old.user.position_seconds = item.user.position_seconds;
             old.user.played = item.user.played;
+            if series_changed {
+                self.index_item(pos);
+            }
         } else {
             self.insert(item, true);
         }
@@ -258,18 +372,33 @@ impl Catalog {
     /// An item to change in place, such as its watched mark or its position. A real client
     /// sends the change to Silo and applies the answer. The sample catalogue only changes here.
     pub fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
-        self.index.get(id).map(|&i| &mut self.items[i])
+        let pos = *self.index.get(id)?;
+        self.bump();
+        Some(&mut self.items[pos])
     }
 
     /// A mark on a season or series applies to all of its available episodes.
     /// The authoritative rollups arrive with the refreshed detail.
     pub fn mark_group(&mut self, id: &str, played: bool) {
-        for item in &mut self.items {
-            if item.availability == Availability::Available
-                && (item.id == id
-                    || item.series_id.as_deref() == Some(id)
-                    || item.season_id.as_deref() == Some(id))
-            {
+        self.bump();
+        let mut targets: Vec<usize> = Vec::new();
+        if let Some(&pos) = self.index.get(id) {
+            targets.push(pos);
+        }
+        if let Some(seasons) = self.seasons_by_series.get(id) {
+            targets.extend_from_slice(seasons);
+        }
+        if let Some(eps) = self.episodes_by_series.get(id) {
+            targets.extend_from_slice(eps);
+        }
+        if let Some(eps) = self.episodes_by_season.get(id) {
+            targets.extend_from_slice(eps);
+        }
+        targets.sort_unstable();
+        targets.dedup();
+        for pos in targets {
+            let item = &mut self.items[pos];
+            if item.availability == Availability::Available {
                 item.user.played = played;
                 item.user.position_seconds = None;
                 if let (Some(a), Some(b)) = (item.user.unplayed_count, item.user.watched_count) {
@@ -349,11 +478,10 @@ impl Catalog {
 
     /// The seasons of a series: season 1 upwards, then the specials.
     pub fn seasons(&self, series_id: &str) -> Vec<&Item> {
-        let mut out: Vec<&Item> = self
-            .items
-            .iter()
-            .filter(|i| i.kind == Kind::Season && i.series_id.as_deref() == Some(series_id))
-            .collect();
+        let Some(indices) = self.seasons_by_series.get(series_id) else {
+            return Vec::new();
+        };
+        let mut out: Vec<&Item> = indices.iter().map(|&i| &self.items[i]).collect();
         out.sort_by_key(|s| match s.season_number {
             Some(0) | None => u32::MAX,
             Some(n) => n,
@@ -371,33 +499,33 @@ impl Catalog {
 
     /// How many seasons a series has, not counting the specials. "3 seasons".
     pub fn season_count(&self, series_id: &str) -> u32 {
-        self.seasons(series_id)
-            .iter()
-            .filter(|s| s.season_number.is_some_and(|n| n > 0))
-            .count() as u32
+        self.seasons_by_series.get(series_id).map_or(0, |indices| {
+            indices
+                .iter()
+                .filter(|&&i| self.items[i].season_number.is_some_and(|n| n > 0))
+                .count() as u32
+        })
     }
 
     /// The episodes of a season in order, upcoming and missing ones included.
     pub fn episodes(&self, season_id: &str) -> Vec<&Item> {
-        let mut out: Vec<&Item> = self
-            .items
-            .iter()
-            .filter(|i| i.kind == Kind::Episode && i.season_id.as_deref() == Some(season_id))
-            .collect();
+        let Some(indices) = self.episodes_by_season.get(season_id) else {
+            return Vec::new();
+        };
+        let mut out: Vec<&Item> = indices.iter().map(|&i| &self.items[i]).collect();
         out.sort_by_key(|e| e.episode_number.unwrap_or(u32::MAX));
         out
     }
 
     /// Every episode of a series in viewing order, specials left out.
     pub fn series_episodes(&self, series_id: &str) -> Vec<&Item> {
-        let mut out: Vec<&Item> = self
-            .items
+        let Some(indices) = self.episodes_by_series.get(series_id) else {
+            return Vec::new();
+        };
+        let mut out: Vec<&Item> = indices
             .iter()
-            .filter(|i| {
-                i.kind == Kind::Episode
-                    && i.series_id.as_deref() == Some(series_id)
-                    && i.season_number.is_some_and(|n| n > 0)
-            })
+            .map(|&i| &self.items[i])
+            .filter(|i| i.season_number.is_some_and(|n| n > 0))
             .collect();
         out.sort_by_key(|e| (e.season_number, e.episode_number));
         out
@@ -406,12 +534,20 @@ impl Catalog {
     /// The available episodes of a season and how many of them are played. Feeds
     /// `format::season_progress`, "8 episodes, 6 watched".
     pub fn season_tally(&self, season_id: &str) -> (u32, u32) {
-        let eps = self.episodes(season_id);
-        let available = eps
-            .iter()
-            .filter(|e| e.availability == Availability::Available);
-        let total = available.clone().count() as u32;
-        let watched = available.filter(|e| e.is_played()).count() as u32;
+        let Some(indices) = self.episodes_by_season.get(season_id) else {
+            return (0, 0);
+        };
+        let mut total = 0u32;
+        let mut watched = 0u32;
+        for &i in indices {
+            let e = &self.items[i];
+            if e.availability == Availability::Available {
+                total += 1;
+                if e.is_played() {
+                    watched += 1;
+                }
+            }
+        }
         (total, watched)
     }
 
@@ -453,7 +589,8 @@ impl Catalog {
                 .collect();
         }
         let mut out: Vec<(i64, &Item)> = Vec::new();
-        for item in &self.items {
+        for &pos in &self.top_level {
+            let item = &self.items[pos];
             match item.kind {
                 Kind::Season | Kind::Episode => {}
                 Kind::Series => {
@@ -483,15 +620,36 @@ impl Catalog {
         out.into_iter().map(|(_, i)| i).collect()
     }
 
+    /// True when the library has at least one top-level item, without sorting.
+    pub fn has_library_items(&self, library_id: &str) -> bool {
+        if let Some(page) = self.pages.get(library_id) {
+            page.iter()
+                .filter_map(|id| self.item(id))
+                .any(|i| i.kind.is_top_level())
+        } else {
+            self.top_level_by_library
+                .get(library_id)
+                .is_some_and(|indices| !indices.is_empty())
+        }
+    }
+
     /// The top-level items of a library, filtered and sorted. Seasons and episodes never show
     /// in a grid.
     pub fn library_items(&self, library_id: &str, query: &LibraryQuery) -> Vec<&Item> {
-        let mut out: Vec<&Item> = self
-            .items
-            .iter()
-            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
-            .filter(|i| query.filter.matches(i))
-            .collect();
+        let mut out: Vec<&Item> = if let Some(page) = self.pages.get(library_id) {
+            page.iter()
+                .filter_map(|id| self.item(id))
+                .filter(|i| i.kind.is_top_level() && query.filter.matches(i))
+                .collect()
+        } else if let Some(indices) = self.top_level_by_library.get(library_id) {
+            indices
+                .iter()
+                .map(|&i| &self.items[i])
+                .filter(|i| query.filter.matches(i))
+                .collect()
+        } else {
+            return Vec::new();
+        };
         let desc = query.order == SortOrder::Descending;
         // Missing values sort last in both directions.
         fn opt<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
@@ -506,40 +664,50 @@ impl Catalog {
             }
         }
         let by_title = |a: &&Item, b: &&Item| {
-            a.sort_title
-                .to_lowercase()
-                .cmp(&b.sort_title.to_lowercase())
+            a.sort_title_lower
+                .cmp(&b.sort_title_lower)
+                .then_with(|| a.id.cmp(&b.id))
         };
         match query.sort {
-            SortBy::DateAdded => out
-                .sort_by(|a, b| opt(Some(a.added_at), Some(b.added_at), desc).then(by_title(a, b))),
-            SortBy::Title => out.sort_by(|a, b| {
+            SortBy::DateAdded => out.sort_unstable_by(|a, b| {
+                opt(Some(a.added_at), Some(b.added_at), desc).then_with(|| by_title(a, b))
+            }),
+            SortBy::Title => out.sort_unstable_by(|a, b| {
                 let o = by_title(a, b);
                 if desc { o.reverse() } else { o }
             }),
-            SortBy::ReleaseDate => out.sort_by(|a, b| {
+            SortBy::ReleaseDate => out.sort_unstable_by(|a, b| {
                 let key = |i: &Item| i.release_date.or(i.year.map(|y| Date::new(y, 1, 1)));
-                opt(key(a), key(b), desc).then(by_title(a, b))
+                opt(key(a), key(b), desc).then_with(|| by_title(a, b))
             }),
-            SortBy::Rating => {
-                out.sort_by(|a, b| opt(a.rating(), b.rating(), desc).then(by_title(a, b)))
-            }
-            SortBy::Runtime => out.sort_by(|a, b| {
-                opt(a.duration_seconds(), b.duration_seconds(), desc).then(by_title(a, b))
+            SortBy::Rating => out.sort_unstable_by(|a, b| {
+                opt(a.rating(), b.rating(), desc).then_with(|| by_title(a, b))
             }),
-            SortBy::Random => out.sort_by_key(|i| shuffle_key(&i.id, query.seed)),
+            SortBy::Runtime => out.sort_unstable_by(|a, b| {
+                opt(a.duration_seconds(), b.duration_seconds(), desc).then_with(|| by_title(a, b))
+            }),
+            SortBy::Random => out.sort_unstable_by_key(|i| shuffle_key(&i.id, query.seed)),
         }
         out
     }
 
     /// The genres in a library, for the Genre chip, sorted.
     pub fn genres(&self, library_id: &str) -> Vec<&str> {
-        let mut out: Vec<&str> = self
-            .items
-            .iter()
-            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
-            .flat_map(|i| i.genres.iter().map(String::as_str))
-            .collect();
+        let mut out: Vec<&str> = if let Some(page) = self.pages.get(library_id) {
+            page.iter()
+                .filter_map(|id| self.item(id))
+                .filter(|i| i.kind.is_top_level())
+                .flat_map(|i| i.genres.iter().map(String::as_str))
+                .collect()
+        } else if let Some(indices) = self.top_level_by_library.get(library_id) {
+            indices
+                .iter()
+                .map(|&i| &self.items[i])
+                .flat_map(|i| i.genres.iter().map(String::as_str))
+                .collect()
+        } else {
+            return Vec::new();
+        };
         out.sort_unstable();
         out.dedup();
         out
@@ -547,12 +715,19 @@ impl Catalog {
 
     /// The earliest and latest year in a library, for the Year chip.
     pub fn year_span(&self, library_id: &str) -> Option<(u16, u16)> {
-        let years = self
-            .items
-            .iter()
-            .filter(|i| self.belongs(i, library_id) && i.kind.is_top_level())
-            .filter_map(|i| i.year);
-        let (lo, hi) = years.fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)));
+        let (lo, hi) = if let Some(page) = self.pages.get(library_id) {
+            page.iter()
+                .filter_map(|id| self.item(id))
+                .filter(|i| i.kind.is_top_level())
+                .filter_map(|i| i.year)
+                .fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)))
+        } else {
+            let indices = self.top_level_by_library.get(library_id)?;
+            indices
+                .iter()
+                .filter_map(|&i| self.items[i].year)
+                .fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)))
+        };
         (hi > 0).then_some((lo, hi))
     }
 
@@ -563,11 +738,12 @@ impl Catalog {
             return Vec::new();
         }
         let mut out: Vec<&Item> = self
-            .items
+            .top_level
             .iter()
-            .filter(|i| i.kind.is_top_level() && i.title.to_lowercase().contains(&needle))
+            .map(|&i| &self.items[i])
+            .filter(|i| i.title_lower.contains(&needle))
             .collect();
-        out.sort_by(|a, b| a.sort_title.cmp(&b.sort_title));
+        out.sort_unstable_by(|a, b| a.sort_title.cmp(&b.sort_title));
         out
     }
 
@@ -719,6 +895,7 @@ impl Catalog {
         match self.profiles.iter().position(|p| p.id == id) {
             Some(i) => {
                 self.active_profile = i;
+                self.bump();
                 true
             }
             None => false,

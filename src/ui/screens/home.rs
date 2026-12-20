@@ -6,9 +6,6 @@ mod layout;
 mod shelves;
 pub(super) use shelves::poster;
 
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-
 use rune::{Cx, El, KeyEvent, Tx, col};
 
 #[cfg(any(debug_assertions, test))]
@@ -29,13 +26,6 @@ pub struct Screen {
     pub start_at: Option<f32>,
 }
 
-/// A hash of the theme, so memoised parts rebuild when it changes.
-fn theme_rev(t: &Theme) -> u64 {
-    let mut h = DefaultHasher::new();
-    format!("{t:?}").hash(&mut h);
-    h.finish()
-}
-
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
     let m = Metrics::new(w, h);
@@ -45,7 +35,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         let body = empty::empty(t, m.margin, h - size::HEADER);
         return shell::page(s, t, cx, Page::new(body));
     };
-    let rev = theme_rev(t) ^ c.revision;
+    let rev = t.fingerprint() ^ c.change_seq().rotate_left(17);
     let hero_id = hero.id.clone();
     let body = col()
         .key("home")
@@ -64,7 +54,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .fill(t.ink)
                 .pb(m.section_gap)
                 .child(hero::art(s, hero, t, &m, rev))
-                .child(hero::copy(s, hero, t, &m, cx)),
+                .child(hero::copy(s, hero, t, &m, rev, cx)),
         )
         .children(shelves::shelves(c, Some(&hero_id), t, &m, rev, cx));
     let menus = hero::menu(s, t);

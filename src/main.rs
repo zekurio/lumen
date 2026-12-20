@@ -6,6 +6,8 @@ mod app;
 mod backend;
 mod model;
 mod mpv;
+#[cfg(test)]
+mod perf_bench;
 mod player;
 mod silo;
 mod theme;
@@ -69,19 +71,6 @@ fn scenes() -> &'static [app::Scene] {
     Box::leak(all.into_boxed_slice())
 }
 
-/// The state the window opens with. A headless render or a scripted run starts fresh and
-/// never reads the user's settings. `--demo` fills the window with sample data.
-fn init() -> State {
-    if rune::is_headless() {
-        return State::default();
-    }
-    let mut state = State::from_disk();
-    if rune::extra_args().iter().any(|arg| arg == "--demo") {
-        state.enter_demo();
-    }
-    state
-}
-
 fn main() {
     rune::set_app_id(ID);
     if !rune::is_headless() {
@@ -100,7 +89,17 @@ fn main() {
         setup: Some(app::setup),
         poll: Some(app::poll),
         on_key: Some(app::on_key),
-        ..AppSpec::new(NAME, SIZE, init, ui::view)
+        ..AppSpec::new(NAME, SIZE, State::default, ui::view)
+    })
+    .init_send(app::Boot::prewarm, app::Boot::into_state)
+    .present_mode(rune::wgpu::PresentMode::Mailbox)
+    .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
+    .prewarm_effects(rune::PrewarmEffects::ISOLATION)
+    .on_memory_warning(|s: &mut State, _| {
+        if let Some(artwork) = &s.artwork {
+            artwork.trim_for_memory_pressure();
+        }
+        false
     })
     .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
     // The header is the title bar. Lumen draws its own three window buttons in it, and hides
