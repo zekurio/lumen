@@ -4,14 +4,14 @@ Open an [issue](https://github.com/zekurio/lumen/issues/new) to report a bug or 
 
 ## Run from source
 
-Lumen targets `x86_64-linux` through [flake.nix](flake.nix). Enter the Nix development shell so Cargo, `pkg-config`, `xdg-open`, libmpv, and the runtime graphics libraries are all on hand.
+Lumen targets `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple Silicon macOS) through [flake.nix](flake.nix). Enter the Nix development shell so Cargo, `pkg-config`, libmpv, and the platform libraries are all on hand.
 
 ```sh
 nix develop
 cargo run --locked -j 1
 ```
 
-If you use direnv, put `use flake .` in `.envrc` and run `direnv allow`.
+If you use direnv, run `direnv allow` to load [.envrc](.envrc).
 
 A normal run reads your saved connection and theme files from `~/.config/lumen`. To inspect UI layouts without connecting to a server or touching your saved config, use the headless debug scenes below (`--scene`).
 
