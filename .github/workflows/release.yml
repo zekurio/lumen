@@ -137,39 +137,58 @@ jobs:
             echo "ref=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            pkg-config \
-            libmpv-dev \
-            libdbus-1-dev \
-            libfontconfig1-dev \
-            libx11-dev \
-            libxcb1-dev \
-            libxkbcommon-dev \
-            libwayland-dev \
-            libvulkan1 \
-            mesa-vulkan-drivers
-
-      - name: set up rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+      - name: install nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
-          toolchain: stable
-          components: rustfmt, clippy
-
-      - name: cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://cache.zekurio.me/zekurio ${{ vars.NIX_EXTRA_SUBSTITUTERS }}
+            extra-trusted-public-keys = zekurio:G+JTWo2guoIkJkulhc/yIuW5iP2HSihgqxYWofoTISg= ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS }}
 
       - name: verify release commit
+        run: nix flake check --all-systems --print-build-logs
+
+      - name: publish linux release outputs to R2 binary cache
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          NIX_SIGNING_KEY: ${{ secrets.NIX_SIGNING_KEY }}
         run: |
-          cargo fetch --locked
-          python3 scripts/check-rune-pins.py --require-rune-manifest
-          cargo fmt --check
-          cargo clippy --locked -j 2 --all-targets -- -D warnings
-          cargo test --locked -j 2
-          cargo check --release --locked -j 2
-          cargo check --release --tests --locked -j 2
+          set -euo pipefail
+          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$NIX_SIGNING_KEY" ]]; then
+            echo "R2 cache secrets not configured; skipping cache publish."
+            exit 0
+          fi
+
+          nix build --no-link --print-out-paths \
+            .#lumen-vendor \
+            .#lumen-rune-src \
+            .#lumen-deps \
+            .#default \
+            > "$RUNNER_TEMP/lumen-paths"
+          test -s "$RUNNER_TEMP/lumen-paths"
+
+          umask 077
+          key_file="$RUNNER_TEMP/nix-signing.key"
+          printf '%s' "$NIX_SIGNING_KEY" > "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+
+          nix copy --stdin \
+            --to "s3://nix-cache/zekurio?endpoint=https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com&region=auto&compression=zstd&multipart-upload=true&multipart-chunk-size=33554432&secret-key=$key_file" \
+            < "$RUNNER_TEMP/lumen-paths"
+
+          if command -v aws >/dev/null 2>&1; then
+            printf 'StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 41\n' \
+              | aws s3 cp - s3://nix-cache/zekurio/nix-cache-info \
+                  --endpoint-url https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com \
+                  --region auto \
+                  --content-type text/x-nix-cache-info
+          fi
 
       - name: push verified commit and tag
         if: steps.release.outputs.push == 'true'
@@ -239,7 +258,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: build release binary
-        run: cargo build --release --locked -j 2
+        run: cargo build --release --locked
 
       - name: validate desktop and AppStream metadata
         run: |
@@ -291,7 +310,7 @@ jobs:
 
       - name: build release binary
         shell: pwsh
-        run: cargo build --release --locked -j 2
+        run: cargo build --release --locked
 
       - name: package windows archive
         shell: pwsh
@@ -329,16 +348,56 @@ jobs:
       - name: install nix
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
           extra_nix_config: |
             experimental-features = nix-command flakes
-            ${{ vars.NIX_EXTRA_SUBSTITUTERS != '' && format('extra-substituters = {0}', vars.NIX_EXTRA_SUBSTITUTERS) || '' }}
-            ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS != '' && format('extra-trusted-public-keys = {0}', vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS) || '' }}
-
-      - name: set up magic nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+            extra-substituters = https://cache.zekurio.me/zekurio ${{ vars.NIX_EXTRA_SUBSTITUTERS }}
+            extra-trusted-public-keys = zekurio:G+JTWo2guoIkJkulhc/yIuW5iP2HSihgqxYWofoTISg= ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS }}
 
       - name: build standalone macOS app bundle
         run: nix build .#macos-app --print-build-logs -o result-macos-app
+
+      - name: publish macOS release outputs to R2 binary cache
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          NIX_SIGNING_KEY: ${{ secrets.NIX_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$NIX_SIGNING_KEY" ]]; then
+            echo "R2 cache secrets not configured; skipping cache publish."
+            exit 0
+          fi
+
+          nix build --no-link --print-out-paths \
+            .#lumen-vendor \
+            .#lumen-rune-src \
+            .#lumen-deps \
+            .#default \
+            .#macos-app \
+            > "$RUNNER_TEMP/lumen-paths"
+          test -s "$RUNNER_TEMP/lumen-paths"
+
+          umask 077
+          key_file="$RUNNER_TEMP/nix-signing.key"
+          printf '%s' "$NIX_SIGNING_KEY" > "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+
+          nix copy --stdin \
+            --to "s3://nix-cache/zekurio?endpoint=https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com&region=auto&compression=zstd&multipart-upload=true&multipart-chunk-size=33554432&secret-key=$key_file" \
+            < "$RUNNER_TEMP/lumen-paths"
+
+          if command -v aws >/dev/null 2>&1; then
+            printf 'StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 41\n' \
+              | aws s3 cp - s3://nix-cache/zekurio/nix-cache-info \
+                  --endpoint-url https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com \
+                  --region auto \
+                  --content-type text/x-nix-cache-info
+          fi
 
       - name: import macOS signing certificate (when configured)
         env:
