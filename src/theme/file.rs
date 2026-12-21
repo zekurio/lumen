@@ -339,7 +339,8 @@ pub fn themes_dir() -> Option<PathBuf> {
 }
 
 /// Resolves Lumen's configuration directory:
-/// - `$XDG_CONFIG_HOME/lumen` when `XDG_CONFIG_HOME` is explicitly set to an absolute path.
+/// - On Windows: `%APPDATA%\lumen`, falling back to `%USERPROFILE%\AppData\Roaming\lumen`.
+/// - On Unix: `$XDG_CONFIG_HOME/lumen` when `XDG_CONFIG_HOME` is explicitly set to an absolute path.
 /// - On macOS: `~/Library/Application Support/dev.zekurio.Lumen`, falling back to an existing
 ///   `~/.config/lumen` directory so prior dev setups keep working until migrated.
 /// - Elsewhere: `~/.config/lumen`.
@@ -349,6 +350,11 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     };
+    #[cfg(target_os = "windows")]
+    {
+        config_dir_windows(absolute("APPDATA"), absolute("USERPROFILE"))
+    }
+    #[cfg(not(target_os = "windows"))]
     resolve_config_dir(
         absolute("XDG_CONFIG_HOME"),
         absolute("HOME"),
@@ -356,6 +362,7 @@ pub(crate) fn config_dir() -> Option<PathBuf> {
     )
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn resolve_config_dir(
     xdg_config_home: Option<PathBuf>,
     home: Option<PathBuf>,
@@ -377,6 +384,13 @@ fn resolve_config_dir(
         return Some(app_support);
     }
     Some(home.join(".config").join("lumen"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn config_dir_windows(appdata: Option<PathBuf>, userprofile: Option<PathBuf>) -> Option<PathBuf> {
+    appdata
+        .or_else(|| userprofile.map(|home| home.join("AppData").join("Roaming")))
+        .map(|dir| dir.join("lumen"))
 }
 
 /// Only the real desktop launch imports preferences. Headless scenes may
@@ -1272,5 +1286,20 @@ depth = 0.150
 
         // Non-macOS keeps ~/.config/lumen.
         assert_eq!(resolve_config_dir(None, Some(home), false), Some(legacy));
+    }
+
+    #[test]
+    fn windows_config_dir_prefers_appdata_and_falls_back_to_userprofile() {
+        let appdata = PathBuf::from(r"C:\Users\Alice\AppData\Roaming");
+        let profile = PathBuf::from(r"C:\Users\Alice");
+        assert_eq!(
+            config_dir_windows(Some(appdata.clone()), Some(profile.clone())),
+            Some(appdata.join("lumen"))
+        );
+        assert_eq!(
+            config_dir_windows(None, Some(profile.clone())),
+            Some(profile.join("AppData").join("Roaming").join("lumen"))
+        );
+        assert_eq!(config_dir_windows(None, None), None);
     }
 }

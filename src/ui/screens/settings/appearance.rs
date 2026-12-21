@@ -194,16 +194,28 @@ fn copy_theme(s: &mut State, tx: &mut Tx) {
     );
 }
 
+#[cfg(target_os = "windows")]
+const MISSING_CONFIG_TOAST: &str =
+    "Lumen could not find your config folder. Set APPDATA and try again.";
+#[cfg(target_os = "macos")]
+const MISSING_CONFIG_TOAST: &str =
+    "Lumen could not find your Application Support folder. Set HOME and try again.";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const MISSING_CONFIG_TOAST: &str =
+    "Lumen could not find your config folder. Set HOME and try again.";
+
+#[cfg(target_os = "windows")]
+const MISSING_CONFIG_HELP: &str = "Lumen could not find your config folder, so it cannot read \
+                                   theme files. Set APPDATA and start Lumen again.";
+#[cfg(target_os = "macos")]
+const MISSING_CONFIG_HELP: &str = "Lumen could not find your Application Support folder, so it cannot read theme files. Set HOME and start Lumen again.";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const MISSING_CONFIG_HELP: &str = "Lumen could not find your config folder, so it cannot read \
+                                   theme files. Set HOME and start Lumen again.";
+
 fn open_folder(s: &mut State, tx: &mut Tx) {
     let Some(dir) = themefile::themes_dir() else {
-        s.toasts.push(
-            Toast::error(if cfg!(target_os = "macos") {
-                "Lumen could not find your Application Support folder. Set HOME and try again."
-            } else {
-                "Lumen could not find your config folder. Set HOME and try again."
-            }),
-            tx,
-        );
+        s.toasts.push(Toast::error(MISSING_CONFIG_TOAST), tx);
         return;
     };
     if let Err(error) = themefile::write_example(&dir) {
@@ -243,15 +255,67 @@ fn depth_text(depth: f32) -> String {
     format!("{depth:.2}")
 }
 
-/// `~/...` for a folder under the home folder (such as `~/.config/lumen/themes` on Linux or
+/// Windows uses `%APPDATA%` or `%USERPROFILE%`. Unix uses `~/...` for a folder under the home folder (such as `~/.config/lumen/themes` on Linux or
 /// `~/Library/Application Support/dev.zekurio.Lumen/themes` on macOS).
 fn display_dir(dir: &std::path::Path) -> String {
-    if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
-        && let Ok(rest) = dir.strip_prefix(&home)
+    #[cfg(target_os = "windows")]
     {
-        return format!("~/{}", rest.display());
+        let raw = dir.to_string_lossy();
+        let appdata = std::env::var("APPDATA").ok();
+        let userprofile = std::env::var("USERPROFILE").ok();
+        display_dir_windows(&raw, appdata.as_deref(), userprofile.as_deref())
     }
-    dir.display().to_string()
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
+            && let Ok(rest) = dir.strip_prefix(&home)
+        {
+            return format!("~/{}", rest.display());
+        }
+        dir.display().to_string()
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn strip_windows_prefix<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
+    let prefix = prefix.trim_end_matches(['\\', '/']);
+    if prefix.is_empty() || path.len() < prefix.len() || !path.is_char_boundary(prefix.len()) {
+        return None;
+    }
+    let (head, tail) = path.split_at(prefix.len());
+    fn norm(s: &str) -> impl Iterator<Item = char> + '_ {
+        s.chars().map(|c| {
+            if c == '/' {
+                '\\'
+            } else {
+                c.to_ascii_lowercase()
+            }
+        })
+    }
+    if !norm(head).eq(norm(prefix)) {
+        return None;
+    }
+    if tail.is_empty() {
+        Some("")
+    } else {
+        tail.strip_prefix(['\\', '/'])
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn display_dir_windows(dir: &str, appdata: Option<&str>, userprofile: Option<&str>) -> String {
+    for (label, base) in [("%APPDATA%", appdata), ("%USERPROFILE%", userprofile)] {
+        if let Some(base) = base
+            && let Some(rest) = strip_windows_prefix(dir, base)
+        {
+            return if rest.is_empty() {
+                label.to_owned()
+            } else {
+                format!("{label}\\{}", rest.replace('/', "\\"))
+            };
+        }
+    }
+    dir.to_owned()
 }
 
 // --- View ----------------------------------------------------------------------------------
@@ -658,14 +722,7 @@ fn files(s: &State, t: &Theme) -> El {
             "Themes are small text files in {}. Changes apply as you save.",
             display_dir(&dir)
         ),
-        None => if cfg!(target_os = "macos") {
-            "Lumen could not find your Application Support folder, so it cannot read theme files. \
-             Set HOME and start Lumen again."
-        } else {
-            "Lumen could not find your config folder, so it cannot read theme files. Set \
-             HOME and start Lumen again."
-        }
-        .to_owned(),
+        None => MISSING_CONFIG_HELP.to_owned(),
     };
     let mut buttons = row()
         .w_full()
@@ -857,4 +914,44 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         content,
         |s: &mut State| s.screens.settings.picker = false,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::display_dir_windows;
+
+    #[test]
+    fn windows_display_dir_abbreviates_appdata_and_userprofile() {
+        let appdata = Some(r"C:\Users\Alice\AppData\Roaming");
+        let profile = Some(r"C:\Users\Alice");
+        assert_eq!(
+            display_dir_windows(
+                r"C:\Users\Alice\AppData\Roaming\lumen\themes",
+                appdata,
+                profile
+            ),
+            r"%APPDATA%\lumen\themes"
+        );
+        assert_eq!(
+            display_dir_windows(
+                r"c:/users/alice/appdata/roaming/lumen/themes",
+                Some(r"C:\Users\Alice\AppData\Roaming\"),
+                profile
+            ),
+            r"%APPDATA%\lumen\themes"
+        );
+        assert_eq!(
+            display_dir_windows(r"C:\Users\Alice\Custom\lumen\themes", appdata, profile),
+            r"%USERPROFILE%\Custom\lumen\themes"
+        );
+        // Never abbreviate a sibling directory that only shares a string prefix.
+        assert_eq!(
+            display_dir_windows(r"C:\Users\Alice2\lumen\themes", appdata, profile),
+            r"C:\Users\Alice2\lumen\themes"
+        );
+        assert_eq!(
+            display_dir_windows(r"D:\Lumen\themes", appdata, profile),
+            r"D:\Lumen\themes"
+        );
+    }
 }

@@ -39,7 +39,7 @@ Adjusting any slider in Settings saves your customisation as `"My theme"` in `ap
 
 ## Write your own theme
 
-Drop a `.toml` file into `$XDG_CONFIG_HOME/lumen/themes` (normally `~/.config/lumen/themes`). Lumen watches the directory while running and reloads changes within a second. Hidden files are ignored.
+Open the themes folder from **Settings → Appearance** and drop a `.toml` file there. It lives inside the [configuration folder](usage.md#local-files), normally `%APPDATA%\lumen\themes` on Windows, `~/Library/Application Support/dev.zekurio.Lumen/themes` on macOS or `~/.config/lumen/themes` on Linux. Lumen watches the directory while running and reloads changes within a second. Hidden files are ignored.
 
 ```toml
 name = "Heide"

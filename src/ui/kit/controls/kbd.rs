@@ -32,7 +32,11 @@ pub const fn back_shortcut(macos: bool) -> &'static str {
 }
 
 pub const fn fullscreen_shortcut(macos: bool) -> &'static str {
-    if macos { "F / ⌃⌘F" } else { "F" }
+    if macos {
+        "F / ⌃⌘F"
+    } else {
+        "F / F11 / Alt Enter"
+    }
 }
 
 pub const fn context_menu_shortcut(macos: bool) -> &'static str {
@@ -49,9 +53,12 @@ pub fn is_back_shortcut(key: &KeyEvent) -> bool {
     alt_left || cmd_back
 }
 
-/// True for macOS's standard `Ctrl+Cmd+F` fullscreen chord.
+/// macOS uses Ctrl+Cmd+F. Other desktops also support F11 and Alt+Enter.
 pub fn is_fullscreen_chord(key: &KeyEvent) -> bool {
     let m = key.mods;
+    if !MACOS && !(m.cmd || m.ctrl || m.shift || m.logo) {
+        return (key.key == Key::Function(11) && !m.alt) || (key.key == Key::Enter && m.alt);
+    }
     m.ctrl
         && m.cmd
         && m.logo
@@ -150,7 +157,7 @@ mod tests {
         assert_eq!(back_shortcut(true), "⌘[ / ⌘←");
         assert_eq!(back_shortcut(false), "Alt ←");
         assert_eq!(fullscreen_shortcut(true), "F / ⌃⌘F");
-        assert_eq!(fullscreen_shortcut(false), "F");
+        assert_eq!(fullscreen_shortcut(false), "F / F11 / Alt Enter");
         assert_eq!(context_menu_shortcut(true), "Control+Return");
         assert_eq!(context_menu_shortcut(false), "Shift+F10");
     }

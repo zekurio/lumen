@@ -390,7 +390,7 @@ fn corner(t: &Theme, cx: &mut Cx<State>, badges: &[&str], w: f32) -> El {
     } else {
         12.0
     };
-    let mut end = row().gap(6.0).items_center();
+    let mut end = row().key("watch-corner-items").gap(6.0).items_center();
     if w >= NARROW_BELOW {
         for b in badges {
             end = end.child(Badge::new(b).on_art(true).build(t));

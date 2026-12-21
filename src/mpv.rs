@@ -113,6 +113,8 @@ pub enum Event {
 
 impl Mpv {
     pub fn new() -> Result<Self, String> {
+        // Rust and Rune leave the CRT locale at "C" (including on non-English
+        // Windows locales), which satisfies libmpv's LC_NUMERIC == "C" requirement.
         // SAFETY: no preconditions. Null indicates allocation or locale failure.
         let core = NonNull::new(unsafe { mpv_create() })
             .ok_or("mpv_create failed. LC_NUMERIC must be C.")?;
@@ -134,6 +136,9 @@ impl Mpv {
             (c"audio-file-auto", c"no"),
             (c"access-references", c"no"),
             (c"load-unsafe-playlists", c"no"),
+            // Enforce certificate verification for HTTPS media streams. On Windows,
+            // shinchiro/mpv-winbuild-cmake's libmpv uses libcurl + OpenSSL backed by
+            // the Windows system certificate store (no CA bundle needed).
             (c"tls-verify", c"yes"),
             (c"network-timeout", c"15"),
             (c"hwdec", c"no"),
@@ -674,6 +679,7 @@ mod tests {
     fn a_core_starts_and_reports_its_version() {
         let mpv = Mpv::new().expect("libmpv starts");
         assert!(mpv.property(c"mpv-version").unwrap().starts_with("mpv "));
+        assert_eq!(mpv.property(c"tls-verify").as_deref(), Some("yes"));
         assert_eq!(mpv.property(c"no-such-property"), None);
     }
 
@@ -729,8 +735,12 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
         }
         thread::sleep(Duration::from_millis(10));
     }
+    let frames = mpv.frames();
+    let pos = mpv.number(c"time-pos");
+    // Drop libmpv before removing the file so Windows releases the file handle.
+    drop(mpv);
     std::fs::remove_file(path).unwrap();
-    assert!(loaded && mpv.frames() >= 3);
-    assert!(mpv.number(c"time-pos").is_some_and(|p| p > 0.));
+    assert!(loaded && frames >= 3);
+    assert!(pos.is_some_and(|p| p > 0.));
     assert!(surface.last_error().is_none());
 }

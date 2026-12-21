@@ -543,7 +543,10 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
 /// its own, not where Rune draws them over the bar, and not on a tiling window manager, which
 /// has none.
 pub(super) fn frame_buttons(cx: &Cx<State>) -> bool {
-    if cfg!(target_os = "macos") || cx.decoration_mode() == DecorationMode::Server {
+    if cfg!(target_os = "macos")
+        || cx.is_full_screen()
+        || cx.decoration_mode() == DecorationMode::Server
+    {
         return false;
     }
     let insets = cx.chrome_insets();

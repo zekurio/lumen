@@ -49,7 +49,7 @@ jobs:
         run: cargo audit
 
   windows:
-    name: windows (compile check)
+    name: windows (clippy, test, release check, package)
     runs-on: windows-latest
     timeout-minutes: 35
 
@@ -59,26 +59,59 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: fetch Windows libmpv import library
+      - name: fetch Windows libmpv import library and DLL
         shell: pwsh
         run: |
           scripts\fetch-libmpv-windows.ps1 -OutDir "$env:RUNNER_TEMP\libmpv"
           "LUMEN_MPV_LIB_DIR=$env:RUNNER_TEMP\libmpv" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "$env:RUNNER_TEMP\libmpv" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - name: set up rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
+          components: clippy
 
       - name: cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: check debug, release, and test compilation
+      - name: run clippy
+        shell: pwsh
+        run: cargo clippy --locked -j 2 --all-targets -- -D warnings
+
+      - name: run tests
+        shell: pwsh
+        run: cargo test --locked -j 2
+
+      - name: check release build and release tests
         shell: pwsh
         run: |
-          cargo check --locked
-          cargo check --release --locked
-          cargo test --locked --no-run
+          cargo check --release --locked -j 2
+          cargo check --release --tests --locked -j 2
+
+      - name: install Windows packaging tools
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          python -m pip install --require-hashes -r packaging/windows/requirements.txt
+
+      - name: build Windows binary
+        run: cargo build --locked -j 2
+
+      - name: verify Windows resources and installer
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+          scripts\package-windows.ps1 `
+            -Version $version `
+            -Binary "target\debug\lumen.exe" `
+            -MpvDir "$env:LUMEN_MPV_LIB_DIR" `
+            -OutDir "$env:RUNNER_TEMP\dist"
+          python scripts/check-windows-package.py "$env:RUNNER_TEMP\dist"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tests\windows-install.ps1 -Dist "$env:RUNNER_TEMP\dist"
 
   # Non-Nix distro packages must link against Ubuntu 24.04 glibc (2.39) and system libmpv2
   # rather than nixpkgs's /nix/store interpreter and RUNPATH.

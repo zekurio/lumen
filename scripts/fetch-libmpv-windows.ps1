@@ -11,6 +11,8 @@ $resolvedOut = [System.IO.Path]::GetFullPath($OutDir)
 $libPath = Join-Path $resolvedOut "mpv.lib"
 $dllPath = Join-Path $resolvedOut "libmpv-2.dll"
 
+& (Join-Path $PSScriptRoot "fetch-vulkan-windows.ps1") -OutDir $resolvedOut
+
 if ((Test-Path $libPath) -and (Test-Path $dllPath)) {
     Write-Host "Reusing cached Windows libmpv in $resolvedOut"
     exit 0

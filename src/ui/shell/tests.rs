@@ -392,6 +392,74 @@ fn chrome_insets_offset_header_guest_and_bare_and_hide_custom_buttons() {
 }
 
 #[test]
+fn native_trailing_chrome_insets_hide_custom_buttons_and_clear_header_controls() {
+    let mut rt = runtime(1280.0);
+    for font in crate::ui::font::FILES {
+        rt.add_font(*font);
+    }
+    let (body, mono) = crate::ui::font::FAMILIES;
+    rt.set_font_families(body, mono);
+    let mut insets = rune::ChromeInsets::default();
+    insets.trailing = 138.0;
+    insets.height = super::HEADER_HEIGHT;
+    rt.set_chrome_insets(insets);
+    for _ in 0..10 {
+        rt.frame(0.1);
+    }
+
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(!shown(&rt, k), "native caption overlay owns {k}");
+    }
+    let [x, _, w, _] = rt.presented(bar::AVATAR).expect("avatar").0;
+    assert!(
+        x + w <= 1280.0 - 138.0,
+        "avatar ({x}..{}) must stay clear of 138 px caption controls",
+        x + w
+    );
+
+    // Compact folded search bar must also clear the trailing caption inset.
+    let mut narrow = runtime(640.0);
+    for font in crate::ui::font::FILES {
+        narrow.add_font(*font);
+    }
+    narrow.set_font_families(body, mono);
+    narrow.set_chrome_insets(insets);
+    for _ in 0..10 {
+        narrow.frame(0.1);
+    }
+    ctrl_k(&mut narrow);
+    for _ in 0..10 {
+        narrow.frame(0.1);
+    }
+    let [ax, _, aw, _] = narrow.presented(bar::AVATAR).expect("compact avatar").0;
+    assert!(
+        ax + aw <= 640.0 - 138.0,
+        "compact avatar ({ax}..{}) must clear caption controls",
+        ax + aw
+    );
+
+    // Guest and bare headers also hide custom window buttons under trailing caption insets.
+    let mut guest = runtime_at(1280.0, |s| {
+        s.leave_server();
+        s.go(Route::Settings(app::SettingsPane::Appearance));
+    });
+    guest.set_chrome_insets(insets);
+    guest.frame(0.05);
+    assert!(!shown(&guest, "window-close"));
+
+    let mut bare = runtime_at(1280.0, |s| s.leave_server());
+    bare.set_chrome_insets(insets);
+    bare.frame(0.05);
+    assert!(!shown(&bare, "window-close"));
+
+    // Full screen also hides Lumen's custom window buttons even when insets drop to zero.
+    let mut full = runtime(1280.0);
+    full.set_full_screen(true);
+    full.frame(0.05);
+    assert!(!shown(&full, "window-close"));
+}
+
+#[test]
 fn a_clear_bar_turns_solid_once_the_hero_scrolls_away() {
     let mut rt = runtime_at(1280.0, |s| {
         crate::ui::shell::SCENES

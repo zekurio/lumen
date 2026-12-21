@@ -30,7 +30,7 @@ The dev shell provides:
 Build conventions:
 
 - Pass `--locked` to Cargo commands. Override parallelism with `-j` only on low-RAM machines.
-- `Cargo.toml` pins `rune`, `rune-kit` and the `parley_engine`, `wgpu`, `wgpu-hal` and `naga` patches to one git revision. To bump Rune, change all six, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `runeHash` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
+- `Cargo.toml` pins `rune` and `rune-kit` (plus any `[patch.crates-io]` entries Rune requires) to one git revision. To bump Rune, update the revision on all Rune entries, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `runeHash` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
 - [build.rs](build.rs) lets non-Nix builds locate `libmpv` via `LUMEN_MPV_LIB_DIR` (or Homebrew prefixes on macOS).
 - [flake.nix](flake.nix) uses [Crane](https://crane.dev) to cache dependency compilation separately from `src/`, and builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
 - `[profile.dev]` sets `debug = 0` to keep debug builds small.
