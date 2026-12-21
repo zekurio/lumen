@@ -69,11 +69,27 @@ cargo test --release --locked perf_bench::run_all -- --ignored --nocapture
 
 ### Continuous integration
 
-GitHub Actions runs three check workflows:
+On pull requests and pushes to `main`, [checks](.github/workflows/ci.yml) uses
+[scripts/ci-jobs.py](scripts/ci-jobs.py) to select jobs. A change spanning
+multiple platforms runs the union of their checks. Manual dispatch runs all jobs.
 
-- **nix** (`.github/workflows/nix.yml`): runs `nix flake check --all-systems` (Rune pin verification, formatting, clippy `--all-targets`, `cargo-nextest`, Linux desktop and AppStream validation, and release packages including the standalone macOS `.app`) and verifies `nix develop` on Linux and macOS.
-- **checks** (`.github/workflows/ci.yml`): dependency audit (`cargo-audit`), Windows MSVC compile checks, and non-Nix Linux distro packaging smoke tests on Ubuntu 24.04.
-- **render** (`.github/workflows/render.yml`): `nix build .#renders` across every scene on Mesa Lavapipe on `main` pushes, weekly schedule, and manual dispatch.
+| Changed files | Jobs |
+| --- | --- |
+| Shared Rust, `build.rs`, shared assets | Windows, Linux packaging, Linux and macOS Nix |
+| Cargo manifest or lockfile | All builds and dependency audit |
+| Windows packaging, scripts, installer tests or ICO | Windows |
+| `packaging/macos/` or the 1024 px icon | macOS Nix |
+| Linux desktop or AppStream metadata | Linux packaging and Linux Nix |
+| Linux packaging scripts or nfpm config | Linux packaging |
+| Shared flake, Rune pin checker or Nix workflow | Linux and macOS Nix |
+
+The [Nix workflow](.github/workflows/nix.yml) checks the runner's native system,
+verifies the dev shell and builds the release package. On macOS it also checks
+the standalone app bundle. Keep platform-specific packaging in its own directory.
+Shared files with conditional code still run on every platform that uses them.
+
+The [render workflow](.github/workflows/render.yml) runs the Lavapipe scene suite
+on relevant pushes to `main`, weekly and on manual dispatch.
 
 ### Building outside Nix (Windows and macOS)
 

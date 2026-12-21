@@ -4,14 +4,14 @@ on:
   pull_request:
     paths-ignore:
       - "**.md"
-      - "LICENSE"
+      - "docs/**"
       - ".github/ISSUE_TEMPLATE/**"
   push:
     branches:
       - main
     paths-ignore:
       - "**.md"
-      - "LICENSE"
+      - "docs/**"
       - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
 
@@ -27,9 +27,37 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      audit: ${{ steps.select.outputs.audit }}
+      windows: ${{ steps.select.outputs.windows }}
+      packaging: ${{ steps.select.outputs.packaging }}
+      nix: ${{ steps.select.outputs.nix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci-jobs.py >> "$GITHUB_OUTPUT"
+
+  nix:
+    needs: changes
+    if: needs.changes.outputs.nix != '[]'
+    uses: ./.github/workflows/nix.yml
+    with:
+      runners: ${{ needs.changes.outputs.nix }}
+    secrets: inherit
+
   # Kept separate so an upstream advisory never masks compile, test, or Nix feedback,
   # and so it queries the live RustSec database instead of a flake-pinned snapshot.
   audit:
+    needs: changes
+    if: needs.changes.outputs.audit == 'true'
     name: dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -49,6 +77,8 @@ jobs:
         run: cargo audit
 
   windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     name: windows (clippy, test, release check, package)
     runs-on: windows-latest
     timeout-minutes: 35
@@ -116,6 +146,8 @@ jobs:
   # Non-Nix distro packages must link against Ubuntu 24.04 glibc (2.39) and system libmpv2
   # rather than nixpkgs's /nix/store interpreter and RUNPATH.
   linux-packaging:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     name: linux packaging (deb, rpm, arch, appimage, tar.gz)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
