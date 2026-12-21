@@ -119,6 +119,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: verify macOS updater packaging
+        run: bash tests/macos-updates.sh
+
       - name: install libmpv
         run: brew install mpv
 

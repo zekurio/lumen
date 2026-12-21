@@ -71,6 +71,28 @@ Signing and notarization are opt-in through repository secrets. When unset, Wind
 | macOS | `APPLE_NOTARY_KEY_BASE64` | Base64-encoded App Store Connect API `.p8` key |
 | macOS | `APPLE_NOTARY_KEY_ID` | App Store Connect API key ID |
 | macOS | `APPLE_NOTARY_ISSUER_ID` | App Store Connect issuer UUID |
+| macOS | `SPARKLE_PRIVATE_KEY` | Base64-encoded 32-byte Sparkle Ed25519 seed, separate from the Apple credentials |
+
+### Standalone macOS updates
+
+Generate a dedicated key once with Sparkle 2.11.0’s `bin/generate_keys --account dev.zekurio.Lumen`.
+Export it privately with `bin/generate_keys --account dev.zekurio.Lumen -x <private-file>`.
+Store the file contents as the Actions secret above, keep a secure backup and remove the temporary export.
+Keep this key stable across releases. Losing it requires a manual reinstall for existing users.
+
+When the secret is present, the release job embeds Sparkle and derives the public key.
+Stable releases publish a signed [appcast](https://github.com/zekurio/lumen/releases/latest/download/appcast.xml)
+pointing to the final signed ZIP. Release candidates can use that feed but never replace it.
+Keep the secret configured for every subsequent release. A stable release without it breaks the latest feed URL.
+Nix packages and builds without the key have no updater.
+
+Configure all six Apple secrets for public distribution. The job notarizes the app, staples its
+ticket before creating the final ZIP and disk image, then signs and notarizes the disk image.
+Sparkle signatures authenticate updates independently of Gatekeeper.
+
+To smoke test, install an earlier update-enabled build in Applications and select
+**Lumen → Check for Updates…** after publishing a newer stable build. Verify the
+version after the relaunch and check again to confirm no newer version is offered.
 
 ## Local packaging
 
