@@ -210,7 +210,7 @@ pub fn grid(
     .gaps(ROW_GAP, COL_GAP)
     .virtual_grid_cols(n)
     .virtual_overscan(1.5, 0.75)
-    .virtual_fill(VirtualFill::Lazy)
+    .virtual_fill(VirtualFill::Budgeted)
     .virtual_rows_version(version(ids_hash, (n, tile_w.to_bits())))
     .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, n, ev, tx));
     col().w_full().pl(m).pr(end).pt(TOP).pb(BOTTOM).child(grid)
@@ -268,7 +268,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
             },
         )
         .virtual_overscan(1.5, 0.75)
-        .virtual_fill(VirtualFill::Lazy)
+        .virtual_fill(VirtualFill::Budgeted)
         .virtual_rows_version(version(ids_hash, "list"))
         .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, 1, ev, tx));
     col()

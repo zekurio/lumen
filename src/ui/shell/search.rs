@@ -21,7 +21,7 @@ pub const INPUT: &str = "header-search-input";
 pub const JUMP: &str = "header-jump";
 /// Give the place links room around the point where navigation unfolds.
 pub(super) fn field_width(window: f32) -> f32 {
-    (window * 0.30 - 102.).clamp(182., 296.)
+    (window * 0.34 - 110.).clamp(200., 400.)
 }
 
 /// The most results the jump list shows.
@@ -159,8 +159,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     if !s.shell.jump || typed.is_empty() {
         return None;
     }
-    let width = cx.window_width();
-    let w = (width - 2.0 * super::margin(width)).min(400.0);
+    let w = bar::search_width(s, cx);
     let found = results(s);
     let highlight = s.shell.highlight.min(found.len().saturating_sub(1));
     let mut list = col()

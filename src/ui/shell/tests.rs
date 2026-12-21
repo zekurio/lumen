@@ -77,6 +77,23 @@ fn pressing_a_library_opens_it() {
 }
 
 #[test]
+fn underline_slides_between_places() {
+    let mut rt = runtime(1280.);
+    let center = |rt: &Runtime<State>, key: &str| {
+        let [x, _, w, _] = rt.presented(key).unwrap().0;
+        x + w / 2.
+    };
+    let series = places::key(fixtures::SERIES);
+    let home = center(&rt, "active-place");
+    click(&mut rt, &series);
+    let moving = center(&rt, "active-place");
+    rt.frame(0.3);
+    let end = center(&rt, "active-place");
+    assert!(home < moving && moving < end, "{home} -> {moving} -> {end}");
+    assert!((end - center(&rt, &series)).abs() < 1.);
+}
+
+#[test]
 fn the_header_only_folds_places_that_do_not_fit() {
     let places = [
         ("Filme", false),
@@ -245,7 +262,9 @@ fn sign_out_lands_on_the_sign_in_route() {
 fn the_avatar_menu_switches_profile_and_opens_settings() {
     let mut rt = runtime(1280.0);
     click(&mut rt, bar::AVATAR);
-    click(&mut rt, &format!("{}-item-profile-mika", bar::PROFILE_MENU));
+    click(&mut rt, &format!("{}-item-switch", bar::PROFILE_MENU));
+    assert_eq!(rt.state.route, Route::SignIn);
+    click(&mut rt, "signin-profile-profile-mika");
     assert_eq!(
         rt.state.catalog.profile().map(|p| p.id.as_str()),
         Some("profile-mika")
@@ -481,4 +500,39 @@ fn a_clear_bar_turns_solid_once_the_hero_scrolls_away() {
     assert!(rt.state.shell.scrolled, "the bar is solid after scrolling");
     wheel(&mut rt, 120.0);
     assert!(!rt.state.shell.scrolled, "and clear again back at the top");
+}
+
+#[test]
+fn search_results_match_the_field_even_in_a_folded_header() {
+    for width in [640., 960., 1280., 2200.] {
+        let mut rt = runtime(width);
+        ctrl_k(&mut rt);
+        type_text(&mut rt, "the");
+        rt.frame(0.5);
+        let field = rt.presented(search::FIELD).unwrap().0;
+        let list = rt.presented(search::JUMP).unwrap().0;
+        assert!((field[2] - list[2]).abs() < 1., "{field:?} {list:?}");
+        assert!((field[0] - list[0]).abs() < 1., "{field:?} {list:?}");
+    }
+}
+
+#[test]
+fn the_inbox_uses_request_titles_and_dismisses_only_for_this_profile() {
+    let mut rt = runtime_at(1280., super::inbox::sample);
+    click(&mut rt, bar::BELL);
+    assert!(shown(&rt, "inbox-read-all"));
+    assert!(shown(&rt, "inbox-read-a"));
+    assert!(!shown(&rt, "inbox-read-b"));
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some("The Long Harvest"))
+    );
+    click(&mut rt, "inbox-dismiss-b");
+    assert!(!shown(&rt, "notification-b"));
+    rt.update(|s, _| {
+        s.catalog.set_profile("profile-mika");
+    });
+    rt.frame(0.);
+    assert!(shown(&rt, "notification-b"));
 }

@@ -531,3 +531,23 @@ fn f11_and_alt_enter_toggle_fullscreen_on_non_macos() {
     rt.frame(0.0);
     assert!(!screen(&rt).is_fullscreen());
 }
+
+#[test]
+fn configured_keys_and_buttons_use_the_same_skip_intervals() {
+    let mut rt = runtime(BREAKWATER);
+    pause(&mut rt);
+    rt.update(|s, _| {
+        s.connection.playback.skip_back = 5;
+        s.connection.playback.skip_forward = 30;
+        s.connection.bind("l", "w".into());
+    });
+    rt.frame(0.);
+    let at = screen(&rt).position;
+    press(&mut rt, typed("l"));
+    assert_eq!(screen(&rt).position, at);
+    press(&mut rt, typed("w"));
+    assert_eq!(screen(&rt).position, at + 30.);
+    rt.click("back10");
+    rt.frame(0.);
+    assert_eq!(screen(&rt).position, at + 25.);
+}

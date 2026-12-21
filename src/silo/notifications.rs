@@ -17,6 +17,8 @@ pub struct Inbox {
 pub struct Notification {
     pub id: Id,
     pub series_id: Option<Id>,
+    #[serde(default)]
+    reason_flags: serde_json::Value,
     pub series_title: Option<String>,
     pub episode_title: Option<String>,
     pub season_number: Option<u32>,
@@ -28,15 +30,50 @@ pub struct Notification {
 }
 
 impl Notification {
+    fn flag(&self, key: &str) -> Option<&str> {
+        self.reason_flags
+            .get(key)?
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    }
+
+    fn event(&self) -> String {
+        match self.kind.as_str() {
+            "episode.available" => "New episode",
+            "watchlist.available" => "Available from your watchlist",
+            "request.fulfilled" => "Now available",
+            "request.approved" => "Request approved",
+            "request.declined" => "Request declined",
+            "issue.resolved" => "Issue resolved",
+            "issue.dismissed" => "Issue dismissed",
+            "issue.reply" => "New reply",
+            "webhook.auto_disabled" => "Webhook disabled",
+            "plugin_destination.auto_disabled" => "Notification destination disabled",
+            _ => return self.kind.replace(['_', '.'], " "),
+        }
+        .to_owned()
+    }
+
     pub fn label(&self) -> String {
         self.series_title
             .clone()
             .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| self.kind.replace('_', " "))
+            .or_else(|| self.flag("title").map(str::to_owned))
+            .unwrap_or_else(|| self.event())
     }
 
     pub fn detail(&self) -> String {
         let mut words = Vec::new();
+        let event = self.event();
+        if self.label() != event {
+            words.push(event);
+        }
+        if self.kind == "request.declined"
+            && let Some(reason) = self.flag("reason")
+        {
+            words.push(reason.to_owned());
+        }
         if let (Some(season), Some(episode)) = (self.season_number, self.episode_number) {
             words.push(format!("S{season} E{episode}"));
         }

@@ -8,8 +8,11 @@ use crate::theme::{
     Theme,
     tok::{radius, space},
 };
-use crate::ui::{font, icons, kit::Button};
-use rune::{El, Tx, col, el, icon, row, text};
+use crate::ui::{
+    font, icons,
+    kit::{Button, IconButton},
+};
+use rune::{El, Tx, col, row, text};
 
 #[derive(Default)]
 pub struct Notifications {
@@ -20,6 +23,16 @@ pub struct Notifications {
     next_count: f64,
     counting: bool,
     generation: u64,
+}
+
+#[cfg(any(debug_assertions, test))]
+pub(super) fn sample(s: &mut State) {
+    let n = &mut s.online.notifications;
+    n.unread = 1;
+    n.inbox=serde_json::from_value(serde_json::json!({"read_cutoff":"snapshot","items":[
+        {"id":"a","type":"episode.available","series_title":"Tidewater","season_number":2,"episode_number":7,"episode_title":"The Breakwater","created_at":"2026-12-20"},
+        {"id":"b","type":"request.approved","reason_flags":{"title":"The Long Harvest"},"created_at":"2026-12-19","read_at":"2026-12-19"}
+    ]})).unwrap();
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
@@ -91,7 +104,27 @@ fn load(s: &mut State) {
     );
 }
 
-fn mark(s: &mut State, id: Option<String>) {
+// Silo has no delete operation. Keep only opaque ids, bounded per server and profile.
+fn scope(s: &State) -> Option<String> {
+    Some(format!(
+        "{}#{}",
+        s.server.as_ref()?.url,
+        s.catalog.profile()?.id
+    ))
+}
+
+fn dismiss(s: &mut State, ids: impl IntoIterator<Item = String>) {
+    let Some(scope) = scope(s) else {
+        return;
+    };
+    let hidden = s.connection.dismissed.entry(scope).or_default();
+    let ids: Vec<_> = ids.into_iter().filter(|id| !hidden.contains(id)).collect();
+    hidden.splice(..0, ids);
+    hidden.truncate(100);
+    s.connection.save();
+}
+
+fn mark(s: &mut State, id: Option<String>, hide: bool) {
     let Some(client) = s.client.clone() else {
         return;
     };
@@ -100,11 +133,17 @@ fn mark(s: &mut State, id: Option<String>) {
         return;
     }
     let through = n.inbox.read_cutoff.clone();
+    let dismissed = if hide { id.clone() } else { None };
     n.loading = true;
     n.generation += 1;
     s.jobs.run(
         move || client.read_notifications(id.as_deref(), &through),
-        |s, result, tx| {
+        move |s, result, tx| {
+            if result.is_ok()
+                && let Some(id) = dismissed
+            {
+                dismiss(s, [id]);
+            }
             let n = &mut s.online.notifications;
             n.loading = false;
             n.next_count = 0.;
@@ -122,7 +161,8 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     let mut header = row()
         .gap(space::S2)
         .items_center()
-        .child(icon(&icons::BELL, 16.).color(t.fg_3).a11y_hidden())
+        .w_full()
+        .px(space::S2)
         .child(
             text("Notifications")
                 .font(font::HEAD_S)
@@ -130,18 +170,48 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                 .role("heading")
                 .grow(1.),
         );
-    if !n.inbox.read_cutoff.is_empty() && n.inbox.items.iter().any(|e| e.read_at.is_none()) {
+    let hidden = scope(s).and_then(|key| s.connection.dismissed.get(&key));
+    let entries: Vec<_> = n
+        .inbox
+        .items
+        .iter()
+        .filter(|e| !hidden.is_some_and(|ids| ids.contains(&e.id)))
+        .collect();
+    if !n.inbox.read_cutoff.is_empty()
+        && (n.unread > 0 || entries.iter().any(|e| e.read_at.is_none()))
+    {
         header = header.child(
             Button::new("Mark all read")
                 .quiet()
                 .disabled(n.loading)
                 .build(t)
                 .key("inbox-read-all")
-                .on_press(|s: &mut State| mark(s, None)),
+                .on_press(|s: &mut State| mark(s, None, false)),
+        );
+    } else if entries.iter().any(|entry| entry.read_at.is_some()) {
+        header = header.child(
+            Button::new("Dismiss read")
+                .quiet()
+                .disabled(n.loading)
+                .build(t)
+                .help("Hide read notifications on this device")
+                .key("inbox-dismiss-read")
+                .on_press(|s: &mut State| {
+                    let ids = s
+                        .online
+                        .notifications
+                        .inbox
+                        .items
+                        .iter()
+                        .filter(|e| e.read_at.is_some())
+                        .map(|e| e.id.clone())
+                        .collect::<Vec<_>>();
+                    dismiss(s, ids);
+                }),
         );
     }
     let body = col()
-        .w(310.)
+        .w(400.)
         .padding(space::S1)
         .gap(space::S2)
         .child(header);
@@ -160,27 +230,48 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                 .on_press(load),
         );
     }
-    if n.inbox.items.is_empty() {
+    if entries.is_empty() {
         return body.child(note(if n.loading {
             "Checking for updates…"
         } else {
-            "No notifications yet."
+            "No notifications to show."
         }));
     }
     let mut list = col()
         .w_full()
         .max_h((h - 160.).clamp(110., 420.))
         .scroll(rune::ScrollSpec::default());
-    for entry in &n.inbox.items {
+    for entry in entries {
         let id = entry.id.clone();
         let unread = entry.read_at.is_none();
         let series = entry.series_id.clone().filter(|id| !id.is_empty());
-        let dot = el()
-            .size(6., 6.)
-            .radius(radius::FULL)
-            .fill(if unread { t.accent } else { t.surface_3 })
-            .a11y_hidden();
-        let item = row()
+        let mut words = col()
+            .grow(1.)
+            .shrink()
+            .min_w(0.)
+            .gap(space::S1)
+            .child(
+                text(entry.label())
+                    .font(font::STRONG)
+                    .color(if unread { t.fg } else { t.fg_2 })
+                    .wrap()
+                    .w_full(),
+            )
+            .child(note(&entry.detail()));
+        if let Some(series) = series {
+            let read = id.clone();
+            words = words
+                .role("link")
+                .focusable(true)
+                .label(entry.label())
+                .on_press(move |s: &mut State| {
+                    if unread {
+                        mark(s, Some(read.clone()), false);
+                    }
+                    bar::go(s, Route::Detail(series.clone()));
+                });
+        }
+        let mut item = row()
             .w_full()
             .gap(space::S2)
             .items_center()
@@ -188,34 +279,42 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
             .radius(radius::R2)
             .key(format!("notification-{id}"))
             .hover_fill(t.line_2)
-            .child(dot)
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .gap(space::S1)
-                    .child(
-                        text(entry.label())
-                            .font(font::STRONG)
-                            .color(if unread { t.fg } else { t.fg_2 })
-                            .wrap(),
-                    )
-                    .child(note(&entry.detail())),
+            .child(words);
+        if unread {
+            let read = id.clone();
+            item = item.child(
+                IconButton::new(&icons::CHECK, "Mark as read")
+                    .sm()
+                    .tonal(true)
+                    .disabled(n.loading)
+                    .build(t)
+                    .key(format!("inbox-read-{id}"))
+                    .on_press(move |s: &mut State| mark(s, Some(read.clone()), false)),
             );
-        list = list.child(if unread || series.is_some() {
-            item.focusable(true)
-                .label(entry.label())
+        }
+        list = list.child(
+            item.child(
+                IconButton::new(
+                    &icons::X,
+                    if unread {
+                        "Mark as read and dismiss on this device"
+                    } else {
+                        "Dismiss on this device"
+                    },
+                )
+                .sm()
+                .disabled(n.loading)
+                .build(t)
+                .key(format!("inbox-dismiss-{id}"))
                 .on_press(move |s: &mut State| {
                     if unread {
-                        mark(s, Some(id.clone()));
+                        mark(s, Some(id.clone()), true);
+                    } else {
+                        dismiss(s, [id.clone()]);
                     }
-                    if let Some(series) = &series {
-                        bar::go(s, Route::Detail(series.clone()));
-                    }
-                })
-        } else {
-            item
-        });
+                }),
+            ),
+        );
     }
     body.child(list)
 }

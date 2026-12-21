@@ -1,7 +1,7 @@
 //! Home and as many places as fit beside search. Below 960, a single
 //! button names the current place and opens the complete list.
 
-use rune::{Color, Current, Cx, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Current, Cx, El, Icon, Tx, col, el, icon, row, text};
 
 use super::bar::{self, Look};
 use crate::app::{Route, State};
@@ -220,27 +220,28 @@ fn place_style(on: bool) -> rune::TextStyle {
     }
 }
 
-/// The current place's marker under the name.
-/// Other links keep a clear one so every name sits on the same line.
-fn marker(t: &Theme, on: bool) -> El {
-    el().w(18.0)
-        .h(3.0)
+/// Only the active link mounts this marker. Rune matches its removal and
+/// insertion across links to slide it from the previous selection.
+fn marker(t: &Theme) -> El {
+    el().key("active-place")
+        .size(18.0, 3.0)
         .mt(4.0)
         .radius(radius::FULL)
-        .fill(if on { t.accent } else { Color::TRANSPARENT })
+        .fill(t.accent)
+        .matched("active-place")
+        .matched_in_place()
+        .matched_motion(motion::SETTLE)
         .a11y_hidden()
 }
 
 /// A press target in the bar with the look of `.k-nav a`.
-fn press_target(el: El, t: &Theme, look: Look) -> El {
+fn press_target(el: El, t: &Theme) -> El {
     kit::focus_ring(
         el.h(36.0)
             .radius(radius::FULL)
             .focusable(true)
             .no_window_drag()
             .hover_group()
-            .hover_fill(look.wash)
-            .press_fill(look.press)
             .hover_motion(motion::SNAP, motion::SNAP),
         t,
     )
@@ -262,7 +263,7 @@ fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
                 .group_color(look.ink)
                 .a11y_hidden(),
         )
-        .child(marker(t, on));
+        .children(on.then(|| marker(t)));
     if on {
         link = link.current(Current::Page);
     }
@@ -271,7 +272,7 @@ fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
     } else {
         Route::Library(id.to_owned())
     };
-    press_target(link, t, look).on_press(move |s: &mut State| bar::go(s, route.clone()))
+    press_target(link, t).on_press(move |s: &mut State| bar::go(s, route.clone()))
 }
 
 fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
@@ -282,11 +283,11 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
         .child(
             text("More")
                 .font(place_style(behind))
-                .color(if behind { look.ink } else { look.quiet })
+                .color(if behind || open { look.ink } else { look.quiet })
                 .group_color(look.ink)
                 .a11y_hidden(),
         )
-        .child(marker(t, behind));
+        .children(behind.then(|| marker(t)));
     let button = row()
         .key(MORE)
         .px(10.0)
@@ -304,12 +305,12 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
                 },
                 16.0,
             )
-            .color(look.faint)
+            .color(if open { look.ink } else { look.faint })
+            .group_color(look.ink)
             .mt(10.0)
             .a11y_hidden(),
         );
-    let button = if open { button.fill(look.wash) } else { button };
-    menu::trigger(press_target(button, t, look), MORE_MENU, open).on_press(move |s: &mut State| {
+    menu::trigger(press_target(button, t), MORE_MENU, open).on_press(move |s: &mut State| {
         let entries = more_entries(s, shown);
         s.menus.toggle(MORE_MENU, &entries);
     })
@@ -332,39 +333,21 @@ fn place_name(s: &State, current: Option<&str>) -> String {
 /// Below 960 wide: one button that names the current place, `.k-place`.
 fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
     let open = s.menus.is(PLACES_MENU);
-    let fill = match (look.clear, open) {
-        (true, false) => Color::WHITE.alpha(0.14),
-        (true, true) => Color::WHITE.alpha(0.24),
-        (false, false) => t.surface_2,
-        (false, true) => t.surface_3,
-    };
-    let hover = if look.clear {
-        Color::WHITE.alpha(0.24)
-    } else {
-        t.surface_3
-    };
     let name = place_name(s, current);
     let mut button = row()
         .key(PLACES)
-        .h(36.0)
         .pl(12.0)
         .pr(10.0)
         .gap(6.0)
         .items_center()
-        .radius(radius::FULL)
-        .fill(fill)
         .role("button")
         .label(format!("Places, now {name}"))
         .help("Go to")
-        .focusable(true)
-        .no_window_drag()
-        .hover_fill(hover)
-        .press_scale(0.98)
-        .hover_motion(motion::SNAP, motion::SNAP)
         .child(
             text(name)
                 .font(place_style(true))
-                .color(look.ink)
+                .color(if open { look.ink } else { look.quiet })
+                .group_color(look.ink)
                 .a11y_hidden(),
         )
         .child(
@@ -376,13 +359,14 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
                 },
                 14.0,
             )
-            .color(if look.clear { t.on_ink_2 } else { t.fg_3 })
+            .color(if open { look.ink } else { look.quiet })
+            .group_color(look.ink)
             .a11y_hidden(),
         );
     if bar::SHOW_MARK {
         button = button.ml(12.0);
     }
-    menu::trigger(kit::focus_ring(button, t), PLACES_MENU, open).on_press(|s: &mut State| {
+    menu::trigger(press_target(button, t), PLACES_MENU, open).on_press(|s: &mut State| {
         let entries = place_entries(s);
         s.menus.toggle(PLACES_MENU, &entries);
     })

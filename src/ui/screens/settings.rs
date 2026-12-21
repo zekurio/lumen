@@ -14,7 +14,8 @@ use crate::ui::shell::{self, Chrome, Page};
 
 mod appearance;
 mod other;
-mod preview;
+mod overview;
+
 #[cfg(test)]
 mod tests;
 
@@ -23,13 +24,16 @@ mod tests;
 pub struct Screen {
     /// The text of the accent's hex field.
     hex: TextEdit,
+    theme_name: TextEdit,
+    creating: bool,
+    saving: bool,
+
+    binding: Option<&'static str>,
     outputs: Option<Vec<(String, String)>>,
     /// Why the text in the hex field is not a colour, while it is not.
     hex_error: Option<String>,
     /// The accent colour picker is open.
     picker: bool,
-    /// The theme the user's own theme started from. Reset returns to it.
-    base: Option<String>,
 }
 
 /// Every pane, in the order of the side navigation.
@@ -61,8 +65,8 @@ const PANE_TRIGGER: &str = "settings-pane-trigger";
 
 /// Below this window width the side navigation folds into a menu above the pane.
 const NAV_FOLDS_BELOW: f32 = size::COMPACT_BELOW;
-/// Below this window width the preview moves under the controls.
-pub(super) const PREVIEW_SIDE_FROM: f32 = 1040.0;
+/// Maximum width of the shared settings column.
+const COLUMN_WIDTH: f32 = 698.0;
 
 fn pane_of(s: &State) -> SettingsPane {
     match s.route {
@@ -80,6 +84,8 @@ fn index_of(pane: SettingsPane) -> usize {
 fn open_pane(s: &mut State, pane: SettingsPane) {
     s.menus.close();
     s.screens.settings.picker = false;
+    s.screens.settings.binding = None;
+    s.screens.settings.creating = false;
     s.route = Route::Settings(pane);
     s.screens.settings.outputs = None;
 }
@@ -106,16 +112,35 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     let m = shell::margin(width);
     let pane = pane_of(s);
-    let folded = width < NAV_FOLDS_BELOW;
-    let side_preview = !folded && width >= PREVIEW_SIDE_FROM;
+    // Native chrome can leave less than the minimum window height for the fixed list.
+    let folded = width < NAV_FOLDS_BELOW || height - cx.chrome_insets().top < crate::MIN_SIZE.1;
 
     let mut overlays: Vec<El> = Vec::new();
     let content = match pane {
-        SettingsPane::Appearance => appearance::pane(s, t, width, side_preview),
-        SettingsPane::About => other::about(s, t),
+        SettingsPane::Appearance => appearance::pane(s, t, width),
+        SettingsPane::About => overview::about(
+            s,
+            t,
+            (width - 2. * m - if folded { 0. } else { 200. }).min(COLUMN_WIDTH),
+        ),
+        SettingsPane::Server => overview::server(s, t),
         other => other::pane(s, t, other, &mut overlays),
     };
 
+    let column = |child| {
+        col()
+            .w_full()
+            .px(m)
+            .items_center()
+            .child(col().w_full().max_w(COLUMN_WIDTH).child(child))
+    };
+    let scroll = col()
+        .key(format!("settings-scroll-{pane:?}"))
+        .grow(1.)
+        .min_h(0.)
+        .min_w(0.)
+        .scroll(rune::ScrollSpec::default())
+        .child(column(content).pt(20.).pb(32.));
     let body = if folded {
         let entries = pane_entries(pane);
         overlays.extend(
@@ -152,16 +177,15 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         col()
             .key("settings")
             .w_full()
-            .px(m)
             .pt(16.0)
-            .pb(32.0)
-            .child(row().child(trigger))
-            .child(col().w_full().pt(20.0).child(content))
+            .min_h(0.)
+            .child(column(row().child(trigger)))
+            .child(scroll.w_full())
     } else {
         let nav = col()
             .w(200.0)
+            .h_full()
             .pt(20.0)
-            .pb(20.0)
             .pl(m - 12.0)
             .pr(12.0)
             .child(
@@ -180,25 +204,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     .fill(t.line)
                     .a11y_hidden(),
             );
-        let main = col()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .pt(20.0)
-            .pl(32.0)
-            .pr(if side_preview { 0.0 } else { m })
-            .pb(32.0)
-            .child(col().w_full().max_w(688.0).child(content));
-        let mut page = row()
+        row()
             .key("settings")
             .w_full()
-            .min_h((height - size::HEADER).max(0.0))
+            .min_h(0.)
             .child(nav)
-            .child(main);
-        if side_preview && pane == SettingsPane::Appearance {
-            page = page.child(preview::column(s, t));
-        }
-        page
+            .child(scroll.shrink().h_full())
     };
 
     if pane == SettingsPane::Appearance
@@ -211,19 +222,79 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         s,
         t,
         cx,
-        Page::new(body).chrome(Chrome::Solid).overlays(overlays),
+        Page::new(body)
+            .own_scroll()
+            .chrome(Chrome::Solid)
+            .overlays(overlays),
     )
 }
 
 /// Keys no focused control took while this page is open. True when the key was used.
-pub fn on_key(_s: &mut State, _key: &KeyEvent, _tx: &mut Tx) -> bool {
-    false
+pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
+    if s.screens.settings.creating && key.key == rune::Key::Escape {
+        s.screens.settings.creating = false;
+        return true;
+    }
+    let Some(default) = s.screens.settings.binding else {
+        return false;
+    };
+    if pane_of(s) != SettingsPane::Shortcuts {
+        return false;
+    }
+    match &key.key {
+        rune::Key::Escape => (),
+        rune::Key::Text(letter)
+            if !key.mods.ctrl
+                && !key.mods.alt
+                && !key.mods.cmd
+                && !key.mods.logo
+                && !key.mods.shift
+                && letter.len() == 1
+                && letter.as_bytes()[0].is_ascii_alphabetic() =>
+        {
+            s.connection.bind(default, letter.to_ascii_lowercase());
+        }
+        _ => return false,
+    }
+    s.screens.settings.binding = None;
+    true
 }
 
 /// The page's turn between frames. Keeps the hex field in step with the accent while the
 /// user is not typing in it, as when a theme file changes the theme in use. True when it
 /// changed something.
-pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    if pane_of(s) == SettingsPane::Server
+        && s.catalog
+            .profile()
+            .is_some_and(|p| p.is_primary && !p.is_child)
+        && let Some(client) = s.client.clone()
+    {
+        if !s.online.refreshing_dashboard {
+            if now >= s.online.next_activity {
+                s.online.next_activity = now + 30.;
+                s.online.refreshing_dashboard = true;
+                changed = true;
+                s.jobs.run(
+                    move || client.dashboard(),
+                    |s, result, tx| {
+                        s.online.refreshing_dashboard = false;
+                        match result {
+                            Ok(data) => s.online.dashboard = data,
+                            Err(error) => {
+                                s.online.dashboard = Default::default();
+                                crate::app::online::error(s, error, tx);
+                            }
+                        }
+                    },
+                );
+            }
+            tx.wake_at(s.online.next_activity);
+        }
+    } else {
+        s.online.next_activity = 0.;
+    }
     if pane_of(s) == SettingsPane::Audio && s.screens.settings.outputs.is_none() {
         s.screens.settings.outputs = Some(Vec::new());
         if !s.is_demo() {
@@ -237,7 +308,7 @@ pub fn poll(s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
             );
         }
     }
-    appearance::sync_hex(s)
+    appearance::sync_hex(s) || changed
 }
 
 /// Named states for headless renders.
@@ -246,6 +317,14 @@ pub const SCENES: &[Scene] = &[
     ("settings", |s| {
         *s = State::demo();
         s.route = Route::Settings(SettingsPane::Appearance);
+        appearance::sync_hex(s);
+    }),
+    ("settings-create", |s| {
+        *s = State::demo();
+        s.route = Route::Settings(SettingsPane::Appearance);
+        s.use_theme("Catppuccin Mocha");
+        s.screens.settings.creating = true;
+        s.screens.settings.theme_name = TextEdit::new("Twilight");
         appearance::sync_hex(s);
     }),
     ("settings-custom", |s| {
@@ -268,7 +347,7 @@ pub const SCENES: &[Scene] = &[
         *s = State::demo();
         s.route = Route::Settings(SettingsPane::Appearance);
         let file = |name: &str, accent: &str, hue: f32| {
-            let mut def = crate::theme::ThemeDef::new(
+            crate::theme::ThemeDef::new(
                 name,
                 crate::theme::Seeds {
                     accent: crate::theme::Accent::Fixed(
@@ -278,9 +357,7 @@ pub const SCENES: &[Scene] = &[
                     tint: 0.014,
                     depth: 0.14,
                 },
-            );
-            def.pins = Vec::new();
-            def
+            )
         };
         s.set_theme_files(crate::theme::file::Loaded {
             themes: vec![
@@ -318,6 +395,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-server", |s| {
         *s = State::demo();
         s.route = Route::Settings(SettingsPane::Server);
+        s.online.dashboard = overview::sample_dashboard();
     }),
     ("settings-shortcuts", |s| {
         *s = State::demo();

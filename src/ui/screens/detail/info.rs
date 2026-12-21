@@ -8,7 +8,7 @@ use super::actions::VERSION_MENU;
 use crate::app::State;
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::overlay::menu;
-use crate::ui::kit::tile::card;
+
 use crate::ui::kit::{Button, brand};
 use crate::ui::{font, icons};
 
@@ -133,7 +133,7 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
     let playable = s.catalog.playable(target.item)?;
     let version = playable.versions.first()?;
     let mut head = row().w_full().items_center().child(
-        text("Your version")
+        text("Media details")
             .key("detail-version-title")
             .font(font::HEAD_M)
             .color(t.fg)
@@ -159,7 +159,7 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
     }
     let mut body = col()
         .w_full()
-        .padding(space::S4)
+        .py(space::S4)
         .gap(space::S2)
         .child(head.mb(space::S1))
         .child(fact(t, &icons::FILM, version.label()).key("detail-version-video"));
@@ -169,5 +169,5 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
     if let Some(subs) = version.subtitles_line() {
         body = body.child(fact(t, &icons::SUBTITLES, subs));
     }
-    Some(card(t, body).key("detail-version"))
+    Some(body.key("detail-version"))
 }

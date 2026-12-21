@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::Server;
 pub use crate::silo::{
     Artwork, Candidate, Client, DeviceLogin, DeviceStatus, Error, Image, Inbox, Previews, Result,
-    SearchResults, playback,
+    SearchResults, dashboard, playback,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

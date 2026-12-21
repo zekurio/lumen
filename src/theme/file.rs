@@ -1,19 +1,22 @@
 //! Theme files: TOML in `~/.config/lumen/themes`, read at start and again when they change.
 //!
-//! A theme file holds a name and the four seeds, and may pin roles by hand:
+//! Each named variant has a mode, four seeds and optional role colours.
+//! A legacy file with one palette at the top level is also accepted.
 //!
 //! ```toml
 //! name = "Server"
+//! [[variants]]
+//! name = "Midnight"
 //! mode = "dark"
 //! accent = "server"
 //! neutral = { hue = "accent", tint = 0.008 }
 //! depth = 0.150
 //!
-//! [roles]
+//! [variants.roles]
 //! danger = "#ff8a70"
 //! ```
 //!
-//! Every key but `name` may be left out and falls back to [`Seeds::default`]. A key Lumen does
+//! Missing seed values fall back to [`Seeds::default`]. A key Lumen does
 //! not know is an error, so a typo never silently does nothing.
 //!
 //! The Appearance settings live next to the themes folder in `appearance.toml`. That file keeps
@@ -27,8 +30,10 @@ use std::time::SystemTime;
 use rune::Color;
 use toml::{Table, Value};
 
-use super::{Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef};
-use crate::app::Appearance;
+use super::{
+    Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef, Variant,
+};
+use crate::app::{Appearance, ThemeChoice};
 
 /// Why a theme file was not read. The message is one sentence a user can act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,8 +79,64 @@ fn parse_toml(source: &str) -> Result<Table, Error> {
 }
 
 fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
-    unknown_keys(table, KEYS, "The theme", "Its keys are")?;
-    let name = match table.get("name") {
+    if let Some(value) = table.get("variants") {
+        unknown_keys(
+            table,
+            &["name", "variants"],
+            "A theme with variants",
+            "Its keys are",
+        )?;
+        let name = parse_name(table)?;
+        let entries = value.as_array().filter(|a| !a.is_empty()).ok_or_else(|| {
+            Error::new("Add at least one [[variants]] table with a name and mode.")
+        })?;
+        let mut variants: Vec<Variant> = Vec::new();
+        for (i, entry) in entries.iter().enumerate() {
+            let item = entry
+                .as_table()
+                .ok_or_else(|| Error::new("Each variant must be a [[variants]] table."))?;
+            if !item.contains_key("mode") {
+                return Err(Error::new(format!(
+                    "Variant {} needs a light or dark mode.",
+                    i + 1
+                )));
+            }
+            let v =
+                parse_variant(item).map_err(|e| Error::new(format!("Variant {}. {e}", i + 1)))?;
+            if variants
+                .iter()
+                .any(|other| other.name.eq_ignore_ascii_case(&v.name))
+            {
+                return Err(Error::new(format!(
+                    "Two variants are named {}. Give each a unique name.",
+                    v.name
+                )));
+            }
+            variants.push(v);
+        }
+        Ok(ThemeDef { name, variants })
+    } else {
+        let mut v = parse_variant(table)?;
+        let name = std::mem::take(&mut v.name);
+        v.name = if v.dark() { "Dark" } else { "Light" }.into();
+        let variants = if table.contains_key("mode") {
+            vec![v]
+        } else {
+            vec![
+                v.clone(),
+                Variant {
+                    name: "Dark".into(),
+                    scheme: Scheme::Dark,
+                    ..v
+                },
+            ]
+        };
+        Ok(ThemeDef { name, variants })
+    }
+}
+
+fn parse_name(table: &Table) -> Result<String, Error> {
+    Ok(match table.get("name") {
         None => {
             return Err(Error::new(
                 "The theme has no name. Add a line such as name = \"My theme\".",
@@ -89,11 +150,16 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
                 "a word in quotes, such as \"My theme\"",
             ));
         }
-    };
+    })
+}
+
+fn parse_variant(table: &Table) -> Result<Variant, Error> {
+    unknown_keys(table, KEYS, "The theme", "Its keys are")?;
+    let name = parse_name(table)?;
     let scheme = match table.get("mode") {
-        None => None,
-        Some(Value::String(mode)) if mode == "dark" => Some(Scheme::Dark),
-        Some(Value::String(mode)) if mode == "light" => Some(Scheme::Light),
+        None => Scheme::Light,
+        Some(Value::String(mode)) if mode == "dark" => Scheme::Dark,
+        Some(Value::String(mode)) if mode == "light" => Scheme::Light,
         Some(value) => return Err(wrong("mode", value, "\"dark\" or \"light\"")),
     };
     let mut seeds = Seeds::default();
@@ -177,7 +243,7 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
             }
         }
     }
-    Ok(ThemeDef {
+    Ok(Variant {
         name,
         scheme,
         seeds,
@@ -272,17 +338,24 @@ fn colour(text: &str) -> Option<Color> {
 /// The theme as a theme file. What "Copy theme code" puts on the clipboard.
 pub fn to_toml(def: &ThemeDef) -> String {
     let mut out = String::new();
-    write_def(&mut out, def, "roles");
+    write_def(&mut out, def, "");
     out
 }
 
-fn write_def(out: &mut String, def: &ThemeDef, roles: &str) {
+fn write_def(out: &mut String, def: &ThemeDef, prefix: &str) {
+    out.push_str(&format!("name = {}\n", quote(&def.name)));
+    for variant in &def.variants {
+        out.push_str(&format!("\n[[{prefix}variants]]\n"));
+        write_variant(out, variant, prefix);
+    }
+}
+
+fn write_variant(out: &mut String, def: &Variant, prefix: &str) {
     let seeds = &def.seeds;
     out.push_str(&format!("name = {}\n", quote(&def.name)));
     match def.scheme {
-        Some(Scheme::Dark) => out.push_str("mode = \"dark\"\n"),
-        Some(Scheme::Light) => out.push_str("mode = \"light\"\n"),
-        None => {}
+        Scheme::Dark => out.push_str("mode = \"dark\"\n"),
+        Scheme::Light => out.push_str("mode = \"light\"\n"),
     }
     let accent = match seeds.accent {
         Accent::Server => "server".to_owned(),
@@ -299,7 +372,7 @@ fn write_def(out: &mut String, def: &ThemeDef, roles: &str) {
     ));
     out.push_str(&format!("depth = {}\n", short(seeds.depth)));
     if !def.pins.is_empty() {
-        out.push_str(&format!("\n[{roles}]\n"));
+        out.push_str(&format!("\n[{prefix}variants.roles]\n"));
         for role in Theme::ROLES {
             if let Some((_, color)) = def.pins.iter().rev().find(|(name, _)| name == role) {
                 out.push_str(&format!("{role} = \"{}\"\n", hex(*color)));
@@ -658,10 +731,40 @@ pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
                 .iter()
                 .find(|def| def.name.eq_ignore_ascii_case(name.trim()))
         });
-        match (parse_table(theme), named) {
-            (Ok(def), _) => appearance.theme = def,
-            (Err(_), Some(def)) => appearance.theme = def.clone(),
-            (Err(_), None) => {}
+        // Old appearances kept one palette under a standalone preset name.
+        if !theme.contains_key("variants")
+            && let Some((family, variant)) = theme
+                .get("name")
+                .and_then(Value::as_str)
+                .and_then(super::legacy_variant)
+            && let Some(def) = themes.iter().find(|def| def.name == family)
+            && let Some(v) = def.variants.iter().find(|v| v.name == variant)
+        {
+            appearance.primary.theme = def.clone();
+            appearance.variants[v.dark() as usize] = v.name.clone();
+        } else {
+            match (parse_table(theme), named) {
+                (Ok(def), _) => appearance.primary.theme = def,
+                (Err(_), Some(def)) => appearance.primary.theme = def.clone(),
+                (Err(_), None) => {}
+            }
+        }
+    }
+    appearance.primary.base = table.get("base").and_then(Value::as_str).map(str::to_owned);
+    if let Some(Value::Table(light)) = table.get("light_theme")
+        && let Ok(theme) = parse_table(light)
+    {
+        appearance.light_override = Some(ThemeChoice {
+            theme,
+            base: table
+                .get("light_base")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        });
+    }
+    for (i, key) in ["light_variant", "dark_variant"].iter().enumerate() {
+        if let Some(name) = table.get(*key).and_then(Value::as_str) {
+            appearance.variants[i] = name.into();
         }
     }
     Some(appearance)
@@ -678,13 +781,35 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> io::Result<()> {
     let mut out = format!(
         "# Lumen's Appearance settings. Lumen rewrites this file when they change.\n\
          mode = \"{mode}\"\n\
+         {}{}light_variant = {}\n\
+         dark_variant = {}\n\
          tint_with_artwork = {}\n\
          grain = {}\n\n\
          # The theme in use, as it was on screen.\n\
          [theme]\n",
-        appearance.tint_with_artwork, appearance.grain
+        appearance
+            .primary
+            .base
+            .as_deref()
+            .map_or_else(String::new, |name| format!("base = {}\n", quote(name))),
+        appearance
+            .light_override
+            .as_ref()
+            .and_then(|light| light.base.as_deref())
+            .map_or_else(String::new, |name| format!(
+                "light_base = {}\n",
+                quote(name)
+            )),
+        quote(&appearance.variants[0]),
+        quote(&appearance.variants[1]),
+        appearance.tint_with_artwork,
+        appearance.grain
     );
-    write_def(&mut out, &appearance.theme, "theme.roles");
+    write_def(&mut out, &appearance.primary.theme, "theme.");
+    if let Some(light) = &appearance.light_override {
+        out.push_str("\n[light_theme]\n");
+        write_def(&mut out, &light.theme, "light_theme.");
+    }
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
@@ -696,6 +821,56 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> io::Result<()> {
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&temp);
         })
+}
+
+/// Install a validated palette without replacing any file. Keep the display
+/// name out of the path, including when it comes from an imported file.
+pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
+    use std::io::Write;
+    let used = |other: &ThemeDef| other.name.eq_ignore_ascii_case(&def.name);
+    if def.name.trim().is_empty()
+        || def.name.eq_ignore_ascii_case(super::OWN_THEME)
+        || super::presets().iter().any(used)
+        || load_dir(dir).themes.iter().any(used)
+    {
+        return Err(Error::new(
+            "Choose a unique theme name. That name is already in use.",
+        ));
+    }
+    let save = || -> io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let slug: String = def
+            .name
+            .chars()
+            .take(64)
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let data = to_toml(def);
+        for i in 0.. {
+            let path = dir.join(if i == 0 {
+                format!("theme-{slug}.toml")
+            } else {
+                format!("theme-{slug}-{i}.toml")
+            });
+            match std::fs::File::create_new(&path) {
+                Ok(mut file) => {
+                    return file.write_all(data.as_bytes()).inspect_err(|_| {
+                        let _ = std::fs::remove_file(&path);
+                    });
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        unreachable!()
+    };
+    save().map_err(|e| Error::new(format!("Could not save theme. {e}")))
 }
 
 /// Creates `dir` and writes a commented `example.toml` into it, unless it already holds a theme
@@ -723,14 +898,19 @@ fn example() -> String {
     roles.push_str(&line);
     format!(
         r##"# A Lumen theme. Copy this file, change the name and the values, and save it. Lumen reads
-# every .toml file in this folder and picks up changes while it runs. Each theme appears under
-# Settings, Appearance. Every key except name may be left out.
+# every .toml file in this folder and picks up changes while it runs. Each variant needs a
+# unique name and a mode. Colours only apply to the variant they belong to.
 
 # The name in the theme list. It must differ from the built-in themes and from other files.
 name = "Example"
 
-# Optional. The scheme the theme was made for, "dark" or "light". Choosing the theme
-# switches to it. Leave it out to keep following the system.
+[[variants]]
+name = "Day"
+mode = "light"
+accent = "#3653a3"
+
+[[variants]]
+name = "Night"
 mode = "dark"
 
 # The accent. "server" follows the colour of the server you are signed in to. A colour can be
@@ -746,7 +926,7 @@ depth = 0.15
 
 # Optional. Set single colours by hand. They win over the ones Lumen derives. The roles are:
 {roles}
-[roles]
+[variants.roles]
 danger = "#ff8a70"
 "##
     )
@@ -767,19 +947,23 @@ mod tests {
             Accent::Server => None,
             Accent::Fixed(c) => Some(hex8(c)),
         };
-        let pins = |d: &ThemeDef| {
+        let pins = |d: &Variant| {
             d.pins
                 .iter()
                 .map(|(n, c)| (n.clone(), hex8(*c)))
                 .collect::<Vec<_>>()
         };
         a.name == b.name
-            && a.scheme == b.scheme
-            && accent(&a.seeds) == accent(&b.seeds)
-            && a.seeds.hue == b.seeds.hue
-            && a.seeds.tint == b.seeds.tint
-            && a.seeds.depth == b.seeds.depth
-            && pins(a) == pins(b)
+            && a.variants.len() == b.variants.len()
+            && a.variants.iter().zip(&b.variants).all(|(a, b)| {
+                a.name == b.name
+                    && a.scheme == b.scheme
+                    && accent(&a.seeds) == accent(&b.seeds)
+                    && a.seeds.hue == b.seeds.hue
+                    && a.seeds.tint == b.seeds.tint
+                    && a.seeds.depth == b.seeds.depth
+                    && pins(a) == pins(b)
+            })
     }
 
     /// A folder under the system temp dir that is removed when dropped.
@@ -872,24 +1056,11 @@ mod tests {
     }
 
     #[test]
-    fn a_preset_writes_short_code() {
-        let kornblume = super::super::presets().remove(2);
-        let text = to_toml(&kornblume);
-        let Accent::Fixed(accent) = kornblume.seeds.accent else {
-            panic!("Kornblume has a fixed accent");
-        };
-        let accent = hex(accent);
-        assert_eq!(
-            text,
-            format!(
-                "name = \"Kornblume\"\naccent = \"{accent}\"\nneutral = {{ hue = 262, tint = 0.012 }}\ndepth = 0.155\n"
-            )
-        );
-        let server = to_toml(&super::super::presets()[0]);
-        assert_eq!(
-            server,
-            "name = \"Server\"\naccent = \"server\"\nneutral = { hue = \"accent\", tint = 0.008 }\ndepth = 0.15\n"
-        );
+    fn a_preset_exports_both_palettes() {
+        let text = to_toml(&super::super::presets()[2]);
+        assert_eq!(text.matches("[[variants]]").count(), 2);
+        assert!(text.contains("mode = \"light\"") && text.contains("mode = \"dark\""));
+        assert_eq!(text.matches("hue = 262").count(), 2);
     }
 
     #[test]
@@ -909,9 +1080,12 @@ danger = "#ff8a70"
             def,
             ThemeDef {
                 name: "Server".into(),
-                scheme: Some(Scheme::Dark),
-                seeds: Seeds::default(),
-                pins: vec![("danger".into(), rune::hex("#ff8a70").unwrap())],
+                variants: vec![Variant {
+                    name: "Dark".into(),
+                    scheme: Scheme::Dark,
+                    seeds: Seeds::default(),
+                    pins: vec![("danger".into(), rune::hex("#ff8a70").unwrap())],
+                }],
             }
         );
         assert!(same(&parse(&to_toml(&def)).unwrap(), &def));
@@ -929,9 +1103,9 @@ depth = 0.150
 "##;
         let def = parse(source).unwrap();
         assert_eq!(def.name, "Heide");
-        assert_eq!(def.scheme, Some(Scheme::Dark));
+        assert_eq!(def.variants[0].scheme, Scheme::Dark);
         assert_eq!(
-            def.seeds.accent,
+            def.variants[0].seeds.accent,
             Accent::Fixed(rune::hex("#b06ab3").unwrap())
         );
     }
@@ -941,19 +1115,19 @@ depth = 0.150
         let def = parse("name = \"  Mine  \"").unwrap();
         assert_eq!(def, ThemeDef::new("Mine", Seeds::default()));
         let def = parse("name = \"Mine\"\nneutral = { hue = 200 }\ndepth = 0").unwrap();
-        assert_eq!(def.seeds.hue, NeutralHue::Degrees(200.0));
-        assert_eq!(def.seeds.tint, Seeds::default().tint);
-        assert_eq!(def.seeds.depth, 0.0);
+        assert_eq!(def.variants[0].seeds.hue, NeutralHue::Degrees(200.0));
+        assert_eq!(def.variants[0].seeds.tint, Seeds::default().tint);
+        assert_eq!(def.variants[0].seeds.depth, 0.0);
         let table = parse("name = \"T\"\n[neutral]\nhue = 12.5\ntint = 0.03").unwrap();
-        assert_eq!(table.seeds.hue, NeutralHue::Degrees(12.5));
-        assert_eq!(table.seeds.tint, TINT_MAX);
+        assert_eq!(table.variants[0].seeds.hue, NeutralHue::Degrees(12.5));
+        assert_eq!(table.variants[0].seeds.tint, TINT_MAX);
     }
 
     #[test]
     fn every_colour_syntax_reads() {
         let accent = |value: &str| {
             let def = parse(&format!("name = \"T\"\naccent = \"{value}\"")).unwrap();
-            match def.seeds.accent {
+            match def.variants[0].seeds.accent {
                 Accent::Fixed(c) => c.hex(),
                 Accent::Server => "server".into(),
             }
@@ -977,7 +1151,7 @@ depth = 0.150
             super::super::WEIZEN.color().alpha(0.5).hex()
         );
         let pin = parse("name = \"T\"\n[roles]\nscrim = \"#00000080\"").unwrap();
-        assert_eq!(pin.pins[0].1.hex(), "#00000080");
+        assert_eq!(pin.variants[0].pins[0].1.hex(), "#00000080");
         assert!(to_toml(&pin).contains("scrim = \"#00000080\""));
     }
 
@@ -1074,8 +1248,10 @@ depth = 0.150
     fn the_example_file_parses_and_is_written_once() {
         let def = parse(&example()).unwrap();
         assert_eq!(def.name, "Example");
-        assert_eq!(def.scheme, Some(Scheme::Dark));
-        assert_eq!(def.pins.len(), 1);
+        assert_eq!(def.variants[0].scheme, Scheme::Light);
+        assert!(def.variants[0].pins.is_empty());
+        assert_eq!(def.variants[1].scheme, Scheme::Dark);
+        assert_eq!(def.variants[1].pins.len(), 1);
         for role in Theme::ROLES {
             assert!(example().contains(role), "the example lists {role}");
         }
@@ -1171,33 +1347,115 @@ depth = 0.150
     }
 
     #[test]
+    fn variant_files_require_unambiguous_names_and_modes() {
+        let header = "name = 'Dawn'\n";
+        let night = "[[variants]]\nname = 'Night'\nmode = 'dark'\n";
+        for body in [
+            "variants = []",
+            "[[variants]]\nname = 'Night'",
+            "[[variants]]\nmode = 'dark'",
+            &format!("depth = 0.1\n{night}"),
+            &format!("{night}{night}"),
+        ] {
+            assert!(parse(&format!("{header}{body}")).is_err(), "{body}");
+        }
+    }
+
+    #[test]
+    fn legacy_presets_remember_the_selected_variant_after_migration() {
+        let dir = TempDir::new("migration");
+        let path = dir.0.join("appearance.toml");
+        let presets = super::super::presets();
+        std::fs::write(
+            &path,
+            "mode = 'system'\n[theme]\nname = 'Catppuccin Mocha'\nmode = 'dark'",
+        )
+        .unwrap();
+        let mut a = load_appearance(&path, &presets).unwrap();
+        assert_eq!(a.mode, Mode::System);
+        assert_eq!(a.variant(true).name, "Mocha");
+        assert_eq!(a.variant(false).name, "Latte");
+        a.primary.theme.variants.reverse();
+        assert_eq!(a.variant(true).name, "Mocha");
+        a.primary.base = Some(a.primary.theme.name.clone());
+        a.primary.theme.name = super::super::OWN_THEME.to_owned();
+        save_appearance(&path, &a).unwrap();
+        let back = load_appearance(&path, &presets).unwrap();
+        assert_eq!(back.primary.base, a.primary.base);
+        assert_eq!(back.variant(true).name, "Mocha");
+        assert!(same(&a.primary.theme, &back.primary.theme));
+    }
+
+    #[test]
+    fn installing_a_theme_preserves_files_and_rejects_duplicate_names() {
+        let dir = TempDir::new("install");
+        let existing = dir.0.join("theme-example.toml");
+        std::fs::write(&existing, "name = 'Other'").unwrap();
+        let def = parse(&example()).unwrap();
+        install(&dir.0, &def).unwrap();
+        assert!(install(&dir.0, &def).is_err());
+        assert_eq!(std::fs::read_to_string(existing).unwrap(), "name = 'Other'");
+        assert_eq!(load_dir(&dir.0).themes.len(), 2);
+    }
+
+    #[test]
+    fn mixed_theme_choices_and_edits_survive_a_restart() {
+        let dir = TempDir::new("mixed-themes");
+        let path = dir.0.join("appearance.toml");
+        let presets = super::super::presets();
+        let choice =
+            |name| ThemeChoice::new(presets.iter().find(|d| d.name == name).unwrap().clone());
+        let mut a = Appearance::default();
+        a.select_variant(choice("Catppuccin"), 3);
+        a.select_variant(choice("Tokyo Night"), 0);
+        let light = a.choice_mut(false);
+        light.base = Some(light.theme.name.clone());
+        light.theme.name = super::super::OWN_THEME.to_owned();
+        light.theme.variants[0].seeds.depth = 0.1;
+        save_appearance(&path, &a).unwrap();
+        let back = load_appearance(&path, &presets).unwrap();
+        assert_eq!(back.mode, Mode::System);
+        assert_eq!(back.choice(true).card(), "Catppuccin");
+        assert_eq!(back.variant(true).name, "Mocha");
+        assert_eq!(back.choice(false).card(), "Tokyo Night");
+        assert_eq!(back.variant(false).name, "Day");
+        assert_eq!(back.variant(false).seeds.depth, 0.1);
+    }
+
+    #[test]
     fn the_appearance_round_trips() {
         let dir = TempDir::new("appearance");
         let path = dir.0.join("lumen").join("appearance.toml");
         assert_eq!(load_appearance(&path, &[]), None);
 
         let mut theme = super::super::presets().remove(3);
-        theme.seeds.tint = 0.0213;
-        theme.seeds.depth = 0.2;
-        theme.scheme = Some(Scheme::Light);
-        theme
+        theme.variants[0].seeds.tint = 0.0213;
+        theme.variants[0].seeds.depth = 0.2;
+        theme.variants[1].seeds.tint = 0.006;
+        theme.variants[0]
             .pins
             .push(("danger".into(), rune::hex("#ff8a70").unwrap()));
-        theme
+        theme.variants[0]
             .pins
             .push(("scrim".into(), rune::hex("#00000080").unwrap()));
         let appearance = Appearance {
             mode: Mode::Light,
-            theme,
+            primary: ThemeChoice::new(theme),
+            light_override: None,
+            variants: ["Light".into(), "Dark".into()],
             tint_with_artwork: true,
             grain: false,
         };
         save_appearance(&path, &appearance).unwrap();
         let back = load_appearance(&path, &[]).unwrap();
         assert_eq!(back.mode, appearance.mode);
+        assert_eq!(back.variants, appearance.variants);
         assert!(back.tint_with_artwork);
         assert!(!back.grain);
-        assert!(same(&back.theme, &appearance.theme), "{back:?}");
+        assert!(
+            same(&back.primary.theme, &appearance.primary.theme),
+            "{back:?}"
+        );
         let files: Vec<_> = std::fs::read_dir(path.parent().unwrap())
             .unwrap()
             .map(|e| e.unwrap().file_name())
@@ -1228,10 +1486,13 @@ depth = 0.150
         let back = load_appearance(&path, &presets).unwrap();
         assert_eq!(back.mode, Mode::System);
         assert!(back.grain);
-        assert_eq!(back.theme, presets[3], "the theme of that name stands in");
         assert_eq!(
-            load_appearance(&path, &[]).unwrap().theme,
-            Appearance::default().theme
+            back.primary.theme, presets[3],
+            "the theme of that name stands in"
+        );
+        assert_eq!(
+            load_appearance(&path, &[]).unwrap().primary.theme,
+            Appearance::default().primary.theme
         );
     }
 

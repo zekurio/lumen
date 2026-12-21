@@ -26,6 +26,8 @@ pub(super) fn sample() -> Playback {
     };
     let duration = 47.0 * 60.0 + 56.0;
     Playback {
+        skip_back: 10,
+        skip_forward: 10,
         title: "Tidewater".into(),
         episode: "S2 E7, The Breakwater".into(),
         position: 29.0 * 60.0 + 44.0,

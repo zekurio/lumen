@@ -45,6 +45,10 @@ pub(super) struct Decoder {
     server: Sender<Work>,
     core: Option<Mpv>,
     pending: Option<Media>,
+    // Reuse a direct stream only if Silo grants the very same URL, file,
+    // audio track and timeline after a subtitle-only request.
+    direct: Option<(reqwest::Url, Option<String>, usize)>,
+    switching_subtitle: bool,
     timeline: Option<Timeline>,
     generation: u64,
     duration: f64,
@@ -80,6 +84,8 @@ impl Decoder {
             server,
             core: None,
             pending: None,
+            direct: None,
+            switching_subtitle: false,
             timeline: None,
             generation: 0,
             duration: 0.,
@@ -144,6 +150,7 @@ impl Decoder {
                 Ok(Input::Load(plan)) => self.load(*plan),
                 Ok(Input::Disconnected(position)) => self.disconnected(position),
                 Ok(Input::Rejected(error)) => {
+                    self.switching_subtitle = false;
                     self.changing = false;
                     self.ui.push(Update::Warning(error.message()));
                     if let Some(core) = &self.core {
@@ -177,6 +184,35 @@ impl Decoder {
 
     fn load(&mut self, plan: Prepared) {
         let Prepared { media, item, info } = plan;
+        let direct = media.original.then(|| {
+            (
+                media.url.clone(),
+                item.versions.first().map(|v| v.file_id.clone()),
+                media.audio,
+            )
+        });
+        if std::mem::take(&mut self.switching_subtitle)
+            && direct.is_some()
+            && self.direct == direct
+            && self.timeline.is_some_and(|prev| {
+                prev.timeline_offset_seconds == info.timeline.timeline_offset_seconds
+            })
+            && let Some(core) = &self.core
+            && core.tracks(&media).is_ok()
+        {
+            self.timeline = Some(info.timeline);
+            self.duration = info.duration;
+            self.changing = false;
+            self.position = info
+                .timeline
+                .source_position(core.number(c"time-pos").unwrap_or(media.start));
+            self.ui.push(Update::Ready(item, info));
+            self.publish(false);
+            let _ = self.server.send(Work::FirstFrame);
+            self.report();
+            return;
+        }
+        self.direct = direct;
         self.timeline = Some(info.timeline);
         self.position = info.timeline.source_start_seconds;
         self.duration = info.duration;
@@ -211,11 +247,18 @@ impl Decoder {
     }
 
     fn change(&mut self, op: Replan, at: f64) {
-        if let Some(core) = &self.core {
-            let _ = core.pause(true);
+        self.switching_subtitle = matches!(op, Replan::Subtitle(_) | Replan::StoredSubtitle { .. })
+            && self.direct.is_some()
+            && self.core.is_some()
+            && self.started
+            && self.seeking.is_none();
+        if !self.switching_subtitle {
+            if let Some(core) = &self.core {
+                let _ = core.pause(true);
+            }
+            self.ui.push(Update::Loading);
         }
         self.changing = true;
-        self.ui.push(Update::Loading);
         let _ = self.server.send(Work::Replan(op, at));
     }
 
@@ -283,7 +326,7 @@ impl Decoder {
         let available = self
             .core
             .as_ref()
-            .filter(|_| !self.changing && self.pending.is_none());
+            .filter(|_| (!self.changing || self.switching_subtitle) && self.pending.is_none());
         let result = match cmd {
             Command::Pause(value) => {
                 self.paused = value;

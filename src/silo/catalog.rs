@@ -444,6 +444,65 @@ pub struct Batch {
 }
 
 impl Client {
+    pub fn person(&self, art: &Artwork, id: &str) -> Result<(crate::model::Person, Vec<Item>)> {
+        #[derive(Deserialize)]
+        struct Bio {
+            name: String,
+            bio: Option<String>,
+            birthplace: Option<String>,
+            birth_date: Option<String>,
+            death_date: Option<String>,
+            photo_url: Option<String>,
+        }
+        let bio: Bio = self.get(&["catalog", "people", id], &[])?;
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut cursor = None::<String>;
+        loop {
+            let mut query = vec![
+                ("source", "person"),
+                ("person_id", id),
+                ("poster_width", "320"),
+                ("limit", "200"),
+            ];
+            if let Some(value) = cursor.as_deref() {
+                query.push(("cursor", value));
+            }
+            let page: Rows<Card> = self.get(&["catalog"], &query)?;
+            items.extend(
+                page.items
+                    .into_iter()
+                    .filter_map(|c| c.build("", art, None)),
+            );
+            let Some(Page {
+                has_more: true,
+                next_cursor,
+            }) = page.page
+            else {
+                break;
+            };
+            cursor = Some(
+                next_cursor
+                    .filter(|v| !v.is_empty() && seen.insert(v.clone()))
+                    .ok_or(Error::Response)?,
+            );
+        }
+        items.sort_by_key(|item| std::cmp::Reverse(item.year));
+        let person = crate::model::Person {
+            name: bio.name,
+            bio: bio.bio,
+            birthplace: bio.birthplace,
+            birth_date: bio.birth_date,
+            death_date: bio.death_date,
+            photo: bio
+                .photo_url
+                .filter(|v| !v.is_empty())
+                .map(|url| art.image(&url)),
+            titles: items.iter().map(|item| item.id.clone()).collect(),
+        };
+        Ok((person, items))
+    }
+
     pub fn browse(
         &self,
         art: &Artwork,
@@ -667,6 +726,36 @@ mod tests {
     use super::*;
     use crate::silo::test_server::Server;
     use serde_json::json;
+
+    #[test]
+    fn person_loads_biography_and_all_pages_for_the_current_profile() {
+        let server = Server::new(|target, headers, _| {
+            assert!(
+                headers
+                    .to_ascii_lowercase()
+                    .contains("x-profile-id: viewer")
+            );
+            let body = if target.starts_with("/api/v2/catalog/people/actor") {
+                json!({"id":"actor","name":"Alex","bio":"Writer and director.","photo_url":"/actor"})
+            } else {
+                assert!(target.contains("source=person") && target.contains("person_id=actor"));
+                if target.contains("cursor=next") {
+                    json!({"items":[{"content_id":"b","title":"Second","type":"series"}]})
+                } else {
+                    json!({"items":[{"content_id":"a","title":"First","type":"movie"}],"page":{"has_more":true,"next_cursor":"next"}})
+                }
+            };
+            (200, serde_json::to_vec(&body).unwrap())
+        });
+        let client = Client::new(&server.url(), "device".into())
+            .unwrap()
+            .as_profile("viewer", None);
+        let (person, items) = client.person(&Artwork::new(&client), "actor").unwrap();
+        assert_eq!(person.name, "Alex");
+        assert!(person.photo.is_some());
+        assert_eq!(person.titles, ["a", "b"]);
+        assert_eq!(items.len(), 2);
+    }
 
     #[test]
     fn a_title_has_portraits_and_independent_profile_recommendations() {

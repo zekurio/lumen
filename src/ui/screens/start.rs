@@ -20,7 +20,7 @@ use crate::ui::{font, icons};
 
 const INPUT: &str = "signin-address-input";
 const SEASCAPE: &[u8] = include_bytes!("../../../assets/lumen-sea.webp");
-const HEIGHT_PER_WIDTH: f32 = 941. / 1672.;
+pub(super) const HEIGHT_PER_WIDTH: f32 = 941. / 1672.;
 
 // The mounted surface updates when the worker publishes the illustration.
 // Headless captures have only one frame, so make the pixels ready for it.
@@ -40,6 +40,11 @@ static POSTER: LazyLock<Pixels> = LazyLock::new(|| {
     }
     poster
 });
+
+/// Use the same decoded illustration for the About panel.
+pub(super) fn seascape() -> &'static Pixels {
+    &POSTER
+}
 
 /// Start decoding while Rune prepares the first window.
 pub fn prepare() {
@@ -133,7 +138,7 @@ fn form_left(w: f32) -> f32 {
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // All the controls are on artwork, even with a light window preference.
     let t = &theme::resolve(
-        &s.appearance.theme,
+        s.appearance.variant(true),
         true,
         s.server.as_ref().and_then(|v| v.accent),
     );

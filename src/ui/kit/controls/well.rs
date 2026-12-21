@@ -1,14 +1,15 @@
 //! Colour wells and theme swatches: the round colour that opens a picker, and the small
 //! preview of a theme the Appearance screen offers.
 
-use rune::{Color, El, col, el, text};
+use rune::{Color, El, el, icon};
 
 use crate::theme::{
     Theme,
     tok::{motion, radius},
 };
 
-use super::{slider::ring, ui};
+use super::slider::ring;
+use crate::ui::icons;
 
 /// A round swatch of `color`. Pressing it opens a colour picker: attach `.on_press(..)`.
 #[must_use]
@@ -39,92 +40,97 @@ impl<'a> Well<'a> {
     }
 }
 
-/// A theme as the Appearance screen offers it: a small window in the theme's own colours, its
-/// background, a raised bar, the accent and two lines of text, with the name under it.
-/// Attach `.on_press(..)` that picks the theme.
+/// A single light or dark palette. The pools of colour use the same resolved
+/// roles as the window, including any overrides from the theme file.
 #[must_use]
 pub struct ThemeSwatch<'a> {
     name: &'a str,
     preview: &'a Theme,
     on: bool,
+    size: f32,
 }
 
 impl<'a> ThemeSwatch<'a> {
-    /// `preview` is the theme resolved for the scheme it would show in.
     pub fn new(name: &'a str, preview: &'a Theme) -> Self {
-        ThemeSwatch {
+        Self {
             name,
             preview,
             on: false,
+            size: 48.,
         }
     }
 
-    /// The theme in use.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
         self
     }
 
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size;
+        self
+    }
+
     pub fn build(self, t: &Theme) -> El {
-        const W: f32 = 80.0;
         let p = self.preview;
-        let line = |top: f32, right: f32, color: Color| {
-            el().absolute(27.0, top)
-                .size(W - 27.0 - right, 4.0)
-                .radius(2.0)
-                .fill(color)
-        };
-        let window = el()
-            .size(W, 50.0)
-            .radius(radius::R3)
-            .fill(p.bg)
-            .clip_rounded(radius::R3)
-            .child(el().absolute(0.0, 0.0).size(W, 12.0).fill(p.surface_2))
-            .child(
-                el().absolute(9.0, 22.0)
-                    .size(12.0, 12.0)
-                    .radius(radius::FULL)
-                    .fill(p.accent),
+        let d = self.size;
+        let layer = || el().absolute(0., 0.).size(d, d).radius(radius::FULL);
+        let glow = |center, color: Color, strength| {
+            layer().radial_gradient(
+                center,
+                d * 0.9,
+                [
+                    (0., color.alpha(strength)),
+                    (0.35, color.alpha(strength * 0.62)),
+                    (1., color.alpha(0.)),
+                ],
             )
-            .child(line(22.0, 18.0, p.fg))
-            .child(line(30.0, 26.0, p.fg_3))
-            // The edge goes last so the bar does not cover it.
-            .child(
-                el().absolute(0.0, 0.0)
-                    .size(W, 50.0)
-                    .radius(radius::R3)
-                    .border(1.0, p.line_2),
-            );
-        // The selection ring sits on an unclipped frame around the clipped window.
-        let mut frame = el()
-            .key("frame")
-            .size(W, 50.0)
-            .radius(radius::R3)
-            .child(window)
-            .a11y_hidden()
-            .focus_ring(2.0, 6.0, t.accent_text)
-            .focus_ring_radius(radius::R3 + 6.0);
-        if self.on {
-            frame = frame
-                .box_shadow(ring(4.0, t.accent_text))
-                .box_shadow(ring(2.0, t.bg));
-        }
-        col()
-            .w(W)
-            .gap(8.0)
-            .items_center()
-            .role("radio")
-            .label(self.name)
+        };
+        let (accent, tint) = if p.dark {
+            ([0.24, 0.82], [0.83, 0.08])
+        } else {
+            ([0.76, 0.16], [0.08, 0.9])
+        };
+        let disc = layer()
+            .fill(p.bg)
+            .clip_rounded(radius::FULL)
+            .child(glow(tint, p.accent_line, 0.95))
+            .child(glow(accent, p.accent, 0.94))
+            .child(glow([0.12, 0.36], p.surface_3, 0.48))
+            .child(layer().border(1., t.line));
+        let mut target = el()
+            .size(d, d)
+            .radius(radius::FULL)
+            .role("button")
+            .label(self.name.to_owned())
+            .help(self.name.to_owned())
             .checked(self.on)
             .focusable(true)
-            .hover_group()
-            .child(frame)
-            .child(
-                text(self.name)
-                    .font(ui(13.0, if self.on { 650.0 } else { 500.0 }))
-                    .color(if self.on { t.fg } else { t.fg_2 })
-                    .group_color(t.fg)
-                    .a11y_hidden(),
-            )
+            .hover_scale(1.06)
+            .press_scale(0.97)
+            .hover_motion(motion::SNAP, motion::SNAP)
+            .focus_ring(2., 7., t.accent_text)
+            .child(disc.a11y_hidden());
+        if self.on {
+            let glyph = if p.dark { &icons::MOON } else { &icons::SUN };
+            target = target
+                .child(
+                    el().absolute(-6., -6.)
+                        .size(d + 12., d + 12.)
+                        .radius(radius::FULL)
+                        .border(2., t.accent_text)
+                        .a11y_hidden(),
+                )
+                .child(
+                    el().absolute(d - 14., d - 14.)
+                        .size(19., 19.)
+                        .center()
+                        .radius(radius::FULL)
+                        .fill(t.surface_2)
+                        .border(1., t.line_2)
+                        .child(icon(glyph, 12.).color(t.fg))
+                        .a11y_hidden(),
+                );
+        }
+        target
     }
 }

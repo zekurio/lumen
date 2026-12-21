@@ -485,3 +485,32 @@ fn credits_and_recommendations_have_their_own_rows() {
     click(&mut rt, "detail-back");
     assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
 }
+
+#[test]
+fn a_person_links_to_their_titles_and_keeps_back_history() {
+    let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
+    click(&mut rt, "detail-person-0");
+    let route = rt.state.route.clone();
+    assert!(matches!(route, Route::Person(_)));
+    assert!(shown(&rt, "person-name"));
+    click(&mut rt, "person-title-0");
+    assert!(matches!(rt.state.route, Route::Detail(_)));
+    click(&mut rt, "detail-back");
+    assert_eq!(rt.state.route, route);
+    key(&mut rt, Key::Escape);
+    assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
+}
+
+#[test]
+fn first_season_fetch_reserves_the_episode_row() {
+    let mut rt = runtime_on(Route::Detail(TIDEWATER.into()));
+    let before = rt.presented("detail-person-0").unwrap().0[1];
+    rt.update(|s, _| s.screens.detail.loading_episodes = true);
+    rt.frame(0.);
+    assert!(!shown(&rt, &format!("detail-ep-{BREAKWATER}")));
+    let loading = rt.presented("detail-person-0").unwrap().0[1];
+    assert!(
+        (before - loading).abs() < 1.,
+        "cast shifted from {before} to {loading}"
+    );
+}

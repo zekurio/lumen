@@ -1,7 +1,6 @@
 //! Device preferences apply to the next playback. The account panes reuse
 //! the same session and profile gates as the window header.
 
-use crate::app::Route;
 use crate::player::Preferences;
 use crate::ui::{
     icons,
@@ -28,71 +27,6 @@ fn title(t: &Theme, title: &str) -> El {
 
 fn line(t: &Theme, words: String) -> El {
     text(words).font(font::BODY).color(t.fg_2).wrap().w_full()
-}
-
-/// A value in a settings row: text that wraps in the room the row leaves it.
-fn fact(key: &str, words: String, color: rune::Color) -> El {
-    text(words)
-        .key(key.to_owned())
-        .font(font::BODY)
-        .color(color)
-        .wrap()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-}
-
-pub(super) fn about(s: &State, t: &Theme) -> El {
-    let version = format!("{} {}", crate::NAME, env!("CARGO_PKG_VERSION"));
-    let (engine, engine_color) = match &s.engine {
-        Ok(versions) => (versions.clone(), t.fg_2),
-        Err(error) => (
-            format!(
-                "libmpv did not start, so Lumen cannot play anything: {error}. Install mpv and \
-                 start Lumen again."
-            ),
-            t.danger,
-        ),
-    };
-    let server = match &s.server {
-        Some(server) => format!(
-            "{} · {} at {}",
-            s.connection.backend.name(),
-            server.name,
-            server.host()
-        ),
-        None => "No server yet. Connect one from the start screen.".to_owned(),
-    };
-    let mut rows = col()
-        .key("settings-about")
-        .w_full()
-        .child(title(t, "About"))
-        .child(
-            SettingRow::new("Version")
-                .first()
-                .build(t, fact("settings-about-version", version, t.fg_2)),
-        )
-        .child(
-            SettingRow::new("Player engine")
-                .help("libmpv decodes and plays the media.")
-                .build(t, fact("settings-about-engine", engine, engine_color)),
-        )
-        .child(SettingRow::new("Server").build(t, fact("settings-about-server", server, t.fg_2)));
-    if s.is_demo() {
-        rows = rows.child(
-            SettingRow::new("Sample data").build(
-                t,
-                fact(
-                    "settings-about-demo",
-                    "The libraries in this window are sample data. Nothing in them comes from \
-                     a server."
-                        .to_owned(),
-                    t.fg_2,
-                ),
-            ),
-        );
-    }
-    rows
 }
 
 const LANGUAGES: &[&str] = &[
@@ -140,19 +74,35 @@ impl List {
                     .map(|&(id, name)| (id.into(), name.into()))
                     .collect()
             }
-            Self::Quality => ["auto", "2160p", "1080p", "720p", "480p"]
-                .iter()
-                .map(|&id| {
-                    (
-                        id.into(),
-                        if id == "auto" {
-                            "Auto".into()
-                        } else {
-                            id.into()
-                        },
-                    )
-                })
-                .collect(),
+            Self::Quality => [
+                "auto",
+                "2160p",
+                "1080p",
+                "720p",
+                "480p",
+                "2160p-high",
+                "2160p-medium",
+                "2160p-low",
+                "1080p-high",
+                "1080p-medium",
+                "1080p-low",
+                "720p-high",
+                "720p-medium",
+                "720p-low",
+                "480p-low",
+            ]
+            .into_iter()
+            .map(|id| {
+                (
+                    id.into(),
+                    if id == "auto" {
+                        "Auto".into()
+                    } else {
+                        id.replace('-', " · ")
+                    },
+                )
+            })
+            .collect(),
             Self::Output => {
                 let mut out = vec![(String::new(), "System default".into())];
                 if let Some(devices) = &s.screens.settings.outputs {
@@ -193,7 +143,7 @@ impl List {
             Self::Quality => (
                 "settings-quality",
                 "Video quality",
-                "Your server chooses a stream for each title and connection.",
+                "Choose Auto, a resolution, or a specific bitrate tier. Silo selects the stream.",
             ),
             Self::Audio => (
                 "settings-audio-language",
@@ -357,73 +307,88 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
     body
 }
 
-fn server(s: &State, t: &Theme, mut body: El) -> El {
-    let Some(server) = s.server.as_ref() else {
-        return body.child(
-            row().child(
-                Button::new("Connect to a server")
-                    .primary()
-                    .build(t)
-                    .key("settings-connect")
-                    .on_press(|s: &mut State| s.go(Route::SignIn)),
-            ),
-        );
+fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
+    const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
+    let (label, key, seconds) = if forward {
+        (
+            "Skip forward",
+            "settings-forward",
+            s.connection.playback.skip_forward,
+        )
+    } else {
+        (
+            "Skip back",
+            "settings-back",
+            s.connection.playback.skip_back,
+        )
     };
-    body = body.child(
-        SettingRow::new(&server.name)
-            .label_width(None)
-            .first()
-            .help(if s.is_demo() {
-                "Sample data"
-            } else {
-                &server.url
+    let selected = STEPS.iter().position(|v| *v == seconds).unwrap_or(1);
+    SettingRow::new(label).label_width(None).end(true).build(
+        t,
+        Segmented::new(key, label, &["5s", "10s", "15s", "30s", "60s"], selected)
+            .on_select(move |s: &mut State, i, _: &mut Tx| {
+                let prefs = &mut s.connection.playback;
+                if forward {
+                    prefs.skip_forward = STEPS[i];
+                } else {
+                    prefs.skip_back = STEPS[i];
+                }
+                s.connection.save();
             })
-            .end(true)
-            .build(
-                t,
-                Button::new("Change server")
-                    .build(t)
-                    .key("settings-change-server")
-                    .on_press(|s: &mut State| {
-                        s.leave_server();
-                        s.go(Route::SignIn);
-                    }),
-            ),
-    );
-    if s.catalog.profile().is_some() {
-        body = body.child(
-            SettingRow::new("Account")
-                .label_width(None)
-                .end(true)
-                .help("Sign out of this server on this device.")
-                .build(
-                    t,
-                    Button::new("Sign out")
-                        .icon(&icons::SIGN_OUT)
-                        .build(t)
-                        .key("settings-sign-out")
-                        .on_press(State::sign_out),
-                ),
-        );
-    }
-    body
+            .build(t),
+    )
 }
 
-fn shortcuts(t: &Theme, mut body: El) -> El {
+fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     use crate::ui::kit::controls::kbd;
+    body = body.child(line(
+        t,
+        "Choose a playback shortcut, then press a letter. Assigned letters swap places. Esc cancels.".into(),
+    ).mb(space::S3));
+    for &(action, default) in crate::app::connection::SHORTCUTS {
+        let label = if s.screens.settings.binding == Some(default) {
+            "Press a letter".into()
+        } else {
+            s.connection.binding(default).to_uppercase()
+        };
+        body = body.child(
+            SettingRow::new(action).label_width(None).end(true).build(
+                t,
+                Button::new(&label)
+                    .sm()
+                    .build(t)
+                    .key(format!("shortcut-{default}"))
+                    .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
+            ),
+        );
+    }
+    body = body
+        .child(
+            row().child(
+                Button::new("Restore defaults")
+                    .quiet()
+                    .build(t)
+                    .key("shortcuts-reset")
+                    .on_press(|s: &mut State| {
+                        s.screens.settings.binding = None;
+                        s.connection.shortcuts.clear();
+                        s.connection.save();
+                    }),
+            ),
+        )
+        .child(title(t, "Other controls").mt(space::S5));
     for (i, (action, keys)) in [
         ("Search", kbd::SEARCH_SHORTCUT),
         ("Go back", kbd::BACK_SHORTCUT),
         ("Open focused item", "Enter"),
         ("Play focused library title", "P"),
-        ("Play or pause", "Space / K"),
-        ("Back or forward 10 seconds", "← / →"),
+        ("Play or pause", "Space"),
+        ("Skip back or forward", "← / →"),
         ("Volume", "↑ / ↓"),
-        ("Mute", "M"),
-        ("Fullscreen", kbd::FULLSCREEN_SHORTCUT),
-        ("Audio tracks", "A"),
-        ("Subtitles", "C"),
-        ("Skip intro or credits", "S"),
+        (
+            "Fullscreen",
+            kbd::FULLSCREEN_SHORTCUT.trim_start_matches("F / "),
+        ),
         ("Previous or next episode", "Shift P / Shift N"),
         ("Change speed", "< / >"),
         ("Jump to a tenth", "0 – 9"),
@@ -449,6 +414,8 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
     match pane {
         SettingsPane::Playback => body
             .child(List::Quality.row(s, t, layers))
+            .child(skip_row(s, t, false))
+            .child(skip_row(s, t, true))
             .child(toggle(
                 t,
                 "settings-autoplay",
@@ -501,8 +468,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 .child(List::Edge.row(s, t, layers))
         }
         SettingsPane::Profiles => profiles(s, t, body),
-        SettingsPane::Server => server(s, t, body),
-        SettingsPane::Shortcuts => shortcuts(t, body),
+        SettingsPane::Shortcuts => shortcuts(s, t, body),
         _ => unreachable!(),
     }
 }

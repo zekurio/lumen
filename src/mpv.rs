@@ -283,11 +283,18 @@ impl Mpv {
             .clamp(0., 4096.) as usize;
         let mut audio = Vec::new();
         let mut embedded = None;
+        let mut external = Vec::new();
         for i in 0..count {
             let field = |key: &str| self.property(&cstring(&format!("track-list/{i}/{key}")).ok()?);
             match field("type").as_deref() {
                 Some("audio") => audio.push(field("id").ok_or("Missing audio track id.")?),
                 Some("sub") => {
+                    if field("external").as_deref() == Some("yes") {
+                        if let Some(id) = field("id") {
+                            external.push(id);
+                        }
+                        continue;
+                    }
                     if let SubtitleSource::Embedded(index) = media.subtitle
                         && field("ff-index").and_then(|v| v.parse::<i64>().ok()) == Some(index)
                     {
@@ -304,6 +311,12 @@ impl Mpv {
                 audio.get(i).ok_or("The planned audio track is missing.")?,
             )?;
         }
+        // sub-auto is disabled. Release earlier in-memory sidecars before
+        // applying the replacement, including their timeline correction.
+        for id in external {
+            self.command(&["sub-remove", &id])?;
+        }
+        self.set(c"sub-delay", "0")?;
         match &media.subtitle {
             SubtitleSource::None => self.set(c"sid", "no"),
             SubtitleSource::Embedded(_) => self.set(

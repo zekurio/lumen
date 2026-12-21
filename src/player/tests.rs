@@ -166,3 +166,43 @@ fn a_paused_viewer_can_change_the_reconnect_position_before_resuming() {
     input.send(Input::Control(Command::Stop)).unwrap();
     decoder.join().unwrap();
 }
+
+#[test]
+fn unchanged_direct_subtitle_plans_keep_the_decoder() {
+    let server = stream();
+    let url = format!("{}/film.y4m", server.url());
+    let (input, work, updates, decoder) = worker();
+    input.send(Input::Control(Command::Pause(true))).unwrap();
+    input.send(clip(url.clone(), 1.)).unwrap();
+    let recv = || work.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert!(matches!(recv(), Work::FirstFrame));
+    assert!(matches!(recv(), Work::Progress(_)));
+    for selection in [Some(0), None] {
+        input
+            .send(Input::Control(Command::Plan(Replan::Subtitle(selection))))
+            .unwrap();
+        assert!(matches!(recv(), Work::Replan(Replan::Subtitle(_), _)));
+        let Input::Load(mut plan) = clip(url.clone(), 1.) else {
+            unreachable!()
+        };
+        if selection.is_some() {
+            plan.media.subtitle = SubtitleSource::Text {
+                content: "1\n00:00:00,000 --> 00:00:00,900\nTest\n\n".into(),
+                delay: 0.,
+            };
+        }
+        input.send(Input::Load(plan)).unwrap();
+        assert!(matches!(recv(), Work::FirstFrame));
+        assert!(matches!(
+            recv(),
+            Work::Progress(Sample { paused: true, .. })
+        ));
+        assert!(
+            !updates
+                .try_iter()
+                .any(|e| matches!(e, Update::Loading | Update::Problem(_)))
+        );
+    }
+    input.send(Input::Control(Command::Stop)).unwrap();
+    decoder.join().unwrap();
+}

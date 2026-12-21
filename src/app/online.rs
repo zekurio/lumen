@@ -18,6 +18,7 @@ enum Resource {
     Home,
     Library(Id),
     Detail(Id),
+    Person(Id),
     Episodes(Id),
     Similar(Id),
 }
@@ -48,6 +49,9 @@ impl Load {
 
 #[derive(Default)]
 pub struct Online {
+    pub dashboard: crate::backend::dashboard::Dashboard,
+    pub refreshing_dashboard: bool,
+    pub next_activity: f64,
     pub notifications: crate::ui::shell::Notifications,
     pub subtitles: crate::ui::screens::watch::Finder,
     requests: HashMap<Resource, Load>,
@@ -56,6 +60,7 @@ pub struct Online {
     due: Option<f64>,
     pub searching: bool,
     pub results: Vec<Id>,
+    pub people: HashMap<Id, crate::model::Person>,
     pub similar: HashMap<Id, Vec<Id>>,
     search_ticket: u64,
     pub versions: HashMap<Id, Id>,
@@ -117,6 +122,7 @@ impl Online {
 fn current(s: &State) -> Option<Resource> {
     match &s.route {
         Route::Home => Some(Resource::Home),
+        Route::Person(id) => Some(Resource::Person(id.clone())),
         Route::Library(id) => Some(Resource::Library(id.clone())),
         Route::Detail(id) => Some(Resource::Detail(
             s.catalog
@@ -341,6 +347,29 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
                 move || client.episodes(&art, &season),
                 move |s, result, tx| {
                     complete_items(s, key, ticket, result, tx);
+                },
+            );
+        }
+        Resource::Person(id) => {
+            let id = id.clone();
+            let subject = id.clone();
+            s.jobs.run(
+                move || client.person(&art, &subject),
+                move |s, result, tx| {
+                    if !s.online.finish(&key, ticket, result.is_ok()) {
+                        return;
+                    }
+                    match result {
+                        Ok((person, items)) => {
+                            for item in items {
+                                if s.catalog.item(&item.id).is_none() {
+                                    s.catalog.insert(item, false);
+                                }
+                            }
+                            s.online.people.insert(id, person);
+                        }
+                        Err(reason) => failed(s, key, reason, tx),
+                    }
                 },
             );
         }

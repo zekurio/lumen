@@ -188,6 +188,17 @@ pub struct Rating {
     pub score: f32,
 }
 
+#[derive(Default)]
+pub struct Person {
+    pub name: String,
+    pub bio: Option<String>,
+    pub birthplace: Option<String>,
+    pub birth_date: Option<String>,
+    pub death_date: Option<String>,
+    pub photo: Option<crate::backend::Image>,
+    pub titles: Vec<Id>,
+}
+
 /// One person in the cast. Silo's `CastCredit`.
 #[derive(serde::Deserialize, Clone, Debug, PartialEq)]
 pub struct CastCredit {
