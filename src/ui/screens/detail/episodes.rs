@@ -19,11 +19,24 @@ use crate::ui::kit::overlay::Toast;
 use crate::ui::kit::tile::{Shelf, play_button};
 use crate::ui::{icons, picture::Picture};
 
+pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
+    #[cfg(any(debug_assertions, test))]
+    if s.screens.detail.loading_episodes {
+        return Some(Ok(()));
+    }
+    online::season_state(s, id)
+}
+
+// Reserve the title, facts and two lines of synopsis even before data arrives.
+fn card_height(w: f32) -> f32 {
+    w * 9. / 16. + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
+}
+
 pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
     let Some(season) = target.season else {
         return (false, false);
     };
-    if online::season_state(s, &season.id).is_some() {
+    if state(s, &season.id).is_some() {
         return (false, false);
     }
     let width = cx.window_width();
@@ -77,7 +90,7 @@ pub fn section(
         );
     };
 
-    let load = online::season_state(s, &season.id);
+    let load = state(s, &season.id);
     let load_tag: u8 = match load {
         None => 0,
         Some(Ok(())) => 1,
@@ -161,6 +174,26 @@ pub fn section(
             .compact(compact)
             .controls(controls);
         if let Some(state) = load {
+            if state.is_ok() {
+                let placeholders = (0..count as usize).map(|_| {
+                    col()
+                        .w(w)
+                        .min_h(card_height(w))
+                        .a11y_hidden()
+                        .child(
+                            el().size(w, w * 9. / 16.)
+                                .radius(radius::R3)
+                                .fill(t.surface_2),
+                        )
+                        .child(
+                            el().mt(space::S2)
+                                .size(w * 0.68, 21.)
+                                .radius(radius::R2)
+                                .fill(t.surface_2),
+                        )
+                });
+                shelf = shelf.paging((false, false)).tiles(placeholders);
+            }
             let header = out.child(shelf.build(t));
             return match state {
                 Ok(()) => header,
@@ -304,6 +337,7 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
     }
     let mut card = col()
         .key(format!("detail-ep-{}", ep.id))
+        .min_h(card_height(w))
         .w(w)
         .hover_group()
         .role("button")

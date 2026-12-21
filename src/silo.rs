@@ -5,6 +5,7 @@ mod artwork;
 pub use artwork::{Artwork, Image};
 mod auth;
 mod catalog;
+pub mod dashboard;
 mod http;
 mod notifications;
 pub use notifications::Inbox;

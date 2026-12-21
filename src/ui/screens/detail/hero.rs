@@ -141,6 +141,7 @@ pub fn hero(
         item.id.as_str(),
         width.to_bits(),
         height.to_bits(),
+        s.appearance.grain,
         s.menus.is(actions::MORE_MENU),
         s.is_demo(),
     );
@@ -184,24 +185,26 @@ pub fn hero(
         }));
 
         let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
+        let backdrop = el()
+            .size(width, hero_h - art::scrim::DETAIL_INSET)
+            .fill(t.ink)
+            .clip_rounded(0.)
+            .child(item.backdrop.el(t, width, backdrop_h).absolute(0., -8.));
+        let mut scrim = art::scrim::detail_hero(t, width, hero_h);
+        if s.appearance.grain {
+            scrim = art::scrim::with_grain(scrim, width, hero_h);
+        }
         let art_layer = el()
-            .absolute(0.0, 0.0)
             .size(width, hero_h)
-            .clip_rounded(0.0)
             .inert()
             .a11y_hidden()
-            .cache()
-            .child(item.backdrop.el(t, width, backdrop_h).absolute(0.0, -8.0))
-            .child(
-                art::scrim::with_grain(art::scrim::detail_hero(t, width, hero_h), width, hero_h)
-                    .absolute(0.0, 0.0),
-            );
+            .child(backdrop)
+            .child(scrim.absolute(0., 0.));
         el().key("detail-hero")
             .w_full()
             .h(hero_h)
-            .fill(t.ink)
             .clip_rounded(0.0)
-            .child(art_layer)
+            .child(art_layer.cache().absolute(0., 0.))
             .child(copy)
     });
     (built, actions_top)

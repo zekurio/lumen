@@ -90,6 +90,8 @@ pub struct Plan {
 /// What the player is doing, as plain data. Times are seconds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Playback {
+    pub skip_back: u8,
+    pub skip_forward: u8,
     /// The series or the film.
     pub title: String,
     /// The episode line, "S2 E7, The Breakwater". Empty for a film.
@@ -127,6 +129,8 @@ pub struct Playback {
 impl Default for Playback {
     fn default() -> Self {
         Playback {
+            skip_back: 10,
+            skip_forward: 10,
             title: String::new(),
             episode: String::new(),
             position: 0.0,

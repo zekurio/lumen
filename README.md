@@ -100,16 +100,16 @@ See the [User guide](docs/usage.md) for sign-in steps, playback controls, local 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/themes-dark.png" />
-    <img src="docs/images/themes-light.png" width="900" alt="Lumen Appearance settings with built-in theme presets, OKLCH sliders, and live preview." />
+    <img src="docs/images/themes-light.png" width="900" alt="Lumen Appearance settings with theme presets and OKLCH sliders." />
   </picture>
 </p>
 
-**Settings → Appearance** follows your server's accent colour by default and ships with seven built-in presets (Weizen, Kornblume, Mohn, Distel, Halm, Nacht, and Hafer). You can also drop TOML files into the themes folder linked from Appearance and Lumen picks up edits within a second. See [docs/themes.md](docs/themes.md) for the format and colour roles.
+**Settings → Appearance** follows your server's accent colour by default. Choose a theme card for both modes or mix light and dark variants from different themes. Picking a variant keeps the current mode. System mode switches between your choices with the desktop. Save a named copy of your colours with **Create theme** or import a TOML file with **Add theme**. See [docs/themes.md](docs/themes.md) for the format and colour roles.
 
 ## Documentation
 
 - [User guide](docs/usage.md) covers sign-in, browsing, playback controls, keyboard shortcuts, and config files.
-- [Themes](docs/themes.md) documents the built-in presets, custom TOML files, and `[roles]` overrides.
+- [Themes](docs/themes.md) documents the built-in presets, custom TOML files, and role overrides.
 - [Contributing](CONTRIBUTING.md) explains the Nix dev shell, headless PNG rendering, checks, CI, and live smoke tests.
 - [Releasing](docs/releasing.md) describes the release workflow, `changelog:*` PR labels, multi-platform packaging, and signing secrets.
 - [Security](SECURITY.md) explains how to report vulnerabilities privately.

@@ -85,7 +85,7 @@ fn press(el: El, on: &OnAction, action: Action) -> El {
     el.on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
 }
 
-/// Play or pause, back 10, forward 10, then previous and next when there are episodes on
+/// Play or pause, skip back, skip forward, then previous and next when there are episodes on
 /// either side. Play is the largest, as the board draws it.
 pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
     let (glyph, label) = if p.paused {
@@ -101,15 +101,33 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
         )
         .key("play"),
         press(
-            button(t, &icons::BACK10, "Back 10 seconds", false),
+            button(
+                t,
+                if p.skip_back == 10 {
+                    &icons::BACK10
+                } else {
+                    &icons::REWIND
+                },
+                &format!("Back {} seconds", p.skip_back),
+                false,
+            ),
             on,
-            Action::SeekBy(-10.0),
+            Action::SeekBy(-f64::from(p.skip_back)),
         )
         .key("back10"),
         press(
-            button(t, &icons::FWD10, "Forward 10 seconds", false),
+            button(
+                t,
+                if p.skip_forward == 10 {
+                    &icons::FWD10
+                } else {
+                    &icons::FORWARD
+                },
+                &format!("Forward {} seconds", p.skip_forward),
+                false,
+            ),
             on,
-            Action::SeekBy(10.0),
+            Action::SeekBy(f64::from(p.skip_forward)),
         )
         .key("fwd10"),
     ]);
@@ -339,7 +357,7 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
         .expanded(speed_open)
         .has_popup(rune::HasPopup::Menu);
     let (full_icon, full_label) = if p.fullscreen {
-        (&icons::MINIMIZE, "Leave fullscreen")
+        (&icons::EXIT_FULLSCREEN, "Leave fullscreen")
     } else {
         (&icons::FULLSCREEN, "Fullscreen")
     };

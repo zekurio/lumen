@@ -46,8 +46,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("header-avatar", |s| {
         solid(s, Route::Home);
-        let entries = bar::profile_entries(s);
+        let entries = bar::profile_entries();
         s.menus.show(bar::PROFILE_MENU, &entries);
+    }),
+    ("header-inbox", |s| {
+        solid(s, Route::Home);
+        super::inbox::sample(s);
+        s.menus.show(bar::BELL_MENU, &[]);
     }),
     ("header-bell", |s| {
         solid(s, Route::Home);

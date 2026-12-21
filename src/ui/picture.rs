@@ -40,6 +40,7 @@ impl Picture {
         }
     }
 
+    #[cfg(any(debug_assertions, test))]
     pub fn scene(mut self, scene: u8) -> Self {
         self.scene = Some(scene);
         self

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
-use crate::app::State;
+use crate::app::{Route, State};
 use crate::backend::Image;
 use crate::model::Item;
 use crate::theme::{
@@ -19,6 +19,7 @@ use crate::ui::{
 };
 
 struct Person<'a> {
+    id: &'a str,
     name: &'a str,
     roles: Vec<&'a str>,
     photo: Option<&'a Image>,
@@ -52,6 +53,7 @@ fn credits(item: &Item) -> Vec<Person<'_>> {
         };
         let i = index.entry(key).or_insert_with(|| {
             people.push(Person {
+                id,
                 name,
                 roles: Vec::new(),
                 photo,
@@ -128,7 +130,13 @@ fn portrait(t: &Theme, person: &Person, w: f32, key: String) -> El {
                 .help_when_truncated(roles),
         );
     }
-    kit::focus_ring(tile, t)
+    if person.id.is_empty() {
+        return tile.focusable(false);
+    }
+    let id = person.id.to_owned();
+    let name = person.name.to_owned();
+    kit::focus_ring(tile.role("link").hover_fill(t.surface_1), t)
+        .on_press(move |s: &mut State| open(s, &id, &name))
 }
 
 fn width_for(win_w: f32, desired: f32) -> f32 {
@@ -287,4 +295,123 @@ pub(super) fn similar(
             .build(t)
             .mt(space::S5)
     }))
+}
+
+pub(super) fn open(s: &mut State, id: &str, _name: &str) {
+    #[cfg(any(debug_assertions, test))]
+    if s.is_demo() {
+        let titles = s
+            .catalog
+            .items()
+            .iter()
+            .filter(|item| {
+                item.cast.iter().any(|c| c.person_id == id)
+                    || item.crew.iter().any(|c| c.person_id == id)
+            })
+            .map(|i| i.id.clone())
+            .collect();
+        s.online.people.insert(
+            id.into(),
+            crate::model::Person {
+                name: _name.to_owned(),
+                titles,
+                ..Default::default()
+            },
+        );
+    }
+    s.go(Route::Person(id.to_owned()));
+}
+
+pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
+    let win = cx.window_width();
+    let mut body = col()
+        .key("person")
+        .w_full()
+        .padding(shell::margin(win))
+        .gap(space::S5);
+    if let Some(p) = s.online.people.get(id) {
+        let mut bio = col()
+            .grow(1.)
+            .shrink()
+            .min_w(0.)
+            .max_w(720.)
+            .gap(space::S3)
+            .child(
+                text(p.name.clone())
+                    .key("person-name")
+                    .font(font::DISPLAY_S)
+                    .color(t.fg)
+                    .wrap()
+                    .role("heading"),
+            );
+        let facts = [
+            p.birth_date
+                .as_ref()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!("Born {v}")),
+            p.birthplace.clone(),
+            p.death_date
+                .as_ref()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!("Died {v}")),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|v| !v.is_empty())
+        .collect::<Vec<_>>();
+        if !facts.is_empty() {
+            bio = bio.child(
+                text(facts.join(" · "))
+                    .font(font::BODY)
+                    .color(t.fg_3)
+                    .wrap(),
+            );
+        }
+        if let Some(words) = p.bio.as_ref().filter(|v| !v.trim().is_empty()) {
+            bio = bio.child(
+                text(words.clone())
+                    .font(font::BODY_L)
+                    .color(t.fg_2)
+                    .wrap()
+                    .w_full(),
+            );
+        }
+        let mut top = rune::row().items_start().w_full().gap(space::S5);
+        if let Some(photo) = p.photo.as_ref().and_then(Image::pixels) {
+            let w = (win * 0.22).min(220.);
+            top = top.child(
+                el().size(w, w * 1.4)
+                    .clip_rounded(radius::R3)
+                    .pixels_fit(&photo, SurfaceFit::Fill)
+                    .a11y_hidden(),
+            );
+        }
+        body = body.child(top.child(bio));
+        let w = width_for(win, 176.);
+        let gap = if win < size::COMPACT_BELOW {
+            space::S3
+        } else {
+            space::S4
+        };
+        let titles = p.titles.iter().filter_map(|id| s.catalog.item(id));
+        if !p.titles.is_empty() {
+            body = body
+                .child(
+                    text("In your library")
+                        .font(font::HEAD_M)
+                        .role("heading")
+                        .color(t.fg),
+                )
+                .child(
+                    rune::row()
+                        .w_full()
+                        .flex_wrap()
+                        .gap(gap)
+                        .children(titles.enumerate().map(|(i, item)| {
+                            home::poster(&s.catalog, item, t, w, &format!("person-title-{i}"))
+                        })),
+                );
+        }
+    }
+    shell::page(s, t, cx, shell::Page::new(body))
 }

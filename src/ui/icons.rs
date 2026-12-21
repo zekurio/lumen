@@ -159,6 +159,11 @@ pub static AUDIO: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9v6M9 5.5v13M13 8v8M17 4.5v15M21 10v4"/></g>"##,
 };
+pub static EXIT_FULLSCREEN: Icon = Icon {
+    name: "exit-fullscreen",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 9.5h5v-5M19.5 9.5h-5v-5M4.5 14.5h5v5M19.5 14.5h-5v5"/></g>"##,
+};
 pub static FULLSCREEN: Icon = Icon {
     name: "fullscreen",
     view: 24.0,
@@ -309,6 +314,16 @@ pub static LOCK: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/></g>"##,
 };
+pub static SUN: Icon = Icon {
+    name: "sun",
+    view: 24.,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>"##,
+};
+pub static MOON: Icon = Icon {
+    name: "moon",
+    view: 24.,
+    body: r##"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>"##,
+};
 pub static COPY: Icon = Icon {
     name: "copy",
     view: 24.0,
@@ -385,6 +400,7 @@ pub static ALL: &[&Icon] = &[
     &SUBTITLES,
     &AUDIO,
     &FULLSCREEN,
+    &EXIT_FULLSCREEN,
     &SKIP_FORWARD,
     &SKIP_BACK,
     &REWIND,
@@ -414,6 +430,8 @@ pub static ALL: &[&Icon] = &[
     &CHAPTERS,
     &GLOBE,
     &LOCK,
+    &SUN,
+    &MOON,
     &COPY,
     &REFRESH,
     &EYE,

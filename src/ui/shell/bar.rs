@@ -7,7 +7,7 @@ use rune::{
 
 use super::{margin, places, search};
 use crate::app::{Route, SettingsPane, State};
-use crate::model::Profile;
+
 use crate::theme::{
     Theme,
     tok::{motion, radius, size, space},
@@ -112,9 +112,20 @@ pub(super) fn trailing_pad(insets: rune::ChromeInsets) -> f32 {
     }
 }
 
-/// How wide the part of the bar right of the spacer is, for the places to fit beside it.
+/// Field and results use the same width, including with native window controls.
+pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
+    let width = cx.window_width();
+    if width >= size::COMPACT_BELOW {
+        return search::field_width(width);
+    }
+    let rest = right_width(s, cx, false) - GAP - size::CONTROL;
+    let leading =
+        leading_pad(width, cx.chrome_insets()) + if SHOW_MARK { 28. + GAP + 8. } else { 0. };
+    (width - leading - rest).max(120.)
+}
+
 pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 {
-    let back = if search_field && matches!(s.route, Route::Detail(_)) {
+    let back = if search_field && matches!(s.route, Route::Detail(_) | Route::Person(_)) {
         GAP + size::CONTROL
     } else {
         0.0
@@ -169,17 +180,11 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         // The folded field opens across the bar, in place of the places and the spacer.
         // What is left of the bar after the leading chrome and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
-        let rest = right_width(s, cx, false) - GAP - size::CONTROL;
-        let leading = if SHOW_MARK {
-            left_pad + 28.0 + GAP + 8.0
-        } else {
-            left_pad
-        };
-        let field = search::field(s, t, clear, (width - leading - rest).max(120.0));
+        let field = search::field(s, t, clear, search_width(s, cx));
         bar = bar.child(if SHOW_MARK { field.ml(8.0) } else { field });
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
-        if matches!(s.route, Route::Detail(_)) {
+        if matches!(s.route, Route::Detail(_) | Route::Person(_)) {
             bar = bar.child(
                 icon_button(t, look, &icons::ARROW_LEFT, "Back", "detail-back").on_press(
                     |s: &mut State| {
@@ -205,7 +210,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
     }
 
     let band_h = size::HEADER + top;
-    let mut band = col().w_full().h(band_h);
+    let mut band = col().key("header-band").w_full().h(band_h);
     band = if clear {
         // The scrim lets the bar read on any picture.
         band.child(
@@ -404,7 +409,7 @@ fn bell(s: &State, t: &Theme, look: Look) -> El {
 fn avatar(s: &State, t: &Theme, look: Look) -> El {
     let open = s.menus.is(PROFILE_MENU);
     let toggle = |s: &mut State| {
-        let entries = profile_entries(s);
+        let entries = profile_entries();
         s.menus.toggle(PROFILE_MENU, &entries);
     };
     let Some(profile) = s.catalog.profile() else {
@@ -443,45 +448,21 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
     menu::trigger(kit::focus_ring(button, t), PROFILE_MENU, open).on_press(toggle)
 }
 
-/// The avatar's menu: the other profiles, then Settings, then Sign out.
-pub(super) fn profile_entries(s: &State) -> Vec<Entry> {
-    let active = s.catalog.profile().map(|p| p.id.clone());
-    let others: Vec<&Profile> = s
-        .catalog
-        .profiles()
-        .iter()
-        .filter(|p| Some(&p.id) != active.as_ref())
-        .collect();
-    let mut entries = Vec::new();
-    if let Some(p) = s.catalog.profile() {
-        entries.push(Entry::heading(p.name.clone()));
-    }
-    if !others.is_empty() {
-        for p in others {
-            let glyph = if p.has_pin {
-                &icons::LOCK
-            } else {
-                &icons::USER
-            };
-            entries.push(
-                Item::new(p.id.clone(), format!("Switch to {}", p.name))
-                    .icon(glyph)
-                    .into(),
-            );
-        }
-        entries.push(Entry::Separator);
-    }
-    entries.push(
+/// Keep even a large household one action away from the profile chooser.
+pub(super) fn profile_entries() -> Vec<Entry> {
+    vec![
+        Item::new("switch", "Switch profile")
+            .icon(&icons::USERS)
+            .into(),
         Item::new("settings", "Settings")
             .icon(&icons::SETTINGS)
             .into(),
-    );
-    entries.push(
+        Entry::Separator,
         Item::new("sign-out", "Sign out")
             .icon(&icons::SIGN_OUT)
+            .danger()
             .into(),
-    );
-    entries
+    ]
 }
 
 pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
@@ -497,14 +478,15 @@ pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
     }
 }
 
-fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
+fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {
     match id {
         "settings" => go(s, Route::Settings(SettingsPane::Appearance)),
         "sign-out" => {
             s.shell.close_search(true);
             s.sign_out();
         }
-        other => switch_profile(s, other, tx),
+        "switch" => crate::ui::screens::signin::choose_profile(s),
+        _ => {}
     }
 }
 
@@ -513,7 +495,7 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
     let mut layer = Vec::new();
     layer.extend(places::menus(s, t, cx));
     if s.menus.is(PROFILE_MENU) {
-        let entries = profile_entries(s);
+        let entries = profile_entries();
         layer.extend(
             Menu::new(PROFILE_MENU, AVATAR, &entries)
                 .label("Profile")

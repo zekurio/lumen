@@ -1,4 +1,4 @@
-//! Lumen's colours. A theme is four seeds: the accent, the hue the greys lean towards, how much
+//! Lumen's colours. Each variant has four seeds, the accent, the hue the greys lean towards, how much
 //! of that hue they carry, and how dark the window is. [`derive`] turns the seeds into every
 //! role in OKLCH, for dark and for light.
 //!
@@ -62,9 +62,11 @@ pub mod tok {
     }
 
     pub mod motion {
-        use rune::{Curve, Easing};
+        use rune::{Curve, Easing, WheelCurve};
 
         const EASE: Easing = Easing::cubic(0.2, 0.8, 0.2, 1.0);
+        /// Start moving on the first frame and soften the speed peak of stacked notches.
+        pub const WHEEL: WheelCurve = WheelCurve::CubicBezier(0.32, 0.06, 0.67, 1.0);
         /// Hover, press, a switch flipping.
         pub const SNAP: Curve = Curve::tween(0.12, EASE);
         /// A menu opening, a selection moving.
@@ -158,35 +160,107 @@ impl Mode {
     }
 }
 
-/// A named theme: a preset, or a file from `~/.config/lumen/themes`.
+/// A named collection of palettes. Files must contain at least one variant.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeDef {
     pub name: String,
-    /// The scheme the theme was made for. Choosing the theme switches to it.
-    pub scheme: Option<Scheme>,
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variant {
+    pub name: String,
+    pub scheme: Scheme,
     pub seeds: Seeds,
-    /// Roles the theme sets by hand, by their name in [`Theme::ROLES`]. They win over the
-    /// derived value.
+    /// Explicit role colours take precedence over derived values.
     pub pins: Vec<(String, Color)>,
 }
 
-impl ThemeDef {
-    pub fn new(name: &str, seeds: Seeds) -> Self {
-        ThemeDef {
-            name: name.to_owned(),
-            scheme: None,
+impl Variant {
+    fn new(name: &str, scheme: Scheme, seeds: Seeds) -> Self {
+        Self {
+            name: name.into(),
+            scheme,
             seeds,
             pins: Vec::new(),
         }
     }
 
-    fn scheme(mut self, scheme: Scheme) -> Self {
-        self.scheme = Some(scheme);
-        self
+    pub fn dark(&self) -> bool {
+        self.scheme == Scheme::Dark
     }
 }
 
-/// The built-in themes, "Server" first. Named after what grows in a field.
+impl ThemeDef {
+    pub fn new(name: &str, seeds: Seeds) -> Self {
+        Self {
+            name: name.into(),
+            variants: vec![
+                Variant::new("Light", Scheme::Light, seeds),
+                Variant::new("Dark", Scheme::Dark, seeds),
+            ],
+        }
+    }
+
+    /// Keep a named selection through a file reorder. A missing variant
+    /// falls back to the first palette for that mode, then the first palette.
+    pub fn index(&self, dark: bool, preferred: &str) -> usize {
+        let mut candidates = self
+            .variants
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.dark() == dark);
+        let Some((first, variant)) = candidates.next() else {
+            return 0;
+        };
+        if preferred.is_empty() || variant.name == preferred {
+            return first;
+        }
+        candidates
+            .find(|(_, v)| v.name == preferred)
+            .map_or(first, |(i, _)| i)
+    }
+}
+
+/// Names used before presets were grouped into families.
+pub fn legacy_variant(name: &str) -> Option<(&'static str, &'static str)> {
+    [
+        ("Nacht", "Nacht & Hafer", "Nacht"),
+        ("Hafer", "Nacht & Hafer", "Hafer"),
+        ("Catppuccin Latte", "Catppuccin", "Latte"),
+        ("Catppuccin Frappé", "Catppuccin", "Frappé"),
+        ("Catppuccin Macchiato", "Catppuccin", "Macchiato"),
+        ("Catppuccin Mocha", "Catppuccin", "Mocha"),
+        ("Tokyo Night", "Tokyo Night", "Night"),
+        ("Tokyo Storm", "Tokyo Night", "Storm"),
+        ("Tokyo Day", "Tokyo Night", "Day"),
+    ]
+    .into_iter()
+    .find(|(old, _, _)| old.eq_ignore_ascii_case(name))
+    .map(|(_, family, variant)| (family, variant))
+}
+
+/// Use the palette's accent and sample its base for the neutral ramp. All
+/// four seeds remain editable, including when switching between modes.
+fn palette(name: &str, accent: u32, base: u32, scheme: Scheme) -> Variant {
+    let neutral = Lch::of(Color::srgb(base));
+    Variant::new(
+        name,
+        scheme,
+        Seeds {
+            accent: Accent::Fixed(Color::srgb(accent)),
+            hue: NeutralHue::Degrees(neutral.h.round()),
+            tint: (neutral.c.min(TINT_MAX) * 1000.).round() / 1000.,
+            depth: if scheme == Scheme::Dark {
+                (neutral.l.min(DEPTH_MAX) * 1000.).round() / 1000.
+            } else {
+                0.2
+            },
+        },
+    )
+}
+
+/// The built-in themes, "Server" first.
 pub fn presets() -> Vec<ThemeDef> {
     let seeds = |l: f32, c: f32, h: f32, hue: f32, tint: f32, depth: f32| Seeds {
         accent: Accent::Fixed(Lch::new(l, c, h).color()),
@@ -201,8 +275,34 @@ pub fn presets() -> Vec<ThemeDef> {
         ThemeDef::new("Mohn", seeds(0.68, 0.20, 28.0, 35.0, 0.008, 0.145)),
         ThemeDef::new("Distel", seeds(0.74, 0.13, 318.0, 305.0, 0.012, 0.16)),
         ThemeDef::new("Halm", seeds(0.80, 0.14, 138.0, 135.0, 0.010, 0.15)),
-        ThemeDef::new("Nacht", seeds(0.94, 0.0, 0.0, 0.0, 0.0, 0.0)).scheme(Scheme::Dark),
-        ThemeDef::new("Hafer", seeds(0.50, 0.095, 62.0, 85.0, 0.012, 0.15)).scheme(Scheme::Light),
+        ThemeDef {
+            name: "Nacht & Hafer".into(),
+            variants: vec![
+                Variant::new(
+                    "Hafer",
+                    Scheme::Light,
+                    seeds(0.50, 0.095, 62.0, 85.0, 0.012, 0.15),
+                ),
+                Variant::new("Nacht", Scheme::Dark, seeds(0.94, 0.0, 0.0, 0.0, 0.0, 0.0)),
+            ],
+        },
+        ThemeDef {
+            name: "Catppuccin".into(),
+            variants: vec![
+                palette("Latte", 0x8839ef, 0xeff1f5, Scheme::Light),
+                palette("Frappé", 0xeebebe, 0x303446, Scheme::Dark),
+                palette("Macchiato", 0x8aadf4, 0x24273a, Scheme::Dark),
+                palette("Mocha", 0xcba6f7, 0x1e1e2e, Scheme::Dark),
+            ],
+        },
+        ThemeDef {
+            name: "Tokyo Night".into(),
+            variants: vec![
+                palette("Day", 0x2e7de9, 0xe1e2e7, Scheme::Light),
+                palette("Night", 0x7aa2f7, 0x1a1b26, Scheme::Dark),
+                palette("Storm", 0x7dcfff, 0x24283b, Scheme::Dark),
+            ],
+        },
     ]
 }
 
@@ -380,7 +480,7 @@ pub fn hue_of(seeds: &Seeds, server: Option<Color>) -> f32 {
 }
 
 /// Resolves a theme for one scheme.
-pub fn resolve(def: &ThemeDef, dark: bool, server: Option<Color>) -> Theme {
+pub fn resolve(def: &Variant, dark: bool, server: Option<Color>) -> Theme {
     let seeds = &def.seeds;
     let mut theme = derive(
         accent_of(seeds, server),
@@ -616,8 +716,9 @@ mod tests {
 
     #[test]
     fn a_theme_without_a_server_falls_back_to_wheat() {
-        let def = &presets()[0];
-        assert_eq!(def.name, "Server");
+        let server = &presets()[0];
+        assert_eq!(server.name, "Server");
+        let def = &server.variants[1];
         assert_eq!(hex(resolve(def, true, None).accent), hex(WEIZEN.color()));
         let red = rune::hex("#ef4444").unwrap();
         assert_eq!(hex(resolve(def, true, Some(red)).accent), "#ef4444");
@@ -626,7 +727,7 @@ mod tests {
 
     #[test]
     fn a_pin_wins_over_the_derived_role() {
-        let mut def = presets().remove(1);
+        let mut def = presets().remove(1).variants.remove(1);
         let pin = rune::hex("#ff8a70").unwrap();
         def.pins.push(("danger".to_owned(), pin));
         def.pins.push(("no-such-role".to_owned(), pin));

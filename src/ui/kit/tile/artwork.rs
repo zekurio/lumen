@@ -71,7 +71,7 @@ pub struct Tile {
     badges: Vec<String>,
     caption: Caption,
     reveal: Option<El>,
-    more: Option<El>,
+    more: Option<(String, El)>,
     pose: Pose,
 }
 
@@ -163,8 +163,9 @@ impl Tile {
     }
 
     /// Other actions sit in the bottom right corner of the artwork.
-    pub fn more(mut self, button: El) -> Self {
-        self.more = Some(button);
+    /// Anchor the dropdown to the artwork, excluding the caption and button inset.
+    pub fn more(mut self, artwork_key: String, button: El) -> Self {
+        self.more = Some((artwork_key, button));
         self
     }
 
@@ -210,8 +211,12 @@ impl Tile {
             .a11y_hidden()
             .child(picture.el(t, w, h).a11y_hidden());
 
-        if self.reveal.is_some() || self.more.is_some() {
-            frame = frame.child(reveal(t, w, h, hovered, self.reveal, self.more));
+        let (anchor, more) = self.more.unzip();
+        if let Some(key) = anchor {
+            frame = frame.key(key);
+        }
+        if self.reveal.is_some() || more.is_some() {
+            frame = frame.child(reveal(t, w, h, hovered, self.reveal, more));
         }
         if let Some(p) = self.progress {
             frame = frame.child(

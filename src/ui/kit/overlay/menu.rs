@@ -450,9 +450,13 @@ impl<'a> Menu<'a> {
         } else {
             (look.ink, look.icon)
         };
+        // A poster-width menu can be narrower than the usual 200 points.
+        let width = self.width.unwrap_or(200.);
+        let compact = width < 200.;
         let style = rune::TextStyle {
-            size: 14.0,
-            line_height: 14.0,
+            family: if width < 180. { font::HEAD } else { font::TEXT },
+            size: if width < 160. { 13. } else { 14. },
+            line_height: if compact { 16. } else { 14. },
             ..font::BODY
         };
         let lead = match (on, item.icon) {
@@ -462,9 +466,8 @@ impl<'a> Menu<'a> {
         };
         let mut el = row()
             .key(item_key(self.key, &item.id))
-            .h(30.0)
-            .px(10.0)
-            .gap(10.0)
+            .px(if compact { 6. } else { 10. })
+            .gap(if compact { 6. } else { 10. })
             .items_center()
             .radius(radius::R2)
             .role(if item.checked.is_some() {
@@ -482,13 +485,16 @@ impl<'a> Menu<'a> {
         } else if slot {
             el = el.child(el_spacer(16.0));
         }
-        el = el.child(
-            text(item.label.clone())
-                .font(style)
-                .color(ink)
-                .grow(1.0)
-                .a11y_hidden(),
-        );
+        let label = text(item.label.clone())
+            .font(style)
+            .color(ink)
+            .grow(1.)
+            .a11y_hidden();
+        el = if compact {
+            el.min_h(30.).py(5.).child(label.min_w(0.).shrink().wrap())
+        } else {
+            el.h(30.).child(label)
+        };
         el = match &item.end {
             End::None => el,
             End::Keys(keys) => el.child(
