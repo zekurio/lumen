@@ -101,6 +101,7 @@ fn main() {
         on_key: Some(app::on_key),
         ..AppSpec::new(NAME, SIZE, State::default, ui::view)
     })
+    .wheel_curve(theme::tok::motion::WHEEL)
     .standard_menus();
     let handle = app.handle();
     for item in app::menu::initial_items() {
@@ -169,16 +170,24 @@ mod tests {
     }
 
     #[test]
-    fn the_header_turns_solid_once_home_scrolls_past_its_hero() {
+    fn wheel_notches_glide_through_the_home_header_change() {
         let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
+        rt.set_wheel_curve(theme::tok::motion::WHEEL);
         rt.poll = Some(app::poll);
         rt.frame(0.);
         assert!(!rt.state.shell.scrolled, "clear over the hero");
-        for _ in 0..20 {
-            rt.wheel(640., 500., -120.);
-            rt.frame(0.05);
+        let mut previous = 0.;
+        for frame in 0..36 {
+            if matches!(frame, 0 | 4 | 8 | 12) {
+                rt.wheel_event(rune::WheelEvent::new(0., -120.).at(640., 500.).notch(true));
+            }
+            rt.frame(1. / 60.);
+            let offset = -rt.presented("home").unwrap().0[1];
+            assert!(offset >= previous, "reversed at frame {frame}");
+            assert!(offset - previous < 60., "jumped at frame {frame}");
+            previous = offset;
         }
-        rt.frame(0.5);
+        assert!((previous - 480.).abs() < 0.1, "lost wheel distance");
         assert!(rt.state.shell.scrolled, "solid over the shelves");
     }
 

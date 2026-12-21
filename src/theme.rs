@@ -62,9 +62,11 @@ pub mod tok {
     }
 
     pub mod motion {
-        use rune::{Curve, Easing};
+        use rune::{Curve, Easing, WheelCurve};
 
         const EASE: Easing = Easing::cubic(0.2, 0.8, 0.2, 1.0);
+        /// Start moving on the first frame and soften the speed peak of stacked notches.
+        pub const WHEEL: WheelCurve = WheelCurve::CubicBezier(0.32, 0.06, 0.67, 1.0);
         /// Hover, press, a switch flipping.
         pub const SNAP: Curve = Curve::tween(0.12, EASE);
         /// A menu opening, a selection moving.

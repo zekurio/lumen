@@ -167,7 +167,7 @@ pub fn shelves(
             },
         )
         .virtual_overscan(0.75, 0.35)
-        .virtual_fill(VirtualFill::Lazy)
+        .virtual_fill(VirtualFill::Budgeted)
         .virtual_rows_version(list_version);
 
     out.push(virtual_tail);

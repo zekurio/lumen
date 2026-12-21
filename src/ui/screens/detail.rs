@@ -238,7 +238,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 },
             )
             .virtual_overscan(0.75, 0.35)
-            .virtual_fill(VirtualFill::Lazy)
+            .virtual_fill(VirtualFill::Budgeted)
             .virtual_rows_version(list_version);
         body = body.child(virtual_sections);
     }
