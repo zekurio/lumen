@@ -320,7 +320,7 @@ jobs:
           "${env:ProgramFiles(x86)}\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           python -m pip install --require-hashes -r packaging/windows/requirements.txt
 
-      - name: package Windows ZIP and installer
+      - name: package Windows installer
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
@@ -556,7 +556,7 @@ jobs:
           - **Arch Linux:** \`sudo pacman -U ./lumen-*.pkg.tar.zst\`
           - **AppImage (distro-agnostic, bundles \`libmpv\`):** \`chmod +x lumen-${RELEASE_TAG}-x86_64.AppImage && ./lumen-${RELEASE_TAG}-x86_64.AppImage\`
           - **Generic Linux tarball:** requires system \`libmpv\` (see \`INSTALL.txt\` inside the archive).
-          - **Windows x86_64:** run the per-user setup EXE or extract the entire portable ZIP.
+          - **Windows x86_64:** run the per-user setup EXE (requires Microsoft Visual C++ 2015-2022 Redistributable x64).
           - **macOS Apple Silicon:** preview archives with bundled \`libmpv\` (unsigned unless signing secrets are configured). Track remaining platform work in #1 (Windows) and #2 (macOS).
           - Verify downloads against \`SHA256SUMS.txt\`.
           EOF

@@ -137,9 +137,8 @@ impl Mpv {
             (c"access-references", c"no"),
             (c"load-unsafe-playlists", c"no"),
             // Enforce certificate verification for HTTPS media streams. On Windows,
-            // shinchiro/mpv-winbuild-cmake's libmpv links FFmpeg against schannel
-            // (system certificate store); live HTTPS playback verification remains
-            // tracked in #1.
+            // shinchiro/mpv-winbuild-cmake's libmpv uses libcurl + OpenSSL backed by
+            // the Windows system certificate store (no CA bundle needed).
             (c"tls-verify", c"yes"),
             (c"network-timeout", c"15"),
             (c"hwdec", c"no"),

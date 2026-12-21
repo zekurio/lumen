@@ -11,19 +11,40 @@ if ((Test-Path $dir) -or (Test-Path $link) -or (Test-Path $key)) {
 }
 $setup = Get-Item "$Dist\*-setup.exe"
 $process = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
-if ($process.ExitCode -ne 0) { throw "Installation failed" }
+if ($process.ExitCode -ne 0) { throw "Installation failed (exit $($process.ExitCode))" }
 
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
 if ($shortcut.TargetPath -ne "$dir\lumen.exe") { throw "Invalid Start Menu shortcut" }
-if ((Get-ItemProperty $key).InstallLocation -ne $dir) { throw "Missing uninstall registration" }
-$zip = Get-Item "$Dist\*.zip"
-$extracted = Join-Path $env:RUNNER_TEMP "portable"
-Expand-Archive -LiteralPath $zip.FullName -DestinationPath $extracted
-foreach ($file in Get-ChildItem (Join-Path $extracted $zip.BaseName) -File) {
-    $installed = Join-Path $dir $file.Name
-    if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $installed).Hash) {
-        throw "Installed $installed differs from portable archive"
+$arp = Get-ItemProperty $key
+if ($arp.InstallLocation -ne $dir) { throw "Missing uninstall registration" }
+if ($arp.Publisher -ne "zekurio") { throw "Unexpected Publisher: $($arp.Publisher)" }
+if ($arp.URLInfoAbout -ne "https://github.com/zekurio/lumen") { throw "Unexpected URLInfoAbout: $($arp.URLInfoAbout)" }
+if ([int]$arp.EstimatedSize -le 0) { throw "Missing or zero EstimatedSize: $($arp.EstimatedSize)" }
+
+foreach ($name in @("lumen.exe", "libmpv-2.dll", "vulkan-1.dll", "LICENSE", "VulkanRT-License.txt", "README.txt", "Uninstall.exe")) {
+    $installed = Join-Path $dir $name
+    if (-not (Test-Path $installed) -or (Get-Item $installed).Length -le 0) {
+        throw "Missing or empty installed file: $installed"
     }
+}
+
+# Hold lumen.exe open without write sharing to verify the running-instance guard
+# blocks both silent upgrade and silent uninstall without removing files or registry entries.
+$lock = [System.IO.File]::Open("$dir\lumen.exe", [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+try {
+    $blockedUpgrade = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+    if ($blockedUpgrade.ExitCode -eq 0) {
+        throw "Expected silent upgrade to abort while lumen.exe is locked"
+    }
+    $blockedUninstall = Start-Process "$dir\Uninstall.exe" -ArgumentList @("/S", "_?=$dir") -Wait -PassThru
+    if ($blockedUninstall.ExitCode -eq 0) {
+        throw "Expected silent uninstall to abort while lumen.exe is locked"
+    }
+    if (-not (Test-Path "$dir\lumen.exe") -or -not (Test-Path $link) -or -not (Test-Path $key)) {
+        throw "Blocked uninstall modified installed files or registration"
+    }
+} finally {
+    $lock.Dispose()
 }
 
 # NSIS copies its uninstaller to a temporary directory. Wait for the child too.

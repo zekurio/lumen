@@ -50,22 +50,20 @@ try {
     @"
 Lumen v$Version (Windows x86_64, preview)
 
-Run lumen.exe with libmpv-2.dll and vulkan-1.dll beside it.
 Settings and themes live in %APPDATA%\lumen.
+Artwork cache lives in %LOCALAPPDATA%\lumen\cache.
 
 libmpv builds and sources: https://github.com/shinchiro/mpv-winbuild-cmake
 Vulkan loader: https://vulkan.lunarg.com/ (see VulkanRT-License.txt)
 "@ | Set-Content -Encoding UTF8 -Path (Join-Path $pkgDir "README.txt")
 
-    $archive = Join-Path $resolvedOut "$stem.zip"
-    if (Test-Path $archive) { Remove-Item -Force $archive }
-    Compress-Archive -Path $pkgDir -DestinationPath $archive -CompressionLevel Optimal
     $installer = Join-Path $resolvedOut "$stem-setup.exe"
+    if (Test-Path $installer) { Remove-Item -Force $installer }
     $define = if ($IsWindows) { "/D" } else { "-D" }
     & makensis "${define}PAYLOAD=$pkgDir" "${define}OUTPUT=$installer" "${define}VERSION=$Version" (Join-Path $repoRoot "packaging/windows/lumen.nsi")
     if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
     Sign-Artifact $installer
-    Write-Host "Wrote $archive and $installer"
+    Write-Host "Wrote $installer"
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
 }

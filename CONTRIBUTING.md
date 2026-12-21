@@ -80,7 +80,7 @@ GitHub Actions runs three check workflows:
 Linux via Nix is the primary development environment. For Windows and macOS builds:
 
 - **macOS:** install `mpv` with Homebrew (`brew install mpv`). `build.rs` searches `$HOMEBREW_PREFIX/lib`, `/opt/homebrew/lib`, and `/usr/local/lib`, or you can point `LUMEN_MPV_LIB_DIR` at a custom prefix.
-- **Windows:** run `scripts\fetch-libmpv-windows.ps1 -OutDir target\libmpv` to fetch `libmpv-2.dll` and generate `mpv.lib`, then set `LUMEN_MPV_LIB_DIR` to that directory before running Cargo.
+- **Windows:** run `scripts\fetch-libmpv-windows.ps1 -OutDir target\libmpv` (downloads `libmpv-2.dll`, `vulkan-1.dll`, and generates `mpv.lib`), then set `LUMEN_MPV_LIB_DIR` to that directory and add it to `PATH` before running Cargo. PowerShell 7 (`pwsh`) is recommended.
 
 See [#1](https://github.com/zekurio/lumen/issues/1) (Windows) and [#2](https://github.com/zekurio/lumen/issues/2) (macOS) for remaining platform gaps.
 

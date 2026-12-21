@@ -100,7 +100,7 @@ jobs:
       - name: build Windows binary
         run: cargo build --locked -j 2
 
-      - name: verify resources, portable archive and installer
+      - name: verify Windows resources and installer
         shell: pwsh
         run: |
           $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version

@@ -16,7 +16,7 @@ The workflow runs five steps:
    - `lumen-vX.Y.Z-x86_64.AppImage` (distro-agnostic, bundles `libmpv` and its non-system codecs via [scripts/package-appimage.sh](../scripts/package-appimage.sh))
    - `lumen-vX.Y.Z-x86_64-linux.tar.gz` (generic tarball with binary, desktop file, AppStream metainfo, icons, `LICENSE`, and `INSTALL.txt`)
    Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag, and [packaging/aur/PKGBUILD.in](../packaging/aur/PKGBUILD.in) provides a ready template for an AUR `lumen-bin` package.
-3. **Build Windows (`x86_64`).** Fetch the pinned libmpv and LunarG Vulkan runtime archives, verify their SHA-256 digests and build the MSVC import library. Package Lumen, both DLLs and notices in a portable ZIP and a per-user NSIS installer. Signing applies to the app and setup EXE when configured.
+3. **Build Windows (`x86_64`).** Fetch the pinned libmpv and LunarG Vulkan runtime archives, verify their SHA-256 digests and build the MSVC import library. Package Lumen, both DLLs and notices in a per-user NSIS installer (`-setup.exe`). Signing applies to the app and setup EXE when configured.
 4. **Build macOS (`aarch64`).** Builds the standalone `Lumen.app` bundle via Nix (`nix build .#macos-app`, with `Info.plist`, `Lumen.icns`, `cacert.pem`, and relocated `Contents/Frameworks/` dylibs), signs it, and packages `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
 5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
 
@@ -92,5 +92,5 @@ Each platform script runs locally as well as in CI:
   python scripts/check-windows-package.py dist
   ```
 
-  The ZIP and `-setup.exe` share the same payload. The pinned libmpv imports `vulkan-1.dll` even with software decoding. When updating the loader, use the x64 Components ZIP and digest from [LunarG](https://vulkan.lunarg.com/sdk/files.json) and retain its license. Windows CI verifies the Start Menu shortcut, compares the installed files to the ZIP and tests removal on a fresh runner.
+  The pinned libmpv imports `vulkan-1.dll` even with software decoding. When updating the loader, use the x64 Components ZIP and digest from [LunarG](https://vulkan.lunarg.com/sdk/files.json) and retain its license. Windows CI verifies the installer payload and PE resources, checks the Start Menu shortcut and Apps & Features metadata, tests the running-instance guard on upgrade and uninstall, and verifies clean removal on a fresh runner.
 - **macOS (`Lumen.app`):** `nix build .#macos-app` (produces a self-contained `result/Lumen.app`)

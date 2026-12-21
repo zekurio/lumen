@@ -1,10 +1,12 @@
-"""Check the distributed ZIP, including PE resources and runtime dependencies."""
+"""Check the Windows NSIS installer, including bundled PE resources and payload files."""
 
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import tomllib
-import zipfile
 
 import pefile
 
@@ -42,27 +44,55 @@ def check_app(app, version):
     require(sizes == {16, 24, 32, 48, 64, 128, 256}, f"Unexpected icons: {sizes}")
 
 
+def find_7z():
+    found = shutil.which("7z")
+    if found:
+        return found
+    candidate = Path(r"C:\Program Files\7-Zip\7z.exe")
+    if candidate.is_file():
+        return str(candidate)
+    raise SystemExit("7z executable not found on PATH or in C:\\Program Files\\7-Zip")
+
+
 def main(dist):
     version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
     stem = f"lumen-v{version}-x86_64-windows"
+    setup_path = dist / f"{stem}-setup.exe"
+    require(setup_path.is_file(), f"Missing installer {setup_path}")
+    require(not (dist / f"{stem}.zip").exists(), f"Unexpected portable archive {stem}.zip")
+
+    with pefile.PE(str(setup_path), fast_load=True) as setup:
+        require(setup.is_exe(), "Invalid installer")
+
     binaries = ["lumen.exe", "libmpv-2.dll", "vulkan-1.dll"]
     files = binaries + ["LICENSE", "VulkanRT-License.txt", "README.txt"]
-    with zipfile.ZipFile(dist / f"{stem}.zip") as archive:
-        require(sorted(archive.namelist()) == sorted(f"{stem}/{f}" for f in files),
-                f"Unexpected archive contents: {archive.namelist()}")
+    with tempfile.TemporaryDirectory(prefix="lumen-nsis-check-") as tmp:
+        out_dir = Path(tmp)
+        proc = subprocess.run(
+            [find_7z(), "x", "-y", f"-o{out_dir}", str(setup_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        require(proc.returncode == 0, f"7z failed to extract installer:\n{proc.stderr}")
+
         for name in files:
-            payload = archive.read(f"{stem}/{name}")
+            extracted = out_dir / name
+            require(extracted.is_file(), f"Missing {name} inside installer")
+            payload = extracted.read_bytes()
             require(payload, f"Empty {name}")
             if name in binaries:
                 with pefile.PE(data=payload, fast_load=True) as pe:
                     require(pe.FILE_HEADER.Machine == 0x8664, f"Expected x64 {name}")
                     if name == "lumen.exe":
-                        pe.parse_data_directories(directories=[
-                            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]])
+                        pe.parse_data_directories(
+                            directories=[
+                                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]
+                            ]
+                        )
                         check_app(pe, version)
-    with pefile.PE(str(dist / f"{stem}-setup.exe"), fast_load=True) as setup:
-        require(setup.is_exe(), "Invalid installer")
-    print(f"Verified {stem} resources and packaging")
+
+    print(f"Verified {stem}-setup.exe resources and payload")
 
 
 if __name__ == "__main__":

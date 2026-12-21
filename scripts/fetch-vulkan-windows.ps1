@@ -2,6 +2,7 @@ param([Parameter(Mandatory = $true)][string]$OutDir)
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 # libmpv imports vulkan-1.dll at load time, even with software decoding.
 # Pin the x64 loader and its notices from https://vulkan.lunarg.com/sdk/files.json.

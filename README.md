@@ -45,7 +45,7 @@ Download a package from [GitHub Releases](https://github.com/zekurio/lumen/relea
 - **AppImage (bundles `libmpv`):** `chmod +x lumen-*-x86_64.AppImage && ./lumen-*-x86_64.AppImage`
 - **Tarball:** extract `lumen-*-x86_64-linux.tar.gz` and follow `INSTALL.txt` (requires system `libmpv`)
 
-**Windows x86_64 preview.** Run the `-setup.exe` installer to add Lumen to your Start Menu. It installs under `%LOCALAPPDATA%\Programs\Lumen` for the current user. Uninstall through Settings → Apps to remove the program and keep your preferences. For portable use, extract the entire ZIP and run `lumen.exe`. Keep both DLLs beside it. Both editions use the same [settings and cache folders](docs/usage.md#local-files).
+**Windows x86_64 preview.** Run the `-setup.exe` installer to add Lumen to your Start Menu. It installs under `%LOCALAPPDATA%\Programs\Lumen` for the current user (requires the Microsoft Visual C++ 2015–2022 Redistributable x64). Uninstall through Settings → Apps to remove the program and keep your [settings and cache folders](docs/usage.md#local-files).
 
 Releases also include a macOS Apple Silicon preview. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
