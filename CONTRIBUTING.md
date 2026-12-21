@@ -8,7 +8,7 @@ Lumen targets `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Apple Silic
 
 ```sh
 nix develop
-cargo run --locked -j 1
+cargo run --locked
 ```
 
 If you use direnv, run `direnv allow` to load [.envrc](.envrc).
@@ -22,7 +22,7 @@ For a release build with the desktop entry and icons, run `nix build` and launch
 Debug builds render any screen to PNG without opening a window. They use the real Rune renderer and layout engine on a virtual clock and ignore your saved config. Set `VK_DRIVER_FILES` to Mesa's software Vulkan driver so renders work over SSH and in CI.
 
 ```sh
-cargo build --locked -j 1 --features devtools
+cargo build --locked --features devtools
 export VK_DRIVER_FILES="$LAVAPIPE_ICD"
 target/debug/lumen --list-scenes
 target/debug/lumen --scene home --snap /tmp/home.png
@@ -45,21 +45,21 @@ VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=light target/debug/lumen --scene sett
 
 ## Check a change
 
-Run the checks that cover your change inside `nix develop`:
+Run `nix flake check` to execute the full CI check suite (`fmt`, `clippy --all-targets`, `cargo-nextest`, `check-rune-pins.py`, Linux metadata validation, and release packages), or run checks individually inside `nix develop`:
 
 ```sh
 python3 scripts/check-rune-pins.py
 cargo fmt --check
-cargo test --locked -j 1
-cargo clippy --locked -j 1 --all-targets -- -D warnings
-cargo check --release --locked -j 1
-cargo check --release --tests --locked -j 1
+cargo nextest run --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo check --release --locked
+cargo check --release --tests --locked
 nix flake check
 ```
 
-`cargo test` starts real libmpv cores, serves test media over loopback, and drives every page through a headless `rune::Runtime`. It needs no display, credentials, or external server.
+`cargo nextest run` (or `cargo test`) starts real libmpv cores, serves test media over loopback, and drives every page through a headless `rune::Runtime`. It needs no display, credentials, or external server.
 
-To verify every registered scene at both 1280×720 and the minimum 640×360 window size, run `tests/render.sh` (pass a directory if you want to keep the PNGs). On the software renderer it takes around five minutes.
+To verify every registered scene at both 1280×720 and the minimum 640×360 window size, run `tests/render.sh` (pass a directory if you want to keep the PNGs) or `nix build .#renders`.
 
 To run the release performance benchmark suite (scrolling, navigation, layout, and artwork cache timings):
 
@@ -71,9 +71,9 @@ cargo test --release --locked perf_bench::run_all -- --ignored --nocapture
 
 GitHub Actions runs three check workflows:
 
-- **checks** (`.github/workflows/ci.yml`): Rune pin consistency, formatting, clippy, unit and runtime tests, release build and test checks on Linux, dependency audit (`rustsec/audit-check`), and compilation checks on macOS and Windows.
-- **nix** (`.github/workflows/nix.yml`): `nix flake check`, dev shell check, and `nix build` when packaging or source files change.
-- **render** (`.github/workflows/render.yml`): `tests/render.sh` across every scene on Mesa Lavapipe on `main` pushes, weekly schedule, and manual dispatch.
+- **nix** (`.github/workflows/nix.yml`): runs `nix flake check --all-systems` (Rune pin verification, formatting, clippy `--all-targets`, `cargo-nextest`, Linux desktop and AppStream validation, and release packages including the standalone macOS `.app`) and verifies `nix develop` on Linux and macOS.
+- **checks** (`.github/workflows/ci.yml`): dependency audit (`cargo-audit`), Windows MSVC compile checks, and non-Nix Linux distro packaging smoke tests on Ubuntu 24.04.
+- **render** (`.github/workflows/render.yml`): `nix build .#renders` across every scene on Mesa Lavapipe on `main` pushes, weekly schedule, and manual dispatch.
 
 ### Building outside Nix (Windows and macOS)
 

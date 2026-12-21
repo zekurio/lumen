@@ -27,68 +27,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  linux:
-    name: linux (fmt, clippy, test, release check)
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-
-    steps:
-      - name: checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: install system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            pkg-config \
-            libmpv-dev \
-            libdbus-1-dev \
-            libfontconfig1-dev \
-            libx11-dev \
-            libxcb1-dev \
-            libxkbcommon-dev \
-            libwayland-dev \
-            libvulkan1 \
-            mesa-vulkan-drivers \
-            desktop-file-utils \
-            appstream
-
-      - name: validate Linux desktop and AppStream metadata
-        run: |
-          desktop-file-validate packaging/linux/dev.zekurio.Lumen.desktop
-          appstreamcli validate --no-net packaging/linux/dev.zekurio.Lumen.metainfo.xml
-
-      - name: set up rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-
-      - name: cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: fetch crates and verify Rune pins
-        run: |
-          cargo fetch --locked
-          python3 scripts/check-rune-pins.py --require-rune-manifest
-
-      - name: check formatting
-        run: cargo fmt --check
-
-      - name: run clippy
-        run: cargo clippy --locked -j 2 --all-targets -- -D warnings
-
-      - name: run tests
-        run: cargo test --locked -j 2
-
-      - name: check release build and release tests
-        run: |
-          cargo check --release --locked -j 2
-          cargo check --release --tests --locked -j 2
-
-  # Kept separate so an upstream advisory never masks fmt, clippy, or test feedback.
+  # Kept separate so an upstream advisory never masks compile, test, or Nix feedback,
+  # and so it queries the live RustSec database instead of a flake-pinned snapshot.
   audit:
     name: dependency audit
     runs-on: ubuntu-latest
@@ -107,40 +47,6 @@ jobs:
 
       - name: audit Cargo.lock
         run: cargo audit
-
-  macos:
-    name: macos (clippy, test, release check)
-    runs-on: macos-latest
-    timeout-minutes: 35
-
-    steps:
-      - name: checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: install libmpv
-        run: brew install mpv
-
-      - name: set up rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
-        with:
-          toolchain: stable
-          components: clippy
-
-      - name: cache cargo build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-
-      - name: run clippy
-        run: cargo clippy --locked -j 2 --all-targets -- -D warnings
-
-      - name: run tests
-        run: cargo test --locked -j 2
-
-      - name: check release build and release tests
-        run: |
-          cargo check --release --locked -j 2
-          cargo check --release --tests --locked -j 2
 
   windows:
     name: windows (compile check)
@@ -170,10 +76,12 @@ jobs:
       - name: check debug, release, and test compilation
         shell: pwsh
         run: |
-          cargo check --locked -j 2
-          cargo check --release --locked -j 2
-          cargo test --locked -j 2 --no-run
+          cargo check --locked
+          cargo check --release --locked
+          cargo test --locked --no-run
 
+  # Non-Nix distro packages must link against Ubuntu 24.04 glibc (2.39) and system libmpv2
+  # rather than nixpkgs's /nix/store interpreter and RUNPATH.
   linux-packaging:
     name: linux packaging (deb, rpm, arch, appimage, tar.gz)
     runs-on: ubuntu-24.04
@@ -229,7 +137,7 @@ jobs:
       - name: build binary and smoke-test all Linux package formats
         run: |
           set -euo pipefail
-          cargo build --locked -j 2
+          cargo build --locked
           bash scripts/package-linux.sh 0.0.0-ci target/debug/lumen dist-ci
           bash scripts/package-linux-distros.sh 0.0.0-ci target/debug/lumen dist-ci
           bash scripts/package-appimage.sh 0.0.0-ci target/debug/lumen dist-ci
