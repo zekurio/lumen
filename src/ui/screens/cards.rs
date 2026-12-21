@@ -1,7 +1,7 @@
 //! The same gestures on a title everywhere it appears. Keep one stop
 //! in the arrow-key grid, with shortcuts for the two hover actions.
 
-use rune::{Align, El, Key, KeyEvent, PointerPress, Side, Tx, icon, row};
+use rune::{Align, Cx, El, Key, KeyEvent, PointerPress, Side, Tx, icon, row};
 
 use super::library;
 use crate::app::{Route, State, online};
@@ -24,7 +24,7 @@ const ACTIONS: &str = "card-actions";
 #[derive(Clone)]
 pub(in crate::ui) struct Selection {
     id: Id,
-    anchor: String,
+    tile: String,
 }
 
 fn open(s: &mut State, id: &str, route: Route, tx: &mut Tx) {
@@ -54,11 +54,11 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
     }
     let choice = Selection {
         id: item.id.clone(),
-        anchor: format!("{key}-more"),
+        tile: key.to_owned(),
     };
     let select = choice.clone();
     let more = row()
-        .key(choice.anchor.clone())
+        .key(format!("{key}-more"))
         .size(34., 34.)
         .center()
         .radius(radius::R3)
@@ -72,7 +72,7 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
     let context = choice.clone();
     let id = item.id.clone();
     let menu_hint = crate::ui::kit::controls::kbd::CONTEXT_MENU_SHORTCUT;
-    tile.more(menu::trigger(more, ACTIONS, false))
+    tile.more(choice.artwork_key(), menu::trigger(more, ACTIONS, false))
         .build(t)
         .key(key.to_owned())
         .shortcut_hint("Enter")
@@ -109,6 +109,10 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
 }
 
 impl Selection {
+    fn artwork_key(&self) -> String {
+        format!("{}-art", self.tile)
+    }
+
     fn show(&self, s: &mut State, at: Option<[f32; 2]>) {
         let Some(item) = s.catalog.item(&self.id) else {
             return;
@@ -162,13 +166,25 @@ fn entries(item: &Item) -> Vec<Entry> {
     ]
 }
 
-pub(in crate::ui) fn menu(s: &State, t: &Theme) -> Option<El> {
+pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let selected = s.shell.card.as_ref().filter(|_| s.menus.is(ACTIONS))?;
     let item = s.catalog.item(&selected.id)?;
     let id = item.id.clone();
-    Menu::new(ACTIONS, &selected.anchor, &entries(item))
+    let anchor = selected.artwork_key();
+    let (width, height) = cx.window_size();
+    // Match the artwork as the grid resizes. Wide 16:9 stills keep the
+    // normal menu width. If four rows cannot fit vertically, open beside it.
+    let [x, y, w, h] = cx.window_layout(&anchor)?;
+    let menu_width = if w > h { w.min(200.) } else { w };
+    let side = if y.max(height - y - h) < 152. && x.max(width - x - w) >= menu_width + 14. {
+        Side::Right
+    } else {
+        Side::Bottom
+    };
+    Menu::new(ACTIONS, &anchor, &entries(item))
+        .width(menu_width)
         .label("Title actions")
-        .place(Side::Bottom, Align::End)
+        .place(side, Align::End)
         .build(
             t,
             &s.menus,
@@ -196,4 +212,5 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme) -> Option<El> {
                 }
             },
         )
+        .map(|menu| menu.focus_return(&selected.tile))
 }

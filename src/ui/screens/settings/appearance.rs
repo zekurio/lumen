@@ -3,7 +3,7 @@
 
 use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
-use crate::app::State;
+use crate::app::{State, ThemeChoice};
 use crate::theme::file as themefile;
 use crate::theme::{
     self, Accent, DEPTH_MAX, Lch, Mode, NeutralHue, Seeds, TINT_MAX, Theme, ThemeDef,
@@ -11,13 +11,11 @@ use crate::theme::{
 };
 use crate::ui::font;
 use crate::ui::icons;
-use crate::ui::kit::Button;
 use crate::ui::kit::controls::{
     Segmented, SettingRow, Slider, Switch, TextField, ThemeSwatch, Track, Well, ui, value,
 };
 use crate::ui::kit::overlay::{Toast, popover};
-
-use super::preview;
+use crate::ui::kit::{Button, IconButton};
 
 /// What the theme in use is called once the user changes a seed of a named theme.
 pub(super) const CUSTOM: &str = crate::theme::OWN_THEME;
@@ -31,17 +29,19 @@ fn server_accent(s: &State) -> Option<Color> {
     s.server.as_ref().and_then(|server| server.accent)
 }
 
-/// The listed theme the theme in use is, unchanged, if it is one.
+/// Theme files round colours and seeds. A saved preset still has the same
+/// name after a restart. Editing a seed explicitly renames it to Custom.
 fn listed(s: &State) -> Option<usize> {
-    s.themes.iter().position(|def| *def == s.appearance.theme)
+    s.themes
+        .iter()
+        .position(|def| def.name.eq_ignore_ascii_case(&s.active_choice().theme.name))
 }
 
 /// The theme a reset returns to: the one the user's theme started from, else a listed theme
 /// of the same name, else "Server".
 fn reset_target(s: &State) -> String {
-    let current = &s.appearance.theme.name;
-    s.screens
-        .settings
+    let current = &s.active_choice().theme.name;
+    s.active_choice()
         .base
         .clone()
         .filter(|name| s.themes.iter().any(|def| def.name == *name))
@@ -59,12 +59,14 @@ fn hex_of(color: Color) -> String {
     color.hex()[..7].to_uppercase()
 }
 
-/// The hex the field should show for the accent in use.
+/// Edits follow the variant displayed in the window, including in System mode.
+pub(super) fn seeds(s: &State) -> Seeds {
+    let dark = s.appearance.mode.dark(s.system_dark.get());
+    s.appearance.variant(dark).seeds
+}
+
 fn accent_hex(s: &State) -> String {
-    hex_of(theme::accent_of(
-        &s.appearance.theme.seeds,
-        server_accent(s),
-    ))
+    hex_of(theme::accent_of(&seeds(s), server_accent(s)))
 }
 
 /// Puts the accent in use into the hex field, unless the user is typing there. True when the
@@ -83,34 +85,33 @@ pub(super) fn sync_hex(s: &mut State) -> bool {
 /// Changes the seeds of the theme in use. A named theme becomes the user's own, and a change
 /// that lands back on the seeds of the theme it started from returns to that theme.
 pub(super) fn edit_seeds(s: &mut State, f: impl FnOnce(&mut Seeds)) {
-    let mut seeds = s.appearance.theme.seeds;
-    f(&mut seeds);
-    if seeds == s.appearance.theme.seeds {
+    let dark = s.appearance.mode.dark(s.system_dark.get());
+    let index = s.appearance.index(dark);
+    let mut def = s.active_choice().theme.clone();
+    f(&mut def.variants[index].seeds);
+    if def == s.active_choice().theme {
         return;
     }
-    if listed(s).is_some() {
-        s.screens.settings.base = Some(s.appearance.theme.name.clone());
-    }
-    let mut def = s.appearance.theme.clone();
-    def.seeds = seeds;
     let base = reset_target(s);
-    let back = s
+    let choice = s.appearance.choice_mut(dark);
+    if let Some(preset) = s
         .themes
         .iter()
-        .find(|preset| preset.name == base && preset.seeds == seeds && preset.pins == def.pins);
-    match back {
-        Some(preset) => s.appearance.theme = preset.clone(),
-        None => {
-            def.name = CUSTOM.to_owned();
-            s.appearance.theme = def;
+        .find(|p| p.name == base && p.variants == def.variants)
+    {
+        *choice = ThemeChoice::new(preset.clone());
+    } else {
+        if def.name != CUSTOM {
+            choice.base = Some(def.name.clone());
         }
+        def.name = CUSTOM.to_owned();
+        choice.theme = def;
     }
     sync_hex(s);
 }
 
 fn pick_theme(s: &mut State, name: &str) {
     if s.use_theme(name) {
-        s.screens.settings.base = None;
         s.screens.settings.hex.focused = false;
         sync_hex(s);
     }
@@ -118,11 +119,11 @@ fn pick_theme(s: &mut State, name: &str) {
 
 fn reset(s: &mut State) {
     let name = reset_target(s);
-    let mode = s.appearance.mode;
-    pick_theme(s, &name);
-    // A reset changes the colours, not dark or light.
-    if s.appearance.theme.scheme.is_none() {
-        s.appearance.mode = mode;
+    let dark = s.appearance.mode.dark(s.system_dark.get());
+    if let Some(def) = s.themes.iter().find(|d| d.name == name) {
+        *s.appearance.choice_mut(dark) = ThemeChoice::new(def.clone());
+        s.screens.settings.hex.focused = false;
+        sync_hex(s);
     }
 }
 
@@ -184,12 +185,14 @@ fn set_accent(s: &mut State, color: Color) {
 }
 
 fn copy_theme(s: &mut State, tx: &mut Tx) {
-    tx.copy(themefile::to_toml(&s.appearance.theme));
+    let code = themefile::to_toml(&s.active_choice().theme);
+    copy_code(s, tx, code);
+}
+
+fn copy_code(s: &mut State, tx: &mut Tx, code: String) {
+    tx.copy(code);
     s.toasts.push(
-        Toast::ok(format!(
-            "Copied the code of {}. Paste it into a .toml file in the themes folder.",
-            s.appearance.theme.name
-        )),
+        Toast::ok("Theme copied. Paste it into a .toml file in the themes folder."),
         tx,
     );
 }
@@ -343,37 +346,100 @@ fn section(t: &Theme, first: bool, body: El) -> El {
 }
 
 /// The width of the label column for the room the pane has.
-fn label_width(width: f32, side_preview: bool) -> f32 {
+fn label_width(width: f32) -> f32 {
     let room = if width < super::NAV_FOLDS_BELOW {
         width - 2.0 * crate::ui::shell::margin(width)
-    } else if side_preview {
-        (width - 200.0 - 32.0 - 296.0 - 48.0).min(688.0)
     } else {
         width - 200.0 - 32.0 - crate::ui::shell::margin(width)
     };
     if room < 560.0 { 168.0 } else { 248.0 }
 }
 
-pub(super) fn pane(s: &State, t: &Theme, width: f32, side_preview: bool) -> El {
-    let lw = label_width(width, side_preview);
-    let mut body = col()
+pub(super) fn pane(s: &State, t: &Theme, width: f32) -> El {
+    let lw = label_width(width);
+    col()
         .key("settings-appearance")
         .w_full()
         .child(section(t, true, themes(s, t)))
         .child(section(t, false, colours(s, t, lw)))
         .child(section(t, false, switches(s, t)))
-        .child(section(t, false, files(s, t)));
-    if !side_preview {
-        body = body.child(section(
-            t,
-            false,
-            col()
-                .w_full()
-                .child(heading(t, "Preview"))
-                .child(preview::card(s, t, (width - 64.0).clamp(240.0, 400.0)).mt(space::S3)),
-        ));
+        .child(section(t, false, files(s, t)))
+}
+
+enum Source {
+    Current(ThemeDef),
+    File(std::path::PathBuf),
+}
+
+fn install(s: &mut State, tx: &mut Tx, source: Source) {
+    if s.screens.settings.saving {
+        return;
     }
-    body
+    let Some(dir) = s
+        .saved_appearance
+        .as_ref()
+        .and_then(|(path, _, _)| path.parent())
+        .map(|p| p.join("themes"))
+    else {
+        s.toasts.push(Toast::error(MISSING_CONFIG_TOAST), tx);
+        return;
+    };
+    let creating = matches!(source, Source::Current(_));
+    let choices = s.appearance.variants.clone();
+    s.screens.settings.saving = true;
+    s.jobs.run(
+        move || -> Result<_, String> {
+            let def = match source {
+                Source::Current(def) => def,
+                Source::File(path) => {
+                    let text = std::fs::read_to_string(path)
+                        .map_err(|e| format!("Could not read the theme. {e}"))?;
+                    themefile::parse(&text).map_err(|e| e.to_string())?
+                }
+            };
+            themefile::install(&dir, &def).map_err(|e| e.to_string())?;
+            Ok((def.name, themefile::load_dir(&dir)))
+        },
+        move |s, result, tx| {
+            s.screens.settings.saving = false;
+            match result {
+                Ok((name, loaded)) => {
+                    s.screens.settings.creating = false;
+                    s.set_theme_files(loaded);
+                    pick_theme(s, &name);
+                    if creating {
+                        s.appearance.variants = choices;
+                        sync_hex(s);
+                    }
+                    s.toasts.push(Toast::ok(format!("Added {name}.")), tx);
+                }
+                Err(error) => s.toasts.push(Toast::error(error), tx),
+            }
+        },
+    );
+}
+
+fn create(s: &mut State, tx: &mut Tx) {
+    let name = s.screens.settings.theme_name.text.trim();
+    if name.is_empty() {
+        return;
+    }
+    let mut def = s.active_choice().theme.clone();
+    def.name = name.to_owned();
+    install(s, tx, Source::Current(def));
+}
+
+fn add(_: &mut State, tx: &mut Tx) {
+    tx.open_file(
+        rune::FileDialogOptions::new().filter("Lumen theme", &["toml"]),
+        |s: &mut State, answer, tx| match answer {
+            Ok(Some(path)) => install(s, tx, Source::File(path)),
+            Ok(None) => (),
+            Err(e) => s
+                .toasts
+                .push(Toast::error(format!("Could not open theme. {e}")), tx),
+        },
+    );
 }
 
 fn themes(s: &State, t: &Theme) -> El {
@@ -382,13 +448,37 @@ fn themes(s: &State, t: &Theme) -> El {
         Mode::Dark => 1,
         Mode::Light => 2,
     };
+    let screen = &s.screens.settings;
     let head = row()
         .w_full()
         .items_center()
-        .justify_between()
-        .gap(space::S3)
+        .gap(space::S2)
         .mb(space::S3)
-        .child(heading(t, "Theme"))
+        .child(heading(t, "Themes").grow(1.))
+        .child(
+            Button::new("Create theme")
+                .sm()
+                .icon(&icons::PALETTE)
+                .disabled(screen.saving)
+                .build(t)
+                .key("settings-theme-create")
+                .help("Save the current colours and variants as a new theme")
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.screens.settings.theme_name = TextEdit::new("");
+                    s.screens.settings.creating = true;
+                    tx.focus("settings-theme-name-input", false);
+                }),
+        )
+        .child(
+            Button::new("Add theme")
+                .sm()
+                .icon(&icons::PLUS)
+                .disabled(screen.saving)
+                .build(t)
+                .key("settings-theme-add")
+                .help("Import a TOML file")
+                .on_press(add),
+        )
         .child(
             Segmented::new(
                 "settings-mode",
@@ -406,45 +496,190 @@ fn themes(s: &State, t: &Theme) -> El {
             .build(t),
         );
 
-    let server = server_accent(s);
-    let resolve = |def: &ThemeDef| {
-        let dark = match def.scheme {
-            Some(theme::Scheme::Dark) => true,
-            Some(theme::Scheme::Light) => false,
-            None => t.dark,
+    let mut body = col().w_full().child(head);
+    if screen.creating {
+        body = body.child(
+            row()
+                .w_full()
+                .mb(space::S3)
+                .gap(space::S2)
+                .items_center()
+                .child(
+                    TextField::new(
+                        "settings-theme-name",
+                        "New theme name",
+                        &screen.theme_name,
+                        |s| &mut s.screens.settings.theme_name,
+                    )
+                    .placeholder("Name this copy of the current theme")
+                    .on_submit(create)
+                    .build(t)
+                    .grow(1.)
+                    .min_w(0.),
+                )
+                .child(
+                    Button::new("Cancel")
+                        .quiet()
+                        .sm()
+                        .build(t)
+                        .on_press(|s: &mut State| s.screens.settings.creating = false),
+                )
+                .child(
+                    Button::new("Save theme")
+                        .sm()
+                        .disabled(screen.saving || screen.theme_name.text.trim().is_empty())
+                        .build(t)
+                        .key("settings-theme-save")
+                        .on_press(create),
+                ),
+        );
+    }
+    // Keep an edited copy in its original card so dragging never moves the sliders.
+    let mut entries: Vec<_> = s.themes.iter().map(|def| (def, None)).collect();
+    for choice in std::iter::once(&s.appearance.primary).chain(&s.appearance.light_override) {
+        if let Some(entry) = entries
+            .iter_mut()
+            .find(|(d, _)| d.name.eq_ignore_ascii_case(choice.card()))
+        {
+            *entry = (&choice.theme, Some(choice));
+        } else {
+            entries.push((&choice.theme, Some(choice)));
+        }
+    }
+    let mut cards = col().key("settings-swatches").w_full().gap(space::S2);
+    for (r, group) in entries.chunks(3).enumerate() {
+        let mut line = row().w_full().gap(space::S2);
+        for (j, &(def, choice)) in group.iter().enumerate() {
+            let i = r * 3 + j;
+            let key = if i == s.themes.len() {
+                "settings-swatch-custom".to_owned()
+            } else {
+                format!("settings-swatch-{i}")
+            };
+            line = line.child(theme_card(s, t, def, choice, &key));
+        }
+        for _ in group.len()..3 {
+            line = line.child(el().flex_basis(0.).grow(1.));
+        }
+        cards = cards.child(line);
+    }
+    body.child(cards)
+}
+
+fn card_choice(s: &State, name: &str) -> Option<ThemeChoice> {
+    std::iter::once(&s.appearance.primary)
+        .chain(&s.appearance.light_override)
+        .find(|c| c.card() == name)
+        .cloned()
+        .or_else(|| {
+            s.themes
+                .iter()
+                .find(|d| d.name == name)
+                .cloned()
+                .map(ThemeChoice::new)
+        })
+}
+
+fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>, key: &str) -> El {
+    let selected = choice.is_some();
+    let id = choice.map_or(def.name.as_str(), ThemeChoice::card);
+    let name = id.to_owned();
+    let copy = name.clone();
+    let mut card = col()
+        .key(key.to_owned())
+        .flex_basis(0.)
+        .min_w(0.)
+        .grow(1.)
+        .radius(radius::R3)
+        .border(1., t.line)
+        .fill(t.surface_1.alpha(if selected { 0.4 } else { 0. }))
+        .hover_fill(t.surface_1.alpha(0.75))
+        .role("button")
+        .label(name.clone())
+        .focusable(true)
+        .focus_ring(2., 2., t.accent_text)
+        .on_press(move |s: &mut State| {
+            if let Some(choice) = card_choice(s, &name) {
+                s.appearance.select_theme(choice);
+                s.screens.settings.hex.focused = false;
+                sync_hex(s);
+            }
+        });
+    for (r, chunk) in def.variants.chunks(4).enumerate() {
+        let (size, gap) = match chunk.len() {
+            4 => (34., 13.),
+            3 => (44., 16.),
+            _ => (48., 24.),
         };
-        theme::resolve(def, dark, server)
-    };
-    let active = listed(s);
-    let mut swatches = row()
-        .key("settings-swatches")
-        .w_full()
-        .flex_wrap()
-        .gaps(space::S4, space::S3)
-        .role("radiogroup")
-        .label("Theme")
-        .focus_group();
-    for (i, def) in s.themes.iter().enumerate() {
-        let preview = resolve(def);
-        let name = def.name.clone();
-        swatches = swatches.child(
-            ThemeSwatch::new(&def.name, &preview)
-                .on(active == Some(i))
-                .build(t)
-                .key(format!("settings-swatch-{i}"))
-                .on_press(move |s: &mut State| pick_theme(s, &name)),
-        );
+        let mut previews = row()
+            .w_full()
+            .h(80.)
+            .pt(4.)
+            .gap(gap)
+            .center()
+            .role("group")
+            .label(def.name.clone());
+        for (j, v) in chunk.iter().enumerate() {
+            let index = 4 * r + j;
+            let name = id.to_owned();
+            let preview = theme::resolve(v, v.dark(), server_accent(s));
+            let mode = if v.dark() { "Dark" } else { "Light" };
+            let label = if v.name == mode {
+                format!("{name} · {mode}")
+            } else {
+                format!("{name} · {} ({mode})", v.name)
+            };
+            let on =
+                s.appearance.choice(v.dark()).card() == id && s.appearance.index(v.dark()) == index;
+            previews = previews.child(
+                ThemeSwatch::new(&label, &preview)
+                    .size(size)
+                    .on(on)
+                    .build(t)
+                    .key(format!("{key}-variant-{index}"))
+                    .on_press(move |s: &mut State| {
+                        if let Some(choice) = card_choice(s, &name)
+                            && index < choice.theme.variants.len()
+                        {
+                            s.appearance.select_variant(choice, index);
+                            s.screens.settings.hex.focused = false;
+                            sync_hex(s);
+                        }
+                    }),
+            );
+        }
+        card = card.child(previews);
     }
-    if active.is_none() {
-        let preview = resolve(&s.appearance.theme);
-        swatches = swatches.child(
-            ThemeSwatch::new(&s.appearance.theme.name, &preview)
-                .on(true)
-                .build(t)
-                .key("settings-swatch-custom"),
-        );
-    }
-    col().w_full().child(head).child(swatches)
+    card.child(
+        row()
+            .w_full()
+            .pl(space::S3)
+            .pr(space::S2)
+            .pb(space::S2)
+            .items_center()
+            .gap(space::S1)
+            .child(
+                text(def.name.clone())
+                    .font(ui(14., 650.))
+                    .color(t.fg)
+                    .grow(1.)
+                    .shrink()
+                    .min_w(0.)
+                    .truncate()
+                    .help_when_truncated(def.name.clone()),
+            )
+            .child(
+                IconButton::new(&icons::COPY, "Copy theme code")
+                    .sm()
+                    .build(t)
+                    .key(format!("{key}-copy"))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if let Some(choice) = card_choice(s, &copy) {
+                            copy_code(s, tx, themefile::to_toml(&choice.theme));
+                        }
+                    }),
+            ),
+    )
 }
 
 /// A slider and its value, filling the control column.
@@ -459,19 +694,28 @@ fn slider_ctl(slider: El, val: El) -> El {
 }
 
 fn colours(s: &State, t: &Theme, lw: f32) -> El {
-    let seeds = s.appearance.theme.seeds;
+    let seeds = seeds(s);
     let server = server_accent(s);
     let accent = theme::accent_of(&seeds, server);
     let hue = theme::hue_of(&seeds, server);
     let screen = &s.screens.settings;
 
     let mut head = row()
+        .min_h(theme::tok::size::CONTROL_SM)
         .w_full()
         .items_center()
         .justify_between()
         .gap(space::S3)
         .mb(space::S3)
-        .child(heading(t, "Your colours"));
+        .child(
+            heading(
+                t,
+                &format!("Your colours · {}", s.appearance.variant(t.dark).name),
+            )
+            .min_w(0.)
+            .shrink()
+            .truncate(),
+        );
     if listed(s).is_none() {
         let target = reset_target(s);
         head = head.child(
@@ -487,7 +731,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
 
     let (source, accent_help) = match (seeds.accent, &s.server) {
         (Accent::Fixed(_), _) if listed(s).is_some() => (
-            format!("From {}", s.appearance.theme.name),
+            format!("From {}", s.active_choice().theme.name),
             "Set by this theme. Pick a colour to change it.",
         ),
         (Accent::Fixed(_), _) => ("Your own".to_owned(), "A colour you picked."),
@@ -549,7 +793,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
             .on_submit(hex_submitted)
             .build(t),
         );
-    let mut accent_row = col().w_full().child(
+    let mut accent_row = col().w_full().min_h(74.).child(
         SettingRow::new("Accent")
             .help(accent_help)
             .label_width(Some(lw))
@@ -667,19 +911,15 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
                     ),
                 ),
         )
-        .child(
+        .children(t.dark.then(|| {
             SettingRow::new("Depth")
-                .help(if t.dark {
-                    "How dark the window background is."
-                } else {
-                    "How dark the window background is in dark mode."
-                })
+                .help("How dark the window background is.")
                 .label_width(Some(lw))
                 .build(
                     t,
                     slider_ctl(depth_slider, value(t, depth_text(depth))).pb(6.0),
-                ),
-        )
+                )
+        }))
 }
 
 fn switches(s: &State, t: &Theme) -> El {
@@ -744,7 +984,7 @@ fn files(s: &State, t: &Theme) -> El {
                 .key("settings-open-folder")
                 .on_press(open_folder),
         );
-    if matches!(s.appearance.theme.seeds.accent, Accent::Fixed(_)) {
+    if matches!(seeds(s).accent, Accent::Fixed(_)) {
         buttons = buttons.child(el().grow(1.0)).child(
             Button::new(if s.server.is_some() {
                 "Follow the server again"
@@ -831,16 +1071,18 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         return None;
     }
     let server = server_accent(s);
-    let accent = theme::accent_of(&s.appearance.theme.seeds, server);
+    let accent = theme::accent_of(&seeds(s), server);
     let mut choices: Vec<(String, Color)> = Vec::new();
     if let Some(color) = server {
         choices.push(("Server".to_owned(), color));
     }
     for def in &s.themes {
-        if let Accent::Fixed(color) = def.seeds.accent
-            && !choices.iter().any(|(_, c)| c.hex() == color.hex())
-        {
-            choices.push((def.name.clone(), color));
+        for variant in &def.variants {
+            if let Accent::Fixed(color) = variant.seeds.accent
+                && !choices.iter().any(|(_, c)| c.hex() == color.hex())
+            {
+                choices.push((format!("{} {}", def.name, variant.name), color));
+            }
         }
     }
     let mut wells = row()
@@ -881,7 +1123,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         .value_text(hue_text(lch.h))
         .on_change(|s: &mut State, v: f32, _tx: &mut Tx| {
             let server = server_accent(s);
-            let lch = Lch::of(theme::accent_of(&s.appearance.theme.seeds, server));
+            let lch = Lch::of(theme::accent_of(&seeds(s), server));
             // A grey has no hue to turn, so it starts from a mid accent.
             let (l, c) = if lch.c < 0.03 {
                 (0.70, 0.15)

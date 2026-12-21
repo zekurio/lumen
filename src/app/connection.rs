@@ -5,6 +5,17 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub const SHORTCUTS: &[(&str, &str)] = &[
+    ("Play or pause", "k"),
+    ("Skip back", "j"),
+    ("Skip forward", "l"),
+    ("Mute", "m"),
+    ("Fullscreen", "f"),
+    ("Audio tracks", "a"),
+    ("Subtitles", "c"),
+    ("Skip intro or credits", "s"),
+];
+
 #[derive(Serialize, Deserialize)]
 pub struct Connection {
     #[serde(default)]
@@ -13,6 +24,10 @@ pub struct Connection {
     #[serde(default)]
     pub playback: crate::player::Preferences,
     pub server: Option<String>,
+    #[serde(default)]
+    pub shortcuts: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub dismissed: std::collections::BTreeMap<String, Vec<String>>,
     /// Honoured on startup even if the desktop closed before the logout
     /// worker finished clearing the keyring.
     #[serde(default)]
@@ -28,6 +43,8 @@ impl Default for Connection {
             device: uuid::Uuid::new_v4().to_string(),
             playback: Default::default(),
             server: None,
+            shortcuts: Default::default(),
+            dismissed: Default::default(),
             signed_out: false,
             path: None,
         }
@@ -35,6 +52,35 @@ impl Default for Connection {
 }
 
 impl Connection {
+    pub fn binding<'a>(&'a self, default: &'a str) -> &'a str {
+        self.shortcuts.get(default).map_or(default, String::as_str)
+    }
+
+    pub fn shortcut_action<'a>(&'a self, typed: &'a str, shift: bool) -> &'a str {
+        if shift && matches!(typed, "p" | "n") {
+            return typed;
+        }
+        for (_, default) in SHORTCUTS {
+            if self.binding(default) == typed {
+                return default;
+            }
+        }
+        if SHORTCUTS.iter().any(|(_, default)| *default == typed) {
+            ""
+        } else {
+            typed
+        }
+    }
+
+    pub fn bind(&mut self, default: &str, key: String) {
+        let old = self.binding(default).to_owned();
+        if let Some((_, other)) = SHORTCUTS.iter().find(|(_, d)| self.binding(d) == key) {
+            self.shortcuts.insert((*other).into(), old);
+        }
+        self.shortcuts.insert(default.into(), key);
+        self.save();
+    }
+
     pub fn load() -> Self {
         let Some(path) = crate::theme::file::config_dir().map(|dir| dir.join("connection.toml"))
         else {

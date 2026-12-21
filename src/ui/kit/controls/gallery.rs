@@ -437,12 +437,11 @@ fn previews(s: &State, t: &Theme) -> Vec<(String, Theme)> {
     s.themes
         .iter()
         .map(|def| {
-            let dark = match def.scheme {
-                Some(theme::Scheme::Dark) => true,
-                Some(theme::Scheme::Light) => false,
-                None => t.dark,
-            };
-            (def.name.clone(), theme::resolve(def, dark, server))
+            let variant = &def.variants[def.index(t.dark, "")];
+            (
+                def.name.clone(),
+                theme::resolve(variant, variant.dark(), server),
+            )
         })
         .collect()
 }
@@ -452,7 +451,7 @@ fn swatches(s: &State, t: &Theme) -> El {
     let previews = previews(s, t);
     row()
         .key("swatches")
-        .role("radiogroup")
+        .role("group")
         .label("Theme")
         .gap(space::S3)
         .children(previews.iter().enumerate().map(|(i, (name, preview))| {

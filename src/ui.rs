@@ -23,6 +23,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let full = cx.is_full_screen();
     s.fullscreen.set(full);
     s.menu.sync(s, full);
+    s.system_dark.set(cx.system_dark());
     let t = s.theme(cx.system_dark());
     // Rune normally reserves Return for a window's default button. Lumen
     // follows the visible focus, including in the sign-in flow and library.

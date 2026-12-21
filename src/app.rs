@@ -1,7 +1,7 @@
 //! What the app knows: the appearance, the server, who is signed in, what the server holds and
 //! which page is open.
 
-mod connection;
+pub mod connection;
 mod jobs;
 pub mod menu;
 pub mod online;
@@ -89,28 +89,107 @@ pub enum Route {
     Library(model::Id),
     /// One film, series, book or album, by id.
     Detail(model::Id),
+    Person(model::Id),
     /// Playing one item, by id.
     Player(model::Id),
     Settings(SettingsPane),
+}
+
+/// A theme and the original family to reset to after editing its colours.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeChoice {
+    pub theme: ThemeDef,
+    pub base: Option<String>,
+}
+
+impl ThemeChoice {
+    pub fn new(theme: ThemeDef) -> Self {
+        Self { theme, base: None }
+    }
+
+    pub fn card(&self) -> &str {
+        self.base.as_deref().unwrap_or(&self.theme.name)
+    }
 }
 
 /// The Appearance settings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Appearance {
     pub mode: Mode,
-    /// The theme in use. Moving a slider in settings edits this copy.
-    pub theme: ThemeDef,
+    /// Both modes share one editable copy until the user pairs different cards.
+    pub primary: ThemeChoice,
+    pub light_override: Option<ThemeChoice>,
+    /// Preferred light and dark variants, by name so files can be reordered.
+    pub variants: [String; 2],
     /// Detail pages borrow a colour from the poster.
     pub tint_with_artwork: bool,
     /// Fine noise over dark scrims. It hides banding in gradients.
     pub grain: bool,
 }
 
+impl Appearance {
+    pub fn choice(&self, dark: bool) -> &ThemeChoice {
+        match &self.light_override {
+            Some(light) if !dark => light,
+            _ => &self.primary,
+        }
+    }
+
+    pub fn choice_mut(&mut self, dark: bool) -> &mut ThemeChoice {
+        match &mut self.light_override {
+            Some(light) if !dark => light,
+            _ => &mut self.primary,
+        }
+    }
+
+    pub fn index(&self, dark: bool) -> usize {
+        self.choice(dark)
+            .theme
+            .index(dark, &self.variants[dark as usize])
+    }
+
+    pub fn variant(&self, dark: bool) -> &theme::Variant {
+        &self.choice(dark).theme.variants[self.index(dark)]
+    }
+
+    /// A circle assigns just its own mode. Keep the other mode's edits intact.
+    pub fn select_variant(&mut self, choice: ThemeChoice, index: usize) {
+        let v = &choice.theme.variants[index];
+        let dark = v.dark();
+        self.variants[dark as usize] = v.name.clone();
+        if self.choice(dark).card() == choice.card() {
+            return;
+        }
+        if self.choice(!dark).card() == choice.card() {
+            self.primary = choice;
+            self.light_override = None;
+        } else if dark {
+            self.light_override = Some(self.choice(false).clone());
+            self.primary = choice;
+        } else {
+            self.light_override = Some(choice);
+        }
+    }
+
+    /// Clicking the card applies its family to both modes.
+    pub fn select_theme(&mut self, choice: ThemeChoice) {
+        for dark in [false, true] {
+            if self.choice(dark).card() != choice.card() {
+                self.variants[dark as usize].clear();
+            }
+        }
+        self.primary = choice;
+        self.light_override = None;
+    }
+}
+
 impl Default for Appearance {
     fn default() -> Self {
         Appearance {
             mode: Mode::System,
-            theme: theme::presets().remove(0),
+            primary: ThemeChoice::new(theme::presets().remove(0)),
+            light_override: None,
+            variants: Default::default(),
             tint_with_artwork: false,
             grain: true,
         }
@@ -156,7 +235,7 @@ struct ThemeCache {
     dark: bool,
     server: Option<Color>,
     artwork_hue: Option<u32>,
-    def: ThemeDef,
+    def: theme::Variant,
     resolved: Theme,
 }
 
@@ -168,6 +247,7 @@ pub struct State {
     /// The loaded libmpv and its FFmpeg, or why the player core did not start.
     pub engine: Result<String, String>,
     pub appearance: Appearance,
+    pub system_dark: Cell<bool>,
     /// Every theme the user can pick: the presets, then the files in `~/.config/lumen/themes`.
     pub themes: Vec<ThemeDef>,
     /// Theme files that could not be read, for Settings to show.
@@ -296,6 +376,7 @@ impl State {
         let state = State {
             engine,
             appearance: Appearance::default(),
+            system_dark: Cell::new(true),
             themes: theme::presets(),
             theme_problems: Vec::new(),
             themes_watch: None,
@@ -345,22 +426,25 @@ impl State {
     /// Takes a fresh read of the themes folder. When the file of the theme in use changed, the
     /// window follows it.
     pub fn set_theme_files(&mut self, loaded: Loaded) {
-        let name = self.appearance.theme.name.clone();
-        let find = |themes: &[ThemeDef]| {
-            themes
-                .iter()
-                .find(|def| def.name.eq_ignore_ascii_case(&name))
-                .cloned()
-        };
-        let before = find(&self.themes);
-        self.themes = theme::presets();
-        self.themes.extend(loaded.themes);
-        self.theme_problems = loaded.problems;
-        if let Some(after) = find(&self.themes)
-            && before.as_ref() != Some(&after)
+        let mut themes = theme::presets();
+        themes.extend(loaded.themes);
+        for choice in
+            std::iter::once(&mut self.appearance.primary).chain(&mut self.appearance.light_override)
         {
-            self.appearance.theme = after;
+            let matches = |def: &&ThemeDef| def.name.eq_ignore_ascii_case(&choice.theme.name);
+            if let Some(after) = themes.iter().find(matches)
+                && self.themes.iter().find(matches) != Some(after)
+            {
+                choice.theme = after.clone();
+            }
         }
+        self.themes = themes;
+        self.theme_problems = loaded.problems;
+    }
+
+    pub fn active_choice(&self) -> &ThemeChoice {
+        self.appearance
+            .choice(self.appearance.mode.dark(self.system_dark.get()))
     }
 
     /// The colours for this frame. A detail page borrows its greys' hue from the poster when
@@ -368,6 +452,7 @@ impl State {
     pub fn theme(&self, system_dark: bool) -> Theme {
         let server = self.server.as_ref().and_then(|server| server.accent);
         let dark = self.appearance.mode.dark(system_dark);
+        let variant = self.appearance.variant(dark);
         let hue = self.artwork_hue();
         let hue_bits = hue.map(f32::to_bits);
         if let Some(resolved) = THEME_CACHE.with(|cell| {
@@ -375,7 +460,7 @@ impl State {
                 (cached.dark == dark
                     && cached.server == server
                     && cached.artwork_hue == hue_bits
-                    && cached.def == self.appearance.theme)
+                    && cached.def == *variant)
                     .then_some(cached.resolved)
             })
         }) {
@@ -383,19 +468,19 @@ impl State {
         }
         let resolved = match hue {
             Some(hue) => {
-                let mut def = self.appearance.theme.clone();
+                let mut def = variant.clone();
                 def.seeds.hue = theme::NeutralHue::Degrees(hue);
                 def.seeds.tint = def.seeds.tint.max(ARTWORK_TINT);
                 theme::resolve(&def, dark, server)
             }
-            None => theme::resolve(&self.appearance.theme, dark, server),
+            None => theme::resolve(variant, dark, server),
         };
         THEME_CACHE.with(|cell| {
             *cell.borrow_mut() = Some(ThemeCache {
                 dark,
                 server,
                 artwork_hue: hue_bits,
-                def: self.appearance.theme.clone(),
+                def: variant.clone(),
                 resolved,
             });
         });
@@ -418,18 +503,24 @@ impl State {
 
     /// Switches to the theme with this name. False when there is none.
     pub fn use_theme(&mut self, name: &str) -> bool {
-        let Some(def) = self
-            .themes
-            .iter()
-            .find(|def| def.name.eq_ignore_ascii_case(name))
-        else {
+        let found = |name: &str| {
+            self.themes
+                .iter()
+                .find(|def| def.name.eq_ignore_ascii_case(name))
+        };
+        let (def, choice) = if let Some(def) = found(name) {
+            (def, None)
+        } else if let Some((family, variant)) = theme::legacy_variant(name)
+            && let Some(def) = found(family)
+        {
+            (def, def.variants.iter().position(|v| v.name == variant))
+        } else {
             return false;
         };
-        self.appearance.theme = def.clone();
-        match def.scheme {
-            Some(theme::Scheme::Dark) => self.appearance.mode = Mode::Dark,
-            Some(theme::Scheme::Light) => self.appearance.mode = Mode::Light,
-            None => {}
+        self.appearance.select_theme(ThemeChoice::new(def.clone()));
+        if let Some(i) = choice {
+            let v = &def.variants[i];
+            self.appearance.variants[v.dark() as usize] = v.name.clone();
         }
         true
     }

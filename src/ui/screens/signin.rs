@@ -35,6 +35,7 @@ pub struct Screen {
     pub(super) background: Option<(Artwork, backend::Image)>,
     pending: Option<Pending>,
     profiles: Vec<Profile>,
+    choosing: bool,
     locked: Option<Profile>,
     pin: TextEdit,
 }
@@ -46,6 +47,7 @@ impl Screen {
         self.pin = TextEdit::default();
         self.locked = None;
         self.profiles.clear();
+        self.choosing = false;
         self.problem = None;
         self.busy = false;
         self.missing = Missing::default();
@@ -237,10 +239,9 @@ fn load_profiles(s: &mut State, save: bool) {
                 }
                 Ok(list) => {
                     page.profiles = list;
-                    if page.profiles.len() > 1 {
+                    if page.choosing || page.profiles.len() > 1 {
                         s.artwork = s.client.as_ref().map(Artwork::new);
-                    }
-                    if let [profile] = page.profiles.as_slice() {
+                    } else if let [profile] = page.profiles.as_slice() {
                         let id = profile.id.clone();
                         select(s, &id);
                     }
@@ -256,6 +257,25 @@ fn load_profiles(s: &mut State, save: bool) {
             }
         },
     );
+}
+
+/// Refresh the account list so newly added profiles and PINs are visible.
+pub fn choose_profile(s: &mut State) {
+    #[cfg(any(debug_assertions, test))]
+    if s.is_demo() {
+        s.screens.signin.profiles = s.catalog.profiles().to_vec();
+        s.clear_profile();
+        s.route = Route::SignIn;
+        return;
+    }
+    if let Some(client) = s.client.as_ref().map(Client::account) {
+        s.clear_profile();
+        s.screens.signin.clear_account();
+        s.screens.signin.choosing = true;
+        s.client = Some(client);
+        s.route = Route::SignIn;
+        load_profiles(s, false);
+    }
 }
 
 /// A PIN may have been set or changed since the profile list arrived.
@@ -275,6 +295,12 @@ pub fn lock(s: &mut State, id: &str) {
 /// Switch from either the account chooser or the header. Discard the previous
 /// library, search history and playback state *before* asking for a PIN.
 pub fn select(s: &mut State, id: &str) {
+    #[cfg(any(debug_assertions, test))]
+    if s.is_demo() {
+        s.enter_demo();
+        s.catalog.set_profile(id);
+        return;
+    }
     let Some(client) = s.client.as_ref().map(Client::account) else {
         return;
     };

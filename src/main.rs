@@ -113,7 +113,7 @@ fn main() {
     })
     .present_mode(rune::wgpu::PresentMode::Mailbox)
     .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
-    .prewarm_effects(rune::PrewarmEffects::ISOLATION)
+    .prewarm_effects(rune::PrewarmEffects::ISOLATION | rune::PrewarmEffects::BACKDROP_BLUR)
     .on_memory_warning(|s: &mut State, _| {
         if let Some(artwork) = &s.artwork {
             artwork.trim_for_memory_pressure();

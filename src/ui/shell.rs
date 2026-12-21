@@ -234,19 +234,33 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     // pass to the next, and a page that opens starts at its top.
     let body = col()
         .key(slot_key(&s.route))
+        .instant_entrances()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .child(body);
-    let root = col().key("shell").w_full().h_full().min_h(0.0).fill(t.bg);
-    let root = if over {
-        root.child(body).child(header.absolute(0.0, 0.0))
-    } else {
-        root.child(header).child(body)
-    };
+    // Keep the header in the same slot across all catalogue pages. Retire
+    // the old body immediately so it cannot shrink over the next page.
+    let content = col()
+        .key("page-content")
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .mt(if over { 0. } else { size::HEADER + top_inset })
+        .frame_motion(rune::Anim::INSTANT)
+        .child_exit_motion(rune::Anim::INSTANT)
+        .child(body);
+    let root = col()
+        .key("shell")
+        .w_full()
+        .h_full()
+        .min_h(0.)
+        .fill(t.bg)
+        .child(content)
+        .child(header.absolute(0., 0.));
     let mut layer = page.overlays;
     if page.chrome != Chrome::Bare && !guest {
-        layer.extend(super::screens::cards::menu(s, t));
+        layer.extend(super::screens::cards::menu(s, t, cx));
         layer.extend(bar::overlays(s, t, cx, !solid));
     }
     root.children(layer)
@@ -260,6 +274,7 @@ fn slot_key(route: &Route) -> String {
         Route::SignIn => "page-signin".to_owned(),
         Route::Home => "page-home".to_owned(),
         Route::Library(id) => format!("page-library-{id}"),
+        Route::Person(id) => format!("page-person-{id}"),
         Route::Detail(id) => format!("page-detail-{id}"),
         Route::Player(id) => format!("page-player-{id}"),
         Route::Settings(_) => "page-settings".to_owned(),

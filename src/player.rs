@@ -37,6 +37,8 @@ impl Default for SubtitleStyle {
 #[serde(default)]
 pub struct Preferences {
     pub quality: String,
+    pub skip_back: u8,
+    pub skip_forward: u8,
     pub next_episode: bool,
     pub skip_intro: bool,
     pub audio_language: String,
@@ -50,6 +52,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             quality: "auto".into(),
+            skip_back: 10,
+            skip_forward: 10,
             next_episode: true,
             skip_intro: false,
             audio_language: String::new(),

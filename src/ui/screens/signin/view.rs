@@ -55,18 +55,25 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
             .is_some_and(crate::backend::Client::signed_in);
     let mut addr = row()
         .key("signin-current-server")
+        .child(icon(&icons::SERVER, 16.).color(t.on_ink_2).a11y_hidden())
         .w_full()
         .gap(space::S2)
         .items_center()
         .mt(if short { space::S1 } else { space::S3 })
         .mb(if short { space::S2 } else { space::S5 })
         .child(
-            text(host.to_owned())
-                .font(body)
-                .color(t.on_ink)
-                .truncate()
-                .shrink()
-                .key("signin-host"),
+            text(
+                if account && !server.name.is_empty() && server.name != host {
+                    format!("{} · {host}", server.name)
+                } else {
+                    host.to_owned()
+                },
+            )
+            .font(body)
+            .color(t.on_ink)
+            .truncate()
+            .shrink()
+            .key("signin-host"),
         )
         .child(spacer());
     if !account {

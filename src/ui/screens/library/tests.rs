@@ -239,6 +239,60 @@ fn arrow_keys_move_between_tiles() {
 }
 
 #[test]
+fn the_actions_menu_clears_the_artwork_and_tracks_its_edge_after_scrolling() {
+    for scrolled in [false, true] {
+        let mut rt = runtime(MOVIES);
+        let all = ids(&rt, MOVIES);
+        let key = if scrolled {
+            click(&mut rt, "library-unwatched");
+            for _ in 0..3 {
+                press(&mut rt, Key::Down);
+            }
+            press(&mut rt, Key::Right);
+            rt.presented_focus_key().unwrap().to_owned()
+        } else {
+            tile_key(&all[1])
+        };
+        rt.frame(0.5);
+        let (x, y) = rt.find(&key).unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.25);
+        click(&mut rt, &format!("{key}-more"));
+        rt.frame(0.5);
+        let art = rt.presented(&format!("{key}-art")).unwrap().0;
+        let menu = rt.presented("card-actions-menu").unwrap().0;
+        let [ax, ay, aw, ah] = art;
+        let [mx, my, mw, mh] = menu;
+        assert!((mx - ax).abs() <= 1., "{menu:?} vs {art:?}");
+        assert!((mw - aw).abs() <= 1., "{menu:?} vs {art:?}");
+        let gap = if scrolled { ay - my - mh } else { my - ay - ah };
+        assert!((5. ..=7.).contains(&gap), "gap {gap}: {menu:?} vs {art:?}");
+        press(&mut rt, Key::Escape);
+        rt.frame(0.25);
+        assert_eq!(rt.presented_focus_key(), Some(key.as_str()));
+    }
+}
+
+#[test]
+fn the_keyboard_actions_menu_fits_beside_a_tall_poster_in_a_short_window() {
+    let mut rt = runtime_at(MOVIES, (640., 360.));
+    press(&mut rt, Key::Down);
+    rt.frame(0.5);
+    let key = rt.presented_focus_key().unwrap().to_owned();
+    press(&mut rt, Key::ContextMenu);
+    rt.frame(0.5);
+    let [x, _, w, _] = rt.presented(&format!("{key}-art")).unwrap().0;
+    let [mx, my, mw, mh] = rt.presented("card-actions-menu").unwrap().0;
+    assert!(
+        (mx - x - w - 6.).abs() <= 1.,
+        "art ends at {}, menu at {mx}",
+        x + w
+    );
+    assert!((mw - w).abs() <= 1.);
+    assert!(my >= 0. && mx + mw <= 640. && my + mh <= 360. && mh >= 137.);
+}
+
+#[test]
 fn the_query_and_the_scroll_survive_opening_an_item() {
     let mut rt = runtime(MOVIES);
     click(&mut rt, "library-unwatched");

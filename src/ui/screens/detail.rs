@@ -9,6 +9,7 @@ mod episodes;
 mod hero;
 mod info;
 mod related;
+pub use related::person;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +38,8 @@ pub struct Screen {
     seasons: HashMap<Id, (Id, Id)>,
     #[cfg(any(debug_assertions, test))]
     start_at: Option<f32>,
+    #[cfg(any(debug_assertions, test))]
+    loading_episodes: bool,
 }
 
 impl Screen {
@@ -180,7 +183,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             catalog_seq,
             target.route_id,
             target.item.id.as_str(),
-            target.season.map(|x| x.id.as_str()),
+            target
+                .season
+                .map(|x| (x.id.as_str(), episodes::state(s, &x.id))),
             width.to_bits(),
             ep_paging,
             people_paging,
@@ -320,6 +325,17 @@ fn with_menu(s: &mut State) {
 /// Named states for headless renders.
 #[cfg(any(debug_assertions, test))]
 pub const SCENES: &[Scene] = &[
+    ("detail-person", |s| {
+        *s = State::demo();
+        let credit = &s
+            .catalog
+            .item(crate::model::fixtures::TIDEWATER)
+            .unwrap()
+            .cast[0];
+        let id = credit.person_id.clone();
+        let name = credit.name.clone();
+        related::open(s, &id, &name);
+    }),
     ("detail", |s| {
         *s = State::demo();
         s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
@@ -329,6 +345,13 @@ pub const SCENES: &[Scene] = &[
         s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
         s.screens.detail.start_at = Some(494.);
         s.shell.scrolled = true;
+    }),
+    ("detail-season-loading", |s| {
+        *s = State::demo();
+        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
+        s.screens.detail.loading_episodes = true;
+        s.shell.scrolled = true;
+        s.screens.detail.start_at = Some(494.);
     }),
     ("detail-season", |s| {
         *s = State::demo();

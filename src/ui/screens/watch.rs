@@ -47,8 +47,14 @@ const BAR_INSET: f32 = 16.0;
 /// How often the stand-in clock steps while playing.
 #[cfg(any(debug_assertions, test))]
 const TICK: Duration = Duration::from_millis(250);
-/// What Left and Right skip, in seconds.
-const SKIP: f64 = 10.0;
+fn interval(s: &State, forward: bool) -> f64 {
+    let prefs = &s.connection.playback;
+    if forward {
+        f64::from(prefs.skip_forward)
+    } else {
+        -f64::from(prefs.skip_back)
+    }
+}
 /// What Up and Down change the volume by.
 const VOLUME_STEP: f32 = 0.05;
 
@@ -233,6 +239,8 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
     let now = s.catalog.now;
     let info = s.player.as_ref().and_then(|p| p.info.as_ref());
     Playback {
+        skip_back: s.connection.playback.skip_back,
+        skip_forward: s.connection.playback.skip_forward,
         title: item.heading().to_owned(),
         episode: item.player_subtitle().unwrap_or_default(),
         position: w.position,
@@ -353,7 +361,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 /// asks, so its lists stay dark over the picture in a light theme too.
 fn night(s: &State) -> Theme {
     let server = s.server.as_ref().and_then(|server| server.accent);
-    crate::theme::resolve(&s.appearance.theme, true, server)
+    crate::theme::resolve(s.appearance.variant(true), true, server)
 }
 
 /// The still, as large as a 16 by 9 picture fits the window, with black bars around it as a
@@ -606,6 +614,7 @@ fn leave(s: &mut State, tx: &mut Tx) {
 /// Cleans up the active player state before switching to another route (such as from the native
 /// menu bar) without changing `s.route` or `s.history`.
 pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
+    tx.instant();
     if let Some(id) = s.screens.watch.id.take()
         && s.is_demo()
     {
@@ -686,7 +695,7 @@ pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) {
 
 /// Skips forward or backward by the standard seek step.
 pub(crate) fn skip(s: &mut State, forward: bool, tx: &mut Tx) {
-    act(s, Action::SeekBy(if forward { SKIP } else { -SKIP }), tx);
+    act(s, Action::SeekBy(interval(s, forward)), tx);
 }
 
 /// Raises or lowers playback volume by one step, unmuting when raising from mute.
@@ -753,8 +762,8 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     let w = &s.screens.watch;
     let level = if w.muted { 0.0 } else { w.volume };
     let action = match &key.key {
-        Key::Left => Action::SeekBy(-SKIP),
-        Key::Right => Action::SeekBy(SKIP),
+        Key::Left => Action::SeekBy(interval(s, false)),
+        Key::Right => Action::SeekBy(interval(s, true)),
         Key::Up => Action::SetVolume((level + VOLUME_STEP).min(1.0)),
         Key::Down => Action::SetVolume((level - VOLUME_STEP).max(0.0)),
         Key::Home => Action::SeekTo(0.0),
@@ -768,10 +777,13 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 Action::Back
             }
         }
-        Key::Text(typed) => match typed.to_lowercase().as_str() {
+        Key::Text(typed) => match s
+            .connection
+            .shortcut_action(&typed.to_lowercase(), key.mods.shift)
+        {
             " " | "k" => Action::TogglePlay,
-            "j" => Action::SeekBy(-SKIP),
-            "l" => Action::SeekBy(SKIP),
+            "j" => Action::SeekBy(interval(s, false)),
+            "l" => Action::SeekBy(interval(s, true)),
             "m" => Action::ToggleMute,
             "f" => Action::Fullscreen,
             "c" => Action::Open(Some(Panel::Subtitles)),

@@ -138,7 +138,7 @@ impl Snapshot {
             can_back: !s.history.is_empty() || in_player,
             fullscreen,
             mode: s.appearance.mode,
-            active_theme: s.appearance.theme.name.clone(),
+            active_theme: s.active_choice().theme.name.clone(),
             themes,
             active_place,
             libraries,
@@ -449,15 +449,13 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         .enabled(active),
     );
     items.push(
-        MenuItem::new("Skip Backward 10 Seconds", |s, tx| {
-            watch::skip(s, false, tx)
-        })
-        .id("playback-skip-back")
-        .menu("Playback")
-        .enabled(active),
+        MenuItem::new("Skip Backward", |s, tx| watch::skip(s, false, tx))
+            .id("playback-skip-back")
+            .menu("Playback")
+            .enabled(active),
     );
     items.push(
-        MenuItem::new("Skip Forward 10 Seconds", |s, tx| watch::skip(s, true, tx))
+        MenuItem::new("Skip Forward", |s, tx| watch::skip(s, true, tx))
             .id("playback-skip-forward")
             .menu("Playback")
             .enabled(active),
