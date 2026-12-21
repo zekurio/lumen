@@ -58,29 +58,31 @@ pub fn home_hero(t: &Theme, w: f32, h: f32) -> El {
     )
 }
 
-/// Over the backdrop of a detail page. Its bottom edge melts into the window background, so
-/// the page below runs on without a seam. `.sc-hero-scrim`.
+/// End the picture and side shade inside the opaque bottom of the fade. At fractional
+/// scroll offsets a shared edge lets one row of the picture show through the fade.
+pub const DETAIL_INSET: f32 = 2.;
+
+/// Over the backdrop of a detail page. `.sc-hero-scrim`.
 pub fn detail_hero(t: &Theme, w: f32, h: f32) -> El {
     let ink = |a: f32| t.ink.alpha(a);
-    stack(
+    let shade = layer(
+        w,
+        h - DETAIL_INSET,
+        RIGHT,
+        &[(0., ink(0.86)), (0.34, ink(0.55)), (0.62, ink(0.))],
+    );
+    let fade = layer(
         w,
         h,
-        [
-            (
-                RIGHT,
-                vec![(0.0, ink(0.86)), (0.34, ink(0.55)), (0.62, ink(0.0))],
-            ),
-            (
-                UP,
-                vec![
-                    (0.0, t.bg),
-                    (0.08, t.ink),
-                    (0.32, ink(0.62)),
-                    (0.64, ink(0.0)),
-                ],
-            ),
+        UP,
+        &[
+            (0., t.bg),
+            (0.08, t.ink),
+            (0.32, ink(0.62)),
+            (0.64, ink(0.)),
         ],
-    )
+    );
+    shade.child(fade.absolute(0., 0.)).inert().a11y_hidden()
 }
 
 /// Under the header where it lies over a hero. `.k-header.over-art`.
