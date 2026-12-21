@@ -47,6 +47,11 @@ Download a package from [GitHub Releases](https://github.com/zekurio/lumen/relea
 
 Preview archives for Windows (`x86_64`) and macOS (Apple Silicon) are also attached to releases. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
+On macOS, copy Lumen to Applications before launching it. In standalone builds with
+**Lumen → Check for Updates…**, Sparkle asks on the second launch whether to check
+for stable releases automatically. Older builds need one manual upgrade to get the updater.
+Update Nix installations through Nix.
+
 ### Nix
 
 Run Lumen straight from GitHub:
