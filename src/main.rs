@@ -77,11 +77,15 @@ fn main() {
         rune::set_gpu_memory_policy(rune::GpuMemoryPolicy::Performance);
         rune::prewarm_gpu();
     }
+    #[cfg(target_os = "windows")]
+    rune::handoff::shed_pca_compat_layers();
     rune::set_app_id(ID);
     if !rune::is_headless() {
         ui::screens::start::prepare();
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(target_os = "windows", target_env = "msvc"))]
+    rune::set_app_icon_resource(1);
+    #[cfg(not(any(target_os = "macos", all(target_os = "windows", target_env = "msvc"))))]
     if let Err(why) =
         rune::set_app_icon(include_bytes!("../assets/logo/lumen-icon-256.png").as_slice())
     {
@@ -117,13 +121,11 @@ fn main() {
         false
     })
     .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
-    // The header is the title bar. macOS keeps its native traffic lights; elsewhere Lumen draws
-    // its own three window buttons and hides them where the window manager draws a frame or
-    // tiles the window.
+    // Keep native macOS traffic lights and Windows caption buttons (including Snap Layouts).
     .titlebar(
         rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
             .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
-            .controls(cfg!(target_os = "macos"))
+            .controls(cfg!(any(target_os = "macos", target_os = "windows")))
             .own_frame(true),
     )
     .run();

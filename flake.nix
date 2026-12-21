@@ -21,7 +21,7 @@
       runeDep = cargoToml.dependencies.rune;
       runeSource = "git+${runeDep.git}?rev=${runeDep.rev}#${runeDep.rev}";
       # All Rune workspace crates share one git checkout. Update this hash when bumping Rune.
-      runeHash = "sha256-as1tp5rP6fF/1/hfURvet5p0DkpsZIzNBiiHv3FmAJ8=";
+      runeHash = "sha256-VcxHMvxC5E0nnhbvETxRvYoLktnVgjLybAHv8lI1+lI=";
 
       appId = "dev.zekurio.Lumen";
       description = "Browse and play films and series from your media server";

@@ -322,3 +322,36 @@ fn a_jump_letter_scrolls_to_its_first_title() {
     );
     assert_eq!(rt.presented_focus_key(), Some(tile_key(&first).as_str()));
 }
+
+#[test]
+fn logo_modifier_shortcuts_do_not_navigate_or_play_library_tiles() {
+    let mut rt = runtime(MOVIES);
+    let all = ids(&rt, MOVIES);
+    let win = Mods {
+        logo: true,
+        ..Mods::default()
+    };
+    // Win+Down must not enter the grid.
+    rt.key(KeyEvent {
+        key: Key::Down,
+        mods: win,
+    });
+    step(&mut rt);
+    assert_eq!(rt.presented_focus_key(), None);
+
+    // Focus the first tile normally, then verify Win+Right and Win+P are ignored.
+    press(&mut rt, Key::Down);
+    assert_eq!(rt.presented_focus_key(), Some(tile_key(&all[0]).as_str()));
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: win,
+    });
+    step(&mut rt);
+    assert_eq!(rt.presented_focus_key(), Some(tile_key(&all[0]).as_str()));
+    rt.key(KeyEvent {
+        key: Key::Text("p".into()),
+        mods: win,
+    });
+    step(&mut rt);
+    assert_eq!(rt.state.route, Route::Library(MOVIES.into()));
+}

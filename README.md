@@ -45,7 +45,9 @@ Download a package from [GitHub Releases](https://github.com/zekurio/lumen/relea
 - **AppImage (bundles `libmpv`):** `chmod +x lumen-*-x86_64.AppImage && ./lumen-*-x86_64.AppImage`
 - **Tarball:** extract `lumen-*-x86_64-linux.tar.gz` and follow `INSTALL.txt` (requires system `libmpv`)
 
-Preview archives for Windows (`x86_64`) and macOS (Apple Silicon) are also attached to releases. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
+**Windows x86_64 preview.** Run the `-setup.exe` installer to add Lumen to your Start Menu. It installs under `%LOCALAPPDATA%\Programs\Lumen` for the current user (requires the Microsoft Visual C++ 2015–2022 Redistributable x64). Uninstall through Settings → Apps to remove the program and keep your [settings and cache folders](docs/usage.md#local-files).
+
+Releases also include a macOS Apple Silicon preview. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
 ### Nix
 
@@ -85,9 +87,9 @@ nix run github:zekurio/lumen -- --server https://media.example.org
 </table>
 
 - **Silo-driven playback.** Silo picks direct play, remuxing, or transcoding from the device capabilities Lumen reports. Switch quality or audio and subtitle tracks in the player, search configured subtitle providers and save tracks back to Silo, and resume where you left off.
-- **Your libraries, your order.** Home follows your profile's section order. Search across every library with **Ctrl+K**, filter libraries by genre or year, toggle grid and list views, and switch versions or manage your watchlist from the detail page.
+- **Your libraries, your order.** Home follows your profile's section order. Search across every library with **Ctrl+K** (**⌘K** on macOS), filter libraries by genre or year, toggle grid and list views, and switch versions or manage your watchlist from the detail page.
 - **Keyboard controls.** Navigate rows with **Shift** and the scroll wheel, press **P** on a focused card to play, **Space** or **K** to pause, **S** to skip intros or credits, and **A** / **C** / **F** for audio, subtitles, and full screen.
-- **Secret Service login.** Refresh tokens stay in your desktop keyring. Non-secret preferences live in `~/.config/lumen/connection.toml`, with no passwords, PINs, or tokens on disk.
+- **Saved login.** Refresh tokens stay in Windows Credential Manager, macOS Keychain or Linux Secret Service. Lumen keeps non-secret preferences in `connection.toml`.
 
 The current software video renderer outputs SDR at up to 1920×1080. Higher-resolution files decode and scale down. HDR and Dolby Vision output are not implemented yet.
 
@@ -102,7 +104,7 @@ See the [User guide](docs/usage.md) for sign-in steps, playback controls, local 
   </picture>
 </p>
 
-**Settings → Appearance** follows your server's accent colour by default and ships with seven built-in presets (Weizen, Kornblume, Mohn, Distel, Halm, Nacht, and Hafer). You can also drop TOML files into `~/.config/lumen/themes` and Lumen picks up edits within a second. See [docs/themes.md](docs/themes.md) for the format and colour roles.
+**Settings → Appearance** follows your server's accent colour by default and ships with seven built-in presets (Weizen, Kornblume, Mohn, Distel, Halm, Nacht, and Hafer). You can also drop TOML files into the themes folder linked from Appearance and Lumen picks up edits within a second. See [docs/themes.md](docs/themes.md) for the format and colour roles.
 
 ## Documentation
 

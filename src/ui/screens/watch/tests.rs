@@ -456,3 +456,78 @@ fn ctrl_cmd_f_toggles_fullscreen_alongside_f() {
     rt.frame(0.0);
     assert!(!screen(&rt).is_fullscreen());
 }
+
+#[test]
+fn watch_corner_clears_native_trailing_caption_insets() {
+    let mut rt = runtime(BREAKWATER);
+    let mut insets = rune::ChromeInsets::default();
+    insets.trailing = 138.0;
+    insets.height = crate::ui::shell::HEADER_HEIGHT;
+    rt.set_chrome_insets(insets);
+    rt.frame(0.0);
+    // Let Rune's layout spring settle after removing the custom window buttons.
+    for _ in 0..10 {
+        rt.frame(0.1);
+    }
+
+    for k in ["window-minimize", "window-maximize", "window-close"] {
+        assert!(rt.find(k).is_none(), "native caption controls own {k}");
+    }
+    let [x, _, w, _] = rt.presented("watch-corner-items").expect("corner items").0;
+    assert!(
+        x + w <= SIZE.0 - 138.0,
+        "watch corner items ({x}..{}) must stay clear of 138 px caption controls",
+        x + w
+    );
+}
+
+#[test]
+fn fullscreen_state_reconciles_with_host_transitions() {
+    let mut rt = runtime(BREAKWATER);
+    // OS enters fullscreen externally (without F): Escape should exit fullscreen, not leave.
+    rt.set_full_screen(true);
+    rt.frame(0.0);
+    assert!(screen(&rt).is_fullscreen());
+    press(&mut rt, Key::Escape);
+    assert!(!screen(&rt).is_fullscreen());
+    assert_eq!(rt.state.route, Route::Player(BREAKWATER.to_owned()));
+
+    // Enter via F, confirm via host, then exit externally: Escape should leave the player.
+    press(&mut rt, typed("f"));
+    assert!(screen(&rt).is_fullscreen());
+    rt.set_full_screen(true);
+    rt.frame(0.0);
+    rt.set_full_screen(false);
+    rt.frame(0.0);
+    assert!(!screen(&rt).is_fullscreen());
+    press(&mut rt, Key::Escape);
+    assert_eq!(rt.state.route, Route::Home);
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn f11_and_alt_enter_toggle_fullscreen_on_non_macos() {
+    let mut rt = runtime(BREAKWATER);
+    press(&mut rt, Key::Function(11));
+    assert!(screen(&rt).is_fullscreen());
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: Mods {
+            alt: true,
+            ..Mods::NONE
+        },
+    });
+    rt.frame(0.0);
+    assert!(!screen(&rt).is_fullscreen());
+
+    // Extra modifiers must not trigger fullscreen.
+    rt.key(KeyEvent {
+        key: Key::Function(11),
+        mods: Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    });
+    rt.frame(0.0);
+    assert!(!screen(&rt).is_fullscreen());
+}

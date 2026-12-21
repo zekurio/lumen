@@ -8,29 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-if (-not (Test-Path $Binary)) { throw "Binary not found: $Binary" }
-$dll = Join-Path $MpvDir "libmpv-2.dll"
-if (-not (Test-Path $dll)) { throw "libmpv-2.dll not found in $MpvDir" }
-
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$resolvedOut = [System.IO.Path]::GetFullPath($OutDir)
-$stem = "lumen-v$Version-x86_64-windows"
-$stage = Join-Path ([System.IO.Path]::GetTempPath()) ("lumen-pkg-" + [System.Guid]::NewGuid().ToString("N"))
-$pkgDir = Join-Path $stage $stem
-New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
-
-try {
-    $stagedExe = Join-Path $pkgDir "lumen.exe"
-    Copy-Item -Force -Path $Binary -Destination $stagedExe
-    $repoRoot = Split-Path -Parent $PSScriptRoot
-    $licenseFile = Join-Path $repoRoot "LICENSE"
-    if (Test-Path $licenseFile) {
-        Copy-Item -Force -Path $licenseFile -Destination (Join-Path $pkgDir "LICENSE")
-    }
-    Get-ChildItem -Path $MpvDir -Filter "*.dll" | ForEach-Object {
-        Copy-Item -Force -Path $_.FullName -Destination (Join-Path $pkgDir $_.Name)
-    }
-
+function Sign-Artifact([string]$Path) {
     if ($env:WINDOWS_CERT_PFX_BASE64 -and $env:WINDOWS_CERT_PASSWORD) {
         $pfxPath = Join-Path $stage "codesign.pfx"
         [System.IO.File]::WriteAllBytes($pfxPath, [System.Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
@@ -43,27 +21,49 @@ try {
                     Select-Object -ExpandProperty FullName -First 1
             }
             if (-not $signtool) { throw "signtool.exe not found" }
-            & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $stagedExe
+            & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Path
             if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
         } finally {
             Remove-Item -Force -ErrorAction SilentlyContinue $pfxPath
         }
     }
+}
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$resolvedOut = [System.IO.Path]::GetFullPath($OutDir)
+$stem = "lumen-v$Version-x86_64-windows"
+$stage = Join-Path ([System.IO.Path]::GetTempPath()) ("lumen-pkg-" + [System.Guid]::NewGuid().ToString("N"))
+$pkgDir = Join-Path $stage $stem
+New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+
+try {
+    $stagedExe = Join-Path $pkgDir "lumen.exe"
+    Copy-Item -Force -Path $Binary -Destination $stagedExe
+    $repoRoot = Split-Path -Parent $PSScriptRoot
+    Copy-Item -LiteralPath (Join-Path $repoRoot "LICENSE") -Destination $pkgDir
+    foreach ($file in @("libmpv-2.dll", "vulkan-1.dll", "VulkanRT-License.txt")) {
+        Copy-Item -LiteralPath (Join-Path $MpvDir $file) -Destination $pkgDir
+    }
+
+    Sign-Artifact $stagedExe
 
     @"
 Lumen v$Version (Windows x86_64, preview)
 
-Extract this folder and run lumen.exe. Keep libmpv-2.dll beside lumen.exe.
+Settings and themes live in %APPDATA%\lumen.
+Artwork cache lives in %LOCALAPPDATA%\lumen\cache.
 
-Windows support is currently a preview build. Track remaining platform work
-(AppData config/cache paths, Credential Manager limits, Snap Layouts, and
-code signing) in the Windows release readiness issue on GitHub.
+libmpv builds and sources: https://github.com/shinchiro/mpv-winbuild-cmake
+Vulkan loader: https://vulkan.lunarg.com/ (see VulkanRT-License.txt)
 "@ | Set-Content -Encoding UTF8 -Path (Join-Path $pkgDir "README.txt")
 
-    $archive = Join-Path $resolvedOut "$stem.zip"
-    if (Test-Path $archive) { Remove-Item -Force $archive }
-    Compress-Archive -Path $pkgDir -DestinationPath $archive -CompressionLevel Optimal
-    Write-Host "Wrote $archive"
+    $installer = Join-Path $resolvedOut "$stem-setup.exe"
+    if (Test-Path $installer) { Remove-Item -Force $installer }
+    $define = if ($IsWindows) { "/D" } else { "-D" }
+    & makensis "${define}PAYLOAD=$pkgDir" "${define}OUTPUT=$installer" "${define}VERSION=$Version" (Join-Path $repoRoot "packaging/windows/lumen.nsi")
+    if ($LASTEXITCODE -ne 0) { throw "NSIS failed with exit code $LASTEXITCODE" }
+    Sign-Artifact $installer
+    Write-Host "Wrote $installer"
 } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
 }
