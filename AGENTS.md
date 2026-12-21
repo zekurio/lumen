@@ -21,21 +21,21 @@ nix develop
 
 The dev shell provides:
 
-- The Rust toolchain (`cargo`, `rustc`, `clippy`, `rustfmt`) and `pkg-config`.
-- `xdg-open` to open Silo's device approval page in the desktop browser.
+- The Rust toolchain (`cargo`, `rustc`, `clippy`, `rustfmt`, `cargo-nextest`), `pkg-config`, and `mold` (on Linux, wired as the default linker).
+- `xdg-open`, `desktop-file-utils`, and `appstream` on Linux.
 - libmpv from `mpv-unwrapped`. `#[link(name = "mpv")]` in [src/mpv.rs](src/mpv.rs) links it, and the Nix linker wrapper records its store path in the binary.
 - `LD_LIBRARY_PATH` with the libraries Rune loads at runtime with `dlopen` (`dbus`, `fontconfig`, `libGL`, `libx11`, `libxcb`, `libxkbcommon`, `vulkan-loader`, `wayland`).
 - `LAVAPIPE_ICD`, the path to Mesa's software Vulkan driver, for rendering without a GPU or display.
 
 Build conventions:
 
-- Pass `--locked -j 1` to Cargo commands, as in alloy-sync.
-- `Cargo.toml` pins `rune`, `rune-kit` and the `parley_engine`, `wgpu`, `wgpu-hal` and `naga` patches to one git revision. To bump Rune, change all six, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `cargoLock.outputHashes` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
+- Pass `--locked` to Cargo commands. Override parallelism with `-j` only on low-RAM machines.
+- `Cargo.toml` pins `rune`, `rune-kit` and the `parley_engine`, `wgpu`, `wgpu-hal` and `naga` patches to one git revision. To bump Rune, change all six, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `runeHash` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
 - [build.rs](build.rs) lets non-Nix builds locate `libmpv` via `LUMEN_MPV_LIB_DIR` (or Homebrew prefixes on macOS).
-- The flake builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
+- [flake.nix](flake.nix) uses [Crane](https://crane.dev) to cache dependency compilation separately from `src/`, and builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
 - `[profile.dev]` sets `debug = 0` to keep debug builds small.
 
-`nix build` produces the release package with a desktop launcher and the app icon. `nix run .` starts it.
+`nix build` produces the release package with a desktop launcher and the app icon. `nix run .` starts it. `nix build .#renders` builds the devtools binary and runs the headless Lavapipe scene suite.
 
 ## Module map
 
@@ -82,20 +82,20 @@ A theme is four seeds: the accent, the hue the greys lean towards, how much of t
 
 ## Verification
 
-Run all checks inside `nix develop`.
+Run all checks with `nix flake check` (which runs `fmt`, `clippy --all-targets`, `cargo-nextest`, `check-rune-pins.py`, Linux metadata validation, and the release package build against shared Crane dependency artifacts), or run individual checks inside `nix develop`:
 
 ```sh
 python3 scripts/check-rune-pins.py --require-rune-manifest
 cargo fmt --check
-cargo test --locked -j 1
-cargo clippy --locked -j 1 --all-targets -- -D warnings
-cargo check --release --locked -j 1
-cargo check --release --tests --locked -j 1
+cargo nextest run --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo check --release --locked
+cargo check --release --tests --locked
 tests/render.sh
 nix flake check
 ```
 
-The two release checks stand in for `nix build`, which compiles and tests in release mode and takes several minutes. `nix flake check` only evaluates the package. Scenes, galleries and their helpers sit behind `#[cfg(any(debug_assertions, test))]`. A plain `cfg(debug_assertions)` on something a test uses compiles in every debug check and then breaks `nix build`.
+Scenes, galleries and their helpers sit behind `#[cfg(any(debug_assertions, test))]`. A plain `cfg(debug_assertions)` on something a test uses compiles in every debug check and then breaks release tests and `nix flake check`.
 
 `cargo test` starts real libmpv cores, serves test media on loopback and drives the pages through a headless `rune::Runtime`. It needs no display, credentials or external server. It does not rebuild `target/debug/lumen`, so run `cargo build` before a headless render.
 
@@ -126,10 +126,10 @@ The test account needs password login, device pairing, an unlocked primary profi
 
 A debug build built with `--features devtools` renders without opening a window when it gets any Rune tooling flag. The run uses the real renderer and layout engine on a virtual clock. Set `VK_DRIVER_FILES` to use Mesa's software Vulkan, which works over SSH and in CI.
 
-The default and release builds omit `devtools` (and `nix build` builds without it). They ignore these flags and open the window, so use `cargo build --locked -j 1 --features devtools` and `target/debug/lumen` for renders.
+The default and release builds omit `devtools` (and `nix build` builds without it). They ignore these flags and open the window, so use `cargo build --locked --features devtools` and `target/debug/lumen` for renders (or `nix build .#lumen-devtools`).
 
 ```sh
-cargo build --locked -j 1 --features devtools
+cargo build --locked --features devtools
 export VK_DRIVER_FILES="$LAVAPIPE_ICD"
 target/debug/lumen --snap /tmp/lumen.png --tree /tmp/lumen.json
 target/debug/lumen --scene home --snap /tmp/home.png
@@ -142,7 +142,7 @@ A headless run starts from a fresh state and never reads the user's settings. De
 
 `--snap` writes a PNG at 2× scale. `--tree` writes the element tree with layout rectangles, styles and the accessibility tree. `--script FILE.json` replays taps and keys against element keys, and `--strip` or `--video` capture the frames in between. Rune's [README](https://github.com/anomalyco/rune/blob/dev/crates/rune/README.md#agent-tooling) lists every flag.
 
-[tests/render.sh](tests/render.sh) renders the window and every scene at 1280×720 and at the minimum size, 640×360, and fails when a picture comes out empty. It takes about five minutes on the software renderer. Pass a directory to keep the PNGs.
+[tests/render.sh](tests/render.sh) renders the window and every scene in parallel at 1280×720 and at the minimum size, 640×360, and fails when a picture comes out empty. Pass a directory to keep the PNGs, or run `nix build .#renders` to produce them inside Nix.
 
 ```sh
 tests/render.sh /tmp/lumen-render

@@ -2,31 +2,17 @@ name: nix
 
 on:
   pull_request:
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "flake.nix"
-      - "flake.lock"
-      - "src/**"
-      - "assets/**"
-      - "packaging/**"
-      - ".github/workflows/nix.yml"
-      - "!**/*.md"
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".github/ISSUE_TEMPLATE/**"
   push:
     branches:
       - main
-    paths:
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - "flake.nix"
-      - "flake.lock"
-      - "src/**"
-      - "assets/**"
-      - "packaging/**"
-      - ".github/workflows/nix.yml"
-      - "!**/*.md"
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+      - ".github/ISSUE_TEMPLATE/**"
   workflow_dispatch:
 
 permissions:
@@ -55,15 +41,15 @@ jobs:
       - name: install nix
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
           extra_nix_config: |
             experimental-features = nix-command flakes
-            ${{ vars.NIX_EXTRA_SUBSTITUTERS != '' && format('extra-substituters = {0}', vars.NIX_EXTRA_SUBSTITUTERS) || '' }}
-            ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS != '' && format('extra-trusted-public-keys = {0}', vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS) || '' }}
+            extra-substituters = https://cache.zekurio.me/zekurio ${{ vars.NIX_EXTRA_SUBSTITUTERS }}
+            extra-trusted-public-keys = zekurio:G+JTWo2guoIkJkulhc/yIuW5iP2HSihgqxYWofoTISg= ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS }}
 
-      - name: set up magic nix cache
-        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-
-      - name: check nix flake
+      # Builds shared Crane cargoArtifacts once, then runs fmt, clippy (--all-targets),
+      # nextest, Rune pin verification, Linux desktop/AppStream validation, and release packages.
+      - name: run nix flake checks
         run: nix flake check --all-systems --print-build-logs
 
       - name: verify dev shell
@@ -73,8 +59,10 @@ jobs:
           nix develop --command bash -c '
             set -euo pipefail
             cargo --version
+            cargo nextest --version
             pkg-config --modversion mpv
             if [ "$(uname -s)" = Linux ]; then
+              mold --version
               test -f "$LAVAPIPE_ICD"
             fi
           '
@@ -99,3 +87,48 @@ jobs:
             xargs -0 -n 1 /usr/bin/codesign --force --sign -
           /usr/bin/codesign --force --sign - "$stage/Lumen.app"
           /usr/bin/codesign --verify --deep --strict "$stage/Lumen.app"
+
+      # Push Crane dependency artifacts, vendored sources, and built packages to R2
+      # so PRs and end-user `nix run` pull from cache.zekurio.me instead of recompiling.
+      - name: publish outputs to R2 binary cache
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          NIX_SIGNING_KEY: ${{ secrets.NIX_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$AWS_ACCESS_KEY_ID" || -z "$AWS_SECRET_ACCESS_KEY" || -z "$NIX_SIGNING_KEY" ]]; then
+            echo "R2 cache secrets not configured; skipping cache publish."
+            exit 0
+          fi
+
+          targets=(.#lumen-vendor .#lumen-rune-src .#lumen-deps .#default)
+          if [ "$(uname -s)" = Darwin ]; then
+            targets+=(.#macos-app)
+          fi
+          nix build --no-link --print-out-paths "${targets[@]}" > "$RUNNER_TEMP/lumen-paths"
+          test -s "$RUNNER_TEMP/lumen-paths"
+
+          umask 077
+          key_file="$RUNNER_TEMP/nix-signing.key"
+          printf '%s' "$NIX_SIGNING_KEY" > "$key_file"
+          trap 'rm -f "$key_file"' EXIT
+
+          nix copy --stdin \
+            --to "s3://nix-cache/zekurio?endpoint=https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com&region=auto&compression=zstd&multipart-upload=true&multipart-chunk-size=33554432&secret-key=$key_file" \
+            < "$RUNNER_TEMP/lumen-paths"
+
+          # Keep nix-cache-info populated and fresh under the 30-day R2
+          # lifecycle rule as long as builds continue publishing.
+          if command -v aws >/dev/null 2>&1; then
+            printf 'StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 41\n' \
+              | aws s3 cp - s3://nix-cache/zekurio/nix-cache-info \
+                  --endpoint-url https://04de66ad96a4d9db030547f44899566f.r2.cloudflarestorage.com \
+                  --region auto \
+                  --content-type text/x-nix-cache-info
+          fi

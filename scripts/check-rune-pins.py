@@ -8,7 +8,7 @@ Checks:
 3. When Rune's checked-out root `Cargo.toml` is present (either via
    `--rune-manifest` or under `$CARGO_HOME/git/checkouts/rune-*/`), Lumen's
    `[patch.crates-io]` matches Rune's required patch list.
-4. `flake.nix` still sets `outputHashes."rune-..."`.
+4. `flake.nix` still sets `runeHash` (or `outputHashes."rune-..."`).
 """
 
 from __future__ import annotations
@@ -156,8 +156,12 @@ def main() -> int:
 
     if args.flake.is_file():
         flake_text = args.flake.read_text(encoding="utf-8")
-        if not re.search(r'outputHashes\."rune-[^"]+"\s*=\s*"sha256-[A-Za-z0-9+/=]+";', flake_text):
-            problems.append(f"{args.flake}: missing outputHashes entry for Rune")
+        has_rune_hash = re.search(r'runeHash\s*=\s*"sha256-[A-Za-z0-9+/=]+";', flake_text)
+        has_legacy_hash = re.search(
+            r'outputHashes\."rune-[^"]+"\s*=\s*"sha256-[A-Za-z0-9+/=]+";', flake_text
+        )
+        if not (has_rune_hash or has_legacy_hash):
+            problems.append(f"{args.flake}: missing runeHash entry for Rune")
 
     if problems:
         for problem in problems:
