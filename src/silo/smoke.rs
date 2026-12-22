@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::backend::{Change, FAVOURITES, WATCHLIST};
-use crate::model::PlayMethodText;
 
 pub fn server() -> Client {
     let url = std::env::var("LUMEN_TEST_SERVER").expect("LUMEN_TEST_SERVER");
@@ -601,6 +600,7 @@ fn desktop_playback() {
 #[cfg(unix)]
 #[ignore = "requires LUMEN_TEST_SERVER, LUMEN_PAIRING_FILE and browser approval"]
 fn browser_playback() {
+    use crate::model::PlayMethodText;
     use std::{fs, io::Write, os::unix::fs::OpenOptionsExt, path::PathBuf};
     struct Verification(PathBuf);
     impl Drop for Verification {

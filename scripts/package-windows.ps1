@@ -8,6 +8,13 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+if ([bool]$env:WINDOWS_CERT_PFX_BASE64 -xor [bool]$env:WINDOWS_CERT_PASSWORD) {
+    throw "Windows signing requires both WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD"
+}
+if (-not $env:WINDOWS_CERT_PFX_BASE64) {
+    Write-Warning "No Authenticode certificate configured. The Windows app and installer will be unsigned."
+}
+
 function Sign-Artifact([string]$Path) {
     if ($env:WINDOWS_CERT_PFX_BASE64 -and $env:WINDOWS_CERT_PASSWORD) {
         $pfxPath = Join-Path $stage "codesign.pfx"
@@ -23,6 +30,8 @@ function Sign-Artifact([string]$Path) {
             if (-not $signtool) { throw "signtool.exe not found" }
             & $signtool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $Path
             if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+            & $signtool verify /pa /tw $Path
+            if ($LASTEXITCODE -ne 0) { throw "Authenticode verification failed for $Path" }
         } finally {
             Remove-Item -Force -ErrorAction SilentlyContinue $pfxPath
         }
