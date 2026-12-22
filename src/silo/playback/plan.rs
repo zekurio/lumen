@@ -78,6 +78,7 @@ pub struct Plan {
 #[derive(Deserialize)]
 pub struct Source {
     pub duration_seconds: Option<f64>,
+    dolby_vision_profile: Option<u8>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -201,6 +202,8 @@ pub struct Media {
     pub audio: usize,
     pub subtitle: SubtitleSource,
     pub start: f64,
+    /// The Dolby Vision profile of the file, when its own video arrives untouched.
+    pub dolby_vision: Option<u8>,
 }
 
 impl Plan {
@@ -269,6 +272,7 @@ impl Plan {
             audio: self.audio(),
             subtitle,
             start: self.timeline.player_start_seconds,
+            dolby_vision: self.source.dolby_vision_profile.filter(|_| original),
         })
     }
 }

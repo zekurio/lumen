@@ -88,6 +88,10 @@ overrides:
       - xdg-utils
     recommends:
       - mesa-vulkan-drivers
+      # 4K and HDR video, and hardware decoding.
+      - libegl1
+      - libgbm1
+      - mesa-va-drivers
 
   rpm:
     # Soname dependencies work across both Fedora (mpv-libs) and openSUSE (libmpv2).
@@ -102,6 +106,10 @@ overrides:
       - libxcb.so.1()(64bit)
       - libxkbcommon.so.0()(64bit)
       - xdg-utils
+    recommends:
+      # 4K and HDR video.
+      - libEGL.so.1()(64bit)
+      - libgbm.so.1()(64bit)
     rpm:
       group: Applications/Multimedia
 

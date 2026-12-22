@@ -6,7 +6,7 @@ Lumen connects to a Silo server, browses a profile's catalogue and plays films a
 
 ## Invariants
 
-- `#![deny(unsafe_code)]` is set at the crate root ([src/main.rs](src/main.rs)). Only [src/mpv.rs](src/mpv.rs) opts out. Every `unsafe` block there carries a `SAFETY` comment, and the module exposes a safe API to the rest of the crate.
+- `#![deny(unsafe_code)]` is set at the crate root ([src/main.rs](src/main.rs)). Only [src/mpv.rs](src/mpv.rs) and its submodules opt out. Every `unsafe` block there carries a `SAFETY` comment, and the module exposes a safe API to the rest of the crate.
 - Lumen talks to Silo through the native API under `/api/v2`, playback first.
 - The server decides how media plays. Lumen reports what the device can do and follows the returned plan. See [Silo](#silo).
 - Keep network and decoder work off the Rune thread. Reset profile-scoped work when changing profiles. Never log credentials, PINs, verification links or signed media URLs.
@@ -23,8 +23,8 @@ The dev shell provides:
 
 - The Rust toolchain (`cargo`, `rustc`, `clippy`, `rustfmt`, `cargo-nextest`), `pkg-config`, and `mold` (on Linux, wired as the default linker).
 - `xdg-open`, `desktop-file-utils`, and `appstream` on Linux.
-- libmpv from `mpv-unwrapped`. `#[link(name = "mpv")]` in [src/mpv.rs](src/mpv.rs) links it, and the Nix linker wrapper records its store path in the binary.
-- `LD_LIBRARY_PATH` with the libraries Rune loads at runtime with `dlopen` (`dbus`, `fontconfig`, `libGL`, `libx11`, `libxcb`, `libxkbcommon`, `vulkan-loader`, `wayland`).
+- libmpv from `mpv-unwrapped`, on Linux with an FFmpeg that has the `libplacebo` filter for Dolby Vision profile 5. `#[link(name = "mpv")]` in [src/mpv.rs](src/mpv.rs) links it, and the Nix linker wrapper records its store path in the binary.
+- `LD_LIBRARY_PATH` with the libraries Rune and the video renderer load at runtime with `dlopen` (`dbus`, `fontconfig`, `libgbm`, `libGL`, `libx11`, `libxcb`, `libxkbcommon`, `vulkan-loader`, `wayland`).
 - `LAVAPIPE_ICD`, the path to Mesa's software Vulkan driver, for rendering without a GPU or display.
 
 Build conventions:
@@ -50,7 +50,7 @@ Build conventions:
 | [src/silo/playback.rs](src/silo/playback.rs) | Start, replan, report progress and stop. [capabilities.rs](src/silo/playback/capabilities.rs) describes the device. [plan.rs](src/silo/playback/plan.rs) checks decisions and maps player time to source time. |
 | [src/silo/trickplay.rs](src/silo/trickplay.rs) | Signed preview sheets and thumbnail coordinates. [subtitles.rs](src/silo/subtitles.rs) queries configured subtitle providers and saves a viewer's selection. |
 | [src/player.rs](src/player.rs) | [transport.rs](src/player/transport.rs) owns a Silo session and [decoder.rs](src/player/decoder.rs) drives libmpv. [live.rs](src/ui/screens/watch/live.rs) joins the controls to both workers. |
-| [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its software renderer, which publishes frames to a Rune `NativeSurface`. The renderer stops before the core is destroyed. `prepare_process` sets what glibc and Rune only read when the process starts. |
+| [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its renderer, which stops before the core is destroyed. [render.rs](src/mpv/render.rs) is the thread that publishes frames to a Rune `NativeSurface`. [gpu.rs](src/mpv/gpu.rs) draws them with OpenGL into dmabufs on Linux. `prepare_process` sets what glibc and Rune only read when the process starts. |
 | [src/model.rs](src/model.rs) | Plain data shaped after Silo's `/api/v2` responses. [catalog.rs](src/model/catalog.rs) answers what a page asks, [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
 | [src/theme.rs](src/theme.rs) | Turns a theme's four seeds into every colour role in OKLCH, for dark and light. Holds the presets and the `tok` tokens for spacing, radius, sizes and motion. [file.rs](src/theme/file.rs) reads theme files and saves the Appearance settings. |
 | [src/i18n.rs](src/i18n.rs) | The window's language. `tr` and `trf!` look up a text by its key in the lists in [assets/lang/](assets/lang). |
@@ -69,7 +69,8 @@ Build conventions:
 - **Connection.** Enter the address on the opening screen and press **Connect**, or launch `lumen --server https://media.example.org`. Silo supplies branding and sign-in options. Password and browser device approval lead to profile selection and PIN verification. Lumen saves refresh tokens through Secret Service on Linux. If the keyring is unavailable, the login lasts for the current run.
 - **Local state.** `connection.toml` next to `appearance.toml` holds the last server and backend, device ID, sign-out flag and playback preferences. Never put secrets in these files. The first desktop launch imports preferences from the previous configuration folder. Keep the keyring lookup scoped to the adapter and the exact saved server address.
 - **Catalogue.** Home, libraries, search, seasons, episodes, cast and crew, similar titles, notifications and artwork use the signed-in profile. The main surface of a poster or Continue Watching card opens details. Playback has a separate target. List membership, watched state and playback progress are written to Silo.
-- **Playback.** libmpv plays direct, remuxed and transcoded video. Track and quality changes and seeks outside the plan's window go back to Silo. Report source positions including the timeline offset. The seek bar shows previews when Silo provides them. The software output is SDR, capped at 1920×1080. HDR and Dolby Vision output and picture-in-picture are not implemented.
+- **Playback.** libmpv plays direct, remuxed and transcoded video. Track and quality changes and seeks outside the plan's window go back to Silo. Report source positions including the timeline offset. The seek bar shows previews when Silo provides them. A video stays paused until its first picture is on screen, since preparing that one takes longer than a frame lasts. Picture-in-picture is not implemented.
+- **Video output.** On Linux the GPU decodes and draws video up to 4096×2304. HDR10, HLG and Dolby Vision become BT.2020 PQ. Rune switches a Wayland window to HDR while it shows them and tone-maps them for other displays. Dolby Vision plays from its HDR10 or HLG base picture. Profiles 5 and 10 go through FFmpeg's `libplacebo` filter, and without it Lumen asks Silo for another route. Lumen tells Silo it accepts HDR files only when the GPU renderer works. Without one, and on Windows and macOS, the CPU draws SDR, capped at 1920×1080.
 - **Subtitles.** Only show provider search when Silo reports it available. Downloads are non-retryable, including on an authentication challenge. Resolve stored tracks by `stored_subtitle_id` in the active plan before passing their current indices to Silo.
 - **Debug fixtures.** [fixtures.rs](src/model/fixtures.rs) and the [sample clock](src/ui/screens/watch/standin.rs) are compiled only under `#[cfg(any(debug_assertions, test))]` for tests and headless `--scene` renders, never in release binaries.
 
@@ -134,6 +135,10 @@ LUMEN_BENCH_PAGE=home cargo test --release --locked perf_bench::frames -- --igno
 ```
 
 [scripts/bench-live.py](scripts/bench-live.py) scrolls a real window in a headless Sway on the GPU and reports frame pacing, CPU time, RAM and GPU memory. Its head has the commands. `nodes per frame: painted` in the first should stay in the low hundreds.
+
+### Video output
+
+`perf_bench::live::video` opens a real window, plays the http address in `LUMEN_BENCH_VIDEO` and prints the frames drawn and dropped, the decoder in use and the format Rune received. Set `LUMEN_BENCH_DV` to the Dolby Vision profile of the file, and `LUMEN_BENCH_BUSY=1` to pause, seek and reopen it as it plays. Run it in a headless Sway, as `bench-live.py` does. `the_gpu_keeps_every_code_and_draws_upright` in [render.rs](src/mpv/render.rs) checks the drawn colours and skips itself without a GPU, so run the tests on a machine with one after changing the renderer.
 
 ### Optional Silo integration checks
 

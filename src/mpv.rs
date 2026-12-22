@@ -1,31 +1,23 @@
-//! Safe, single-owner libmpv client and software renderer. Commands and events
-//! belong to the decoder worker. Only the render thread calls render functions.
+//! Safe, single-owner libmpv client. Commands and events belong to the decoder
+//! worker. The render thread in `render` is the only one to call render functions.
 #![allow(unsafe_code)]
+
+#[cfg(target_os = "linux")]
+mod gpu;
+mod render;
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread;
 
 use crate::backend::playback::{Media, SubtitleSource};
 use crate::i18n::tr;
+use render::{Renderer, Target};
 use rune::NativeSurface;
-use rune::native_surface::{ByteFrame, Format};
 
 #[repr(C)]
 struct Handle {
     _opaque: [u8; 0],
-}
-#[repr(C)]
-struct Context {
-    _opaque: [u8; 0],
-}
-#[repr(C)]
-struct Param {
-    kind: c_int,
-    data: *mut c_void,
 }
 #[repr(C)]
 struct RawEvent {
@@ -91,19 +83,6 @@ unsafe extern "C" {
     fn mpv_wait_event(ctx: *mut Handle, timeout: f64) -> *const RawEvent;
     fn mpv_free(data: *mut c_void);
     fn mpv_error_string(error: c_int) -> *const c_char;
-    fn mpv_render_context_create(
-        out: *mut *mut Context,
-        mpv: *mut Handle,
-        params: *mut Param,
-    ) -> c_int;
-    fn mpv_render_context_set_update_callback(
-        ctx: *mut Context,
-        callback: Option<extern "C" fn(*mut c_void)>,
-        data: *mut c_void,
-    );
-    fn mpv_render_context_update(ctx: *mut Context) -> u64;
-    fn mpv_render_context_render(ctx: *mut Context, params: *mut Param) -> c_int;
-    fn mpv_render_context_free(ctx: *mut Context);
 }
 
 fn check(code: c_int) -> Result<(), String> {
@@ -126,6 +105,19 @@ fn cstring(text: &str) -> Result<CString, String> {
 fn bundled_ca_file(exe: &Path) -> Option<PathBuf> {
     let candidate = exe.parent()?.parent()?.join("Resources").join("cacert.pem");
     candidate.is_file().then_some(candidate)
+}
+
+/// Applies the Dolby Vision metadata of every frame and hands libmpv plain HDR10.
+const DOLBY_VISION: &str = "libplacebo=colorspace=bt2020nc:color_primaries=bt2020:\
+                            color_trc=smpte2084:format=yuv420p10le";
+
+/// Whether HDR video keeps its dynamic range all the way to Rune, which then shows it as HDR
+/// or tone-maps it. The CPU renderer clips highlights instead.
+pub fn keeps_hdr() -> bool {
+    #[cfg(target_os = "linux")]
+    return gpu::usable();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 pub struct Mpv {
@@ -273,6 +265,23 @@ impl Mpv {
         }
         let mut mpv = Self::new()?;
         mpv.attach(surface, generation)?;
+        let mut filters = Vec::new();
+        // Profiles 5 and 10 can keep the picture in a colour space only the Dolby Vision
+        // metadata decodes. The others carry an HDR10, HLG or SDR picture libmpv shows as it is.
+        let dolby_vision = matches!(media.dolby_vision, Some(5 | 10));
+        if dolby_vision {
+            filters.push(DOLBY_VISION.to_owned());
+        }
+        if mpv.renderer.as_ref().is_some_and(|r| r.gpu) {
+            // The filter reads VA-API frames on the GPU and needs a copy of any others.
+            let decoders = if dolby_vision {
+                "vaapi,auto-copy-safe"
+            } else {
+                "auto-safe"
+            };
+            // libmpv decodes on the CPU when the GPU cannot.
+            let _ = mpv.set(c"hwdec", decoders);
+        }
         // The lavf demuxer exposes FFmpeg stream indices for embedded subtitles.
         mpv.set(c"demuxer", "lavf")?;
         if media.hls {
@@ -290,10 +299,19 @@ impl Mpv {
         if !media.original && !media.hls && media.start > 0. {
             // Progressive remuxes have no byte ranges. Discard pre-roll from
             // the preceding keyframe while preserving the player's timestamps.
-            mpv.set(c"vf", &format!("trim=start={:.6}", media.start))?;
+            filters.push(format!("trim=start={:.6}", media.start));
             mpv.set(c"af", &format!("atrim=start={:.6}", media.start))?;
         } else if media.start > 0. {
             mpv.set(c"start", &media.start.to_string())?;
+        }
+        if !filters.is_empty() {
+            mpv.set(c"vf", &filters.join(",")).map_err(|why| {
+                if dolby_vision {
+                    tr("player_error.dolby_vision").into()
+                } else {
+                    why
+                }
+            })?;
         }
         mpv.command(&["loadfile", media.url.as_str(), "replace"])?;
         Ok(mpv)
@@ -461,44 +479,85 @@ impl Mpv {
                         _ => {}
                     }
                 }
-                8 | 17 => {
-                    self.resize();
-                    if event.id == 8 {
-                        return Some(Event::Loaded);
+                8 | 17 | 21 => {
+                    self.reconfigure();
+                    match event.id {
+                        8 => return Some(Event::Loaded),
+                        21 => return Some(Event::Restart),
+                        _ => {}
                     }
                 }
-                21 => return Some(Event::Restart),
                 _ => {}
             }
         }
     }
 
-    fn resize(&self) {
+    /// Sizes frames to the video and picks SDR or HDR for them.
+    fn reconfigure(&self) {
         let Some(render) = &self.renderer else { return };
-        if let (Some(w), Some(h)) = (self.number(c"dwidth"), self.number(c"dheight"))
-            && w >= 1.
-            && h >= 1.
-        {
-            let scale = (1920. / w).min(1080. / h).min(1.);
-            let width = ((w * scale).round() as u32).max(1);
-            let height = ((h * scale).round() as u32).max(1);
-            render.state.size.store(
-                (u64::from(width) << 32) | u64::from(height),
-                Ordering::Release,
-            );
+        let (Some(w), Some(h)) = (self.number(c"dwidth"), self.number(c"dheight")) else {
+            return;
+        };
+        if w < 1. || h < 1. {
+            return;
         }
+        let limit = render.limit();
+        let scale = (limit.0 / w).min(limit.1 / h).min(1.);
+        let target = Target {
+            width: ((w * scale).round() as u32).max(1),
+            height: ((h * scale).round() as u32).max(1),
+            hdr: self.hdr_peak().filter(|_| render.gpu),
+        };
+        render.retarget(target, || {
+            // HDR video becomes BT.2020 PQ with its highlights intact. Rune shows it as HDR or
+            // tone-maps it for an SDR display.
+            let options = if target.hdr.is_some() {
+                [(c"target-trc", "pq"), (c"target-prim", "bt.2020")]
+            } else {
+                [(c"target-trc", "auto"), (c"target-prim", "auto")]
+            };
+            if render.gpu
+                && options
+                    .iter()
+                    .any(|(name, value)| self.set(name, value).is_err())
+            {
+                // libmpv tone-maps to SDR by itself.
+                let _ = self.set(c"target-trc", "auto");
+                let _ = self.set(c"target-prim", "auto");
+                return Target {
+                    hdr: None,
+                    ..target
+                };
+            }
+            target
+        });
     }
 
+    /// The brightest an HDR video gets, in cd/m². `None` for SDR.
+    fn hdr_peak(&self) -> Option<f32> {
+        let transfer = self.property(c"video-out-params/gamma")?;
+        if !matches!(transfer.as_str(), "pq" | "hlg") {
+            return None;
+        }
+        let light = self.number(c"video-out-params/max-cll");
+        // Relative to a 203 cd/m² reference white.
+        let mastered = || Some(self.number(c"video-out-params/sig-peak")? * 203.);
+        let peak = light.filter(|n| *n > 0.).or_else(mastered);
+        Some(peak.filter(|n| *n > 0.).unwrap_or(1000.) as f32)
+    }
+
+    #[cfg(test)]
     pub fn frames(&self) -> u64 {
-        self.renderer
-            .as_ref()
-            .map_or(0, |r| r.state.frames.load(Ordering::Acquire))
+        self.renderer.as_ref().map_or(0, Renderer::frames)
+    }
+
+    /// Whether the viewer sees the video. Start the clock then, or the first frames are late.
+    pub fn shown(&self) -> bool {
+        self.renderer.as_ref().is_some_and(Renderer::shown)
     }
 
     pub fn failed(&self) -> bool {
-        self.renderer
-            .as_ref()
-            .is_some_and(|r| r.worker.is_finished())
+        self.renderer.as_ref().is_some_and(Renderer::failed)
     }
 }
 
@@ -510,178 +569,6 @@ impl Drop for Mpv {
         // SAFETY: exclusive live client, after the renderer was joined and
         // its context freed. No further callbacks can access the client.
         unsafe { mpv_terminate_destroy(self.core.as_ptr()) }
-    }
-}
-
-struct Renderer {
-    state: Arc<RenderState>,
-    worker: thread::JoinHandle<()>,
-}
-
-struct RenderState {
-    size: AtomicU64,
-    frames: AtomicU64,
-    stopped: AtomicBool,
-}
-
-struct Software {
-    ctx: NonNull<Context>,
-    callback: Option<Box<thread::Thread>>,
-}
-
-// SAFETY: libmpv's software render context is not thread-affine. Ownership
-// moves once to a dedicated thread, which uses and frees it exclusively.
-// Mpv::drop joins that thread before destroying the associated client.
-unsafe impl Send for Software {}
-
-extern "C" fn wake_render(data: *mut c_void) {
-    // SAFETY: the pointer names a stable boxed Thread in Software, kept live
-    // through unregistering the callback and freeing the context.
-    unsafe {
-        (&*data.cast::<thread::Thread>()).unpark();
-    }
-}
-
-impl Param {
-    const END: Self = Self {
-        kind: 0,
-        data: ptr::null_mut(),
-    };
-    fn string(kind: c_int, value: &'static CStr) -> Self {
-        Self {
-            kind,
-            data: value.as_ptr().cast_mut().cast(),
-        }
-    }
-    fn value<T>(kind: c_int, value: &mut T) -> Self {
-        Self {
-            kind,
-            data: ptr::from_mut(value).cast(),
-        }
-    }
-}
-
-impl Renderer {
-    fn start(
-        core: NonNull<Handle>,
-        surface: NativeSurface,
-        generation: u64,
-    ) -> Result<Self, String> {
-        let mut params = [Param::string(1, c"sw"), Param::END];
-        let mut raw = ptr::null_mut();
-        // SAFETY: the client is live, params are terminated, and the SW API
-        // parameter is a static string. mpv writes one pointer to raw.
-        check(unsafe { mpv_render_context_create(&mut raw, core.as_ptr(), params.as_mut_ptr()) })?;
-        let render = Software {
-            ctx: NonNull::new(raw).ok_or("Missing video context.")?,
-            callback: None,
-        };
-        let state = Arc::new(RenderState {
-            size: AtomicU64::new((1280 << 32) | 720),
-            frames: AtomicU64::new(0),
-            stopped: AtomicBool::new(false),
-        });
-        let shared = state.clone();
-        let worker = thread::Builder::new()
-            .name("lumen-video".into())
-            .spawn(move || {
-                render.run(&shared, &surface, generation);
-            })
-            .map_err(|_| tr("player_error.renderer"))?;
-        Ok(Self { state, worker })
-    }
-
-    fn stop(self) {
-        self.state.stopped.store(true, Ordering::Release);
-        self.worker.thread().unpark();
-        let _ = self.worker.join();
-    }
-}
-
-impl Software {
-    fn run(mut self, state: &RenderState, surface: &NativeSurface, generation: u64) {
-        let thread = self.callback.insert(Box::new(thread::current()));
-        // SAFETY: the callback only unparks this thread, and the boxed
-        // pointer remains valid until after Software::drop unregisters it.
-        unsafe {
-            mpv_render_context_set_update_callback(
-                self.ctx.as_ptr(),
-                Some(wake_render),
-                ptr::from_mut(&mut **thread).cast(),
-            )
-        };
-        let mut count = 0;
-        loop {
-            if state.stopped.load(Ordering::Acquire) {
-                break;
-            }
-            // SAFETY: only this thread accesses the live software context.
-            let flags = unsafe { mpv_render_context_update(self.ctx.as_ptr()) };
-            if flags & 1 != 0 {
-                let dimensions = state.size.load(Ordering::Acquire);
-                let width = (dimensions >> 32) as u32;
-                let height = dimensions as u32;
-                let Ok(frame) = self.render(width, height) else {
-                    break;
-                };
-                count += 1;
-                if surface
-                    .push_bytes(frame, (generation << 32) | count)
-                    .is_err()
-                {
-                    break;
-                }
-                state.frames.store(count, Ordering::Release);
-            }
-            // An unpark between the update call and park is retained.
-            thread::park();
-        }
-    }
-
-    fn render(&mut self, width: u32, height: u32) -> Result<ByteFrame, String> {
-        let mut size = [width as c_int, height as c_int];
-        let mut stride = width as usize * 4;
-        let mut bytes = vec![0_u8; stride * height as usize];
-        if !(bytes.as_ptr() as usize).is_multiple_of(4) {
-            return Err("Unaligned video buffer.".into());
-        }
-        let mut params = [
-            Param::value(17, &mut size),
-            Param::string(18, c"bgr0"),
-            Param::value(19, &mut stride),
-            Param {
-                kind: 20,
-                data: bytes.as_mut_ptr().cast(),
-            },
-            Param::END,
-        ];
-        // SAFETY: MPV_RENDER_PARAM_SW_* point at live int[2], static format,
-        // size_t stride, and an aligned, uniquely owned stride*height buffer.
-        // Width and height are bounded to 1920x1080 by resize. The call
-        // finishes writing before any of the backing allocations are used.
-        check(unsafe { mpv_render_context_render(self.ctx.as_ptr(), params.as_mut_ptr()) })?;
-        // bgr0's fourth byte is unspecified. Rune expects opaque BGRA.
-        for pixel in bytes.as_chunks_mut::<4>().0 {
-            pixel[3] = 255;
-        }
-        Ok(ByteFrame::new(
-            width,
-            height,
-            Format::Bgra,
-            Default::default(),
-            [bytes, Vec::new()],
-        ))
-    }
-}
-
-impl Drop for Software {
-    fn drop(&mut self) {
-        // SAFETY: this is the only owner. Disconnect while callback storage
-        // is alive, then destroy the context before the client can be freed.
-        unsafe {
-            mpv_render_context_set_update_callback(self.ctx.as_ptr(), None, ptr::null_mut());
-            mpv_render_context_free(self.ctx.as_ptr());
-        }
     }
 }
 
@@ -741,10 +628,10 @@ mod tests {
     }
 }
 
-#[test]
-fn software_renderer_publishes_decoded_frames_without_a_display() {
+/// A second and a half of video, 160x90.
+#[cfg(test)]
+fn film() -> PathBuf {
     use std::io::Write;
-    use std::time::{Duration, Instant};
     let path = std::env::temp_dir().join(format!("lumen-{}.y4m", uuid::Uuid::new_v4()));
     let mut file = std::fs::File::create_new(&path).unwrap();
     file.write_all(b"YUV4MPEG2 W160 H90 F24:1 Ip A1:1 C420jpeg\n")
@@ -754,7 +641,41 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
         file.write_all(&vec![i * 5 + 32; 160 * 90]).unwrap();
         file.write_all(&vec![128; 160 * 45]).unwrap();
     }
-    drop(file);
+    path
+}
+
+#[test]
+fn the_first_frame_has_the_right_size_and_never_holds_up_libmpv() {
+    use std::time::{Duration, Instant};
+    let path = film();
+    let mut mpv = Mpv::new().unwrap();
+    let surface = NativeSurface::new();
+    mpv.attach(surface.clone(), 1).unwrap();
+    mpv.command(&["loadfile", path.to_str().unwrap(), "replace"])
+        .unwrap();
+    // libmpv gives up on a frame after 200 ms, and changes no option until then. Without the
+    // events below, nothing says how large to draw it.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mpv.frames(), 0);
+    let start = Instant::now();
+    while mpv.frames() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(8), "no frame");
+        while mpv.event().is_some() {}
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let size = surface.latest_transfer_and_display_size().unwrap().1;
+    let dropped = mpv.property(c"frame-drop-count");
+    // Drop libmpv before removing the file so Windows releases the file handle.
+    drop(mpv);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(size, [160, 90]);
+    assert_eq!(dropped.as_deref(), Some("0"));
+}
+
+#[test]
+fn software_renderer_publishes_decoded_frames_without_a_display() {
+    use std::time::{Duration, Instant};
+    let path = film();
     let mut mpv = Mpv::new().unwrap();
     let surface = NativeSurface::new();
     mpv.attach(surface.clone(), 1).unwrap();
@@ -776,7 +697,7 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
         if loaded && mpv.frames() >= 3 && mpv.number(c"time-pos").is_some_and(|p| p > 0.1) {
             break;
         }
-        thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     let frames = mpv.frames();
     let pos = mpv.number(c"time-pos");
