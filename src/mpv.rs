@@ -338,7 +338,7 @@ impl Mpv {
             let i = if media.original { media.audio } else { 0 };
             self.set(
                 c"aid",
-                audio.get(i).ok_or("The planned audio track is missing.")?,
+                audio.get(i).ok_or(tr("player_error.audio_missing"))?,
             )?;
         }
         // sub-auto is disabled. Release earlier in-memory sidecars before
@@ -351,7 +351,7 @@ impl Mpv {
             SubtitleSource::None => self.set(c"sid", "no"),
             SubtitleSource::Embedded(_) => self.set(
                 c"sid",
-                &embedded.ok_or("The planned embedded subtitle is missing.")?,
+                &embedded.ok_or(tr("player_error.subtitle_missing"))?,
             ),
             SubtitleSource::Text { content, delay } => {
                 self.command(&["sub-add", &format!("memory://{content}"), "select", "Silo"])?;
@@ -587,7 +587,7 @@ impl Renderer {
             .spawn(move || {
                 render.run(&shared, &surface, generation);
             })
-            .map_err(|_| "Could not start the video renderer.")?;
+            .map_err(|_| tr("player_error.renderer"))?;
         Ok(Self { state, worker })
     }
 

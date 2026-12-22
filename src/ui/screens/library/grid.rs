@@ -328,7 +328,7 @@ fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => trf!("library.and", first = rest.join(", "), last),
+        [rest @ .., last] => trf!("common.and", first = rest.join(", "), last),
     }
 }
 

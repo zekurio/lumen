@@ -369,9 +369,7 @@ pub const SCENES: &[Scene] = &[
             ],
             problems: vec![crate::theme::file::Problem {
                 path: "/home/lena/.config/lumen/themes/mitternacht.toml".into(),
-                message: "Line 3 is not valid TOML: expected `=`. Check the quotes, the equals \
-                          sign and the brackets."
-                    .into(),
+                message: crate::i18n::trf!("themes.bad_line", line = 3, reason = "expected `=`"),
             }],
         });
         s.use_theme("Lagune");

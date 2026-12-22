@@ -57,7 +57,19 @@ impl std::error::Error for Error {}
 /// The keys a theme file may have, in the order [`to_toml`] writes them.
 const KEYS: &[&str] = &["name", "mode", "accent", "neutral", "depth", "roles"];
 const NEUTRAL_KEYS: &[&str] = &["hue", "tint"];
-const COLOUR_HELP: &str = "a colour such as \"#ef4444\", \"#e44\" or \"oklch(0.87 0.105 92)\"";
+
+/// The colours a value may be.
+fn colour_help() -> String {
+    trf!(
+        "themes.allowed_colour",
+        first = "\"#ef4444\", \"#e44\"",
+        last = "\"oklch(0.87 0.105 92)\"",
+    )
+}
+
+fn accent_help() -> String {
+    trf!("themes.allowed_accent", colour = colour_help())
+}
 
 /// Reads one theme file.
 pub fn parse(source: &str) -> Result<ThemeDef, Error> {
@@ -66,52 +78,43 @@ pub fn parse(source: &str) -> Result<ThemeDef, Error> {
 
 fn parse_toml(source: &str) -> Result<Table, Error> {
     source.parse::<Table>().map_err(|error| {
-        let line = error
-            .span()
-            .map(|span| 1 + source.as_bytes()[..span.start.min(source.len())].iter().filter(|b| **b == b'\n').count());
+        let line = error.span().map(|span| {
+            1 + source.as_bytes()[..span.start.min(source.len())]
+                .iter()
+                .filter(|b| **b == b'\n')
+                .count()
+        });
         let reason = error.message().trim().trim_end_matches('.');
         match line {
-            Some(line) => Error::new(format!(
-                "Line {line} is not valid TOML: {reason}. Check the quotes, the equals sign and the brackets."
-            )),
-            None => Error::new(format!("The file is not valid TOML: {reason}.")),
+            Some(line) => Error::new(trf!("themes.bad_line", line, reason)),
+            None => Error::new(trf!("themes.bad_toml", reason)),
         }
     })
 }
 
 fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
     if let Some(value) = table.get("variants") {
-        unknown_keys(
-            table,
-            &["name", "variants"],
-            "A theme with variants",
-            "Its keys are",
-        )?;
+        unknown_keys(table, &["name", "variants"], tr("themes.family"))?;
         let name = parse_name(table)?;
-        let entries = value.as_array().filter(|a| !a.is_empty()).ok_or_else(|| {
-            Error::new("Add at least one [[variants]] table with a name and mode.")
-        })?;
+        let entries = value
+            .as_array()
+            .filter(|a| !a.is_empty())
+            .ok_or_else(|| Error::new(tr("themes.no_variants")))?;
         let mut variants: Vec<Variant> = Vec::new();
         for (i, entry) in entries.iter().enumerate() {
             let item = entry
                 .as_table()
-                .ok_or_else(|| Error::new("Each variant must be a [[variants]] table."))?;
+                .ok_or_else(|| Error::new(tr("themes.variant_table")))?;
             if !item.contains_key("mode") {
-                return Err(Error::new(format!(
-                    "Variant {} needs a light or dark mode.",
-                    i + 1
-                )));
+                return Err(Error::new(trf!("themes.variant_mode", number = i + 1)));
             }
-            let v =
-                parse_variant(item).map_err(|e| Error::new(format!("Variant {}. {e}", i + 1)))?;
+            let v = parse_variant(item)
+                .map_err(|e| Error::new(trf!("themes.variant_error", number = i + 1, error = e)))?;
             if variants
                 .iter()
                 .any(|other| other.name.eq_ignore_ascii_case(&v.name))
             {
-                return Err(Error::new(format!(
-                    "Two variants are named {}. Give each a unique name.",
-                    v.name
-                )));
+                return Err(Error::new(trf!("themes.variant_twice", name = v.name)));
             }
             variants.push(v);
         }
@@ -139,29 +142,23 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
 fn parse_name(table: &Table) -> Result<String, Error> {
     Ok(match table.get("name") {
         None => {
-            return Err(Error::new(
-                "The theme has no name. Add a line such as name = \"My theme\".",
-            ));
+            return Err(Error::new(tr("themes.no_name")));
         }
         Some(Value::String(name)) if !name.trim().is_empty() => name.trim().to_owned(),
         Some(value) => {
-            return Err(wrong(
-                "name",
-                value,
-                "a word in quotes, such as \"My theme\"",
-            ));
+            return Err(wrong("name", value, tr("themes.allowed_name")));
         }
     })
 }
 
 fn parse_variant(table: &Table) -> Result<Variant, Error> {
-    unknown_keys(table, KEYS, "The theme", "Its keys are")?;
+    unknown_keys(table, KEYS, tr("themes.theme"))?;
     let name = parse_name(table)?;
     let scheme = match table.get("mode") {
         None => Scheme::Light,
         Some(Value::String(mode)) if mode == "dark" => Scheme::Dark,
         Some(Value::String(mode)) if mode == "light" => Scheme::Light,
-        Some(value) => return Err(wrong("mode", value, "\"dark\" or \"light\"")),
+        Some(value) => return Err(wrong("mode", value, tr("themes.allowed_mode"))),
     };
     let mut seeds = Seeds::default();
     if let Some(value) = table.get("accent") {
@@ -170,19 +167,11 @@ fn parse_variant(table: &Table) -> Result<Variant, Error> {
             Value::String(text) => match colour(text) {
                 Some(color) => Accent::Fixed(color),
                 None => {
-                    return Err(wrong(
-                        "accent",
-                        value,
-                        &format!("\"server\" or {COLOUR_HELP}"),
-                    ));
+                    return Err(wrong("accent", value, &accent_help()));
                 }
             },
             _ => {
-                return Err(wrong(
-                    "accent",
-                    value,
-                    &format!("\"server\" or {COLOUR_HELP}"),
-                ));
+                return Err(wrong("accent", value, &accent_help()));
             }
         };
     }
@@ -191,21 +180,20 @@ fn parse_variant(table: &Table) -> Result<Variant, Error> {
             return Err(wrong(
                 "neutral",
                 value,
-                "a table such as { hue = \"accent\", tint = 0.008 }",
+                &trf!(
+                    "themes.allowed_neutral",
+                    example = "{ hue = \"accent\", tint = 0.008 }"
+                ),
             ));
         };
-        unknown_keys(neutral, NEUTRAL_KEYS, "neutral", "Its keys are")?;
+        unknown_keys(neutral, NEUTRAL_KEYS, "neutral")?;
         if let Some(value) = neutral.get("hue") {
             seeds.hue = match value {
                 Value::String(text) if text == "accent" => NeutralHue::Accent,
                 _ => match number(value).filter(|hue| (0.0..=360.0).contains(hue)) {
                     Some(hue) => NeutralHue::Degrees(hue as f32),
                     None => {
-                        return Err(wrong(
-                            "neutral.hue",
-                            value,
-                            "\"accent\" or a number of degrees from 0 to 360",
-                        ));
+                        return Err(wrong("neutral.hue", value, tr("themes.allowed_hue")));
                     }
                 },
             };
@@ -220,11 +208,7 @@ fn parse_variant(table: &Table) -> Result<Variant, Error> {
     let mut pins = Vec::new();
     if let Some(value) = table.get("roles") {
         let Value::Table(roles) = value else {
-            return Err(wrong(
-                "roles",
-                value,
-                "a table such as [roles] with lines like danger = \"#ff8a70\"",
-            ));
+            return Err(wrong("roles", value, tr("themes.allowed_roles")));
         };
         // Older theme files may override the three shades of the previous mark.
         let mut roles = roles.clone();
@@ -233,14 +217,14 @@ fn parse_variant(table: &Table) -> Result<Variant, Error> {
                 roles.entry(format!("beam-{n}")).or_insert(value);
             }
         }
-        unknown_keys(&roles, Theme::ROLES, "roles", "The roles are")?;
+        unknown_keys(&roles, Theme::ROLES, "roles")?;
         for role in Theme::ROLES {
             let Some(value) = roles.get(*role) else {
                 continue;
             };
             match value.as_str().and_then(colour) {
                 Some(color) => pins.push(((*role).to_owned(), color)),
-                None => return Err(wrong(&format!("roles.{role}"), value, COLOUR_HELP)),
+                None => return Err(wrong(&format!("roles.{role}"), value, &colour_help())),
             }
         }
     }
@@ -252,12 +236,14 @@ fn parse_variant(table: &Table) -> Result<Variant, Error> {
     })
 }
 
-fn unknown_keys(table: &Table, known: &[&str], owner: &str, list: &str) -> Result<(), Error> {
+fn unknown_keys(table: &Table, known: &[&str], owner: &str) -> Result<(), Error> {
     match table.keys().find(|key| !known.contains(&key.as_str())) {
         None => Ok(()),
-        Some(key) => Err(Error::new(format!(
-            "{owner} has no key called \"{key}\". {list} {}.",
-            and_list(known)
+        Some(key) => Err(Error::new(trf!(
+            "themes.unknown_key",
+            owner,
+            key,
+            keys = and_list(known),
         ))),
     }
 }
@@ -266,14 +252,16 @@ fn and_list(words: &[&str]) -> String {
     match words {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => trf!("common.and", first = rest.join(", "), last),
     }
 }
 
 fn wrong(key: &str, value: &Value, allowed: &str) -> Error {
-    Error::new(format!(
-        "{key} is {}, but it must be {allowed}.",
-        value.to_string().trim()
+    Error::new(trf!(
+        "themes.wrong_value",
+        key,
+        value = value.to_string().trim(),
+        allowed,
     ))
 }
 
@@ -292,7 +280,7 @@ fn ranged(key: &str, value: &Value, max: f32) -> Result<f32, Error> {
         None => Err(wrong(
             key,
             value,
-            &format!("a number from 0 to {}", short(max)),
+            &trf!("themes.allowed_range", max = short(max)),
         )),
     }
 }
@@ -553,10 +541,9 @@ pub fn load_dir(dir: &Path) -> Loaded {
     let mut owners: Vec<(String, PathBuf)> = Vec::new();
     for path in theme_files(dir) {
         let def = std::fs::read(&path)
-            .map_err(|error| Error::new(format!("Lumen could not read this file: {error}.")))
+            .map_err(|error| Error::new(trf!("themes.unreadable", error)))
             .and_then(|bytes| {
-                String::from_utf8(bytes)
-                    .map_err(|_| Error::new("The file is not UTF-8 text. Save it as UTF-8."))
+                String::from_utf8(bytes).map_err(|_| Error::new(tr("themes.not_utf8")))
             })
             .and_then(|source| parse(&source));
         let def = match def {
@@ -570,27 +557,21 @@ pub fn load_dir(dir: &Path) -> Loaded {
             }
         };
         let clash = if def.name.eq_ignore_ascii_case(super::OWN_THEME) {
-            Some(format!(
-                "The name \"{}\" is the one Lumen gives the theme you make in Settings. Give this theme another name.",
-                def.name
-            ))
+            Some(trf!("themes.name_own", name = def.name))
         } else if presets
             .iter()
             .any(|preset| preset.name.eq_ignore_ascii_case(&def.name))
         {
-            Some(format!(
-                "The name \"{}\" belongs to a built-in theme. Give this theme another name.",
-                def.name
-            ))
+            Some(trf!("themes.name_preset", name = def.name))
         } else {
             owners
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case(&def.name))
                 .map(|(_, other)| {
-                    format!(
-                        "The name \"{}\" is already used by {}. Give one of them another name.",
-                        def.name,
-                        other.file_name().unwrap_or_default().to_string_lossy()
+                    trf!(
+                        "themes.name_used",
+                        name = def.name,
+                        file = other.file_name().unwrap_or_default().to_string_lossy(),
                     )
                 })
         };
@@ -625,6 +606,8 @@ fn stamps(dir: &Path) -> Vec<Stamp> {
 pub struct Watch {
     dir: PathBuf,
     seen: Vec<Stamp>,
+    /// The language the problems were written in. Another one reads the folder again.
+    language: &'static str,
     last: Option<f64>,
     background: Option<std::sync::Arc<std::sync::Mutex<Option<Loaded>>>>,
 }
@@ -639,6 +622,7 @@ impl Watch {
         Watch {
             dir,
             seen,
+            language: crate::i18n::code(),
             last: None,
             background: None,
         }
@@ -652,12 +636,12 @@ impl Watch {
         }
         let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
         let dir = self.dir.clone();
-        let mut seen = self.seen.clone();
+        let mut seen = (self.language, self.seen.clone());
         let out = slot.clone();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                let next = stamps(&dir);
+                let next = (crate::i18n::code(), stamps(&dir));
                 if next != seen {
                     seen = next;
                     let loaded = load_dir(&dir);
@@ -693,10 +677,12 @@ impl Watch {
         }
         self.last = Some(now);
         let seen = stamps(&self.dir);
-        if seen == self.seen {
+        let language = crate::i18n::code();
+        if seen == self.seen && language == self.language {
             return None;
         }
         self.seen = seen;
+        self.language = language;
         Some(load_dir(&self.dir))
     }
 }
@@ -1224,7 +1210,7 @@ depth = 0.150
         let roles = err("name = \"T\"\n[roles]\ndnager = \"#fff\"");
         assert!(
             roles.starts_with(
-                "roles has no key called \"dnager\". The roles are sunken, bg, surface-1,"
+                "roles has no key called \"dnager\". Its keys are sunken, bg, surface-1,"
             ),
             "{roles}"
         );
@@ -1241,6 +1227,27 @@ depth = 0.150
         assert!(syntax.starts_with("Line 3 is not valid TOML: "), "{syntax}");
         assert!(syntax.ends_with("Check the quotes, the equals sign and the brackets."));
         assert!(err("name = \"T\"\nname = \"U\"").starts_with("Line 2 is not valid TOML: "));
+    }
+
+    #[test]
+    fn errors_speak_the_language_of_the_window() {
+        crate::i18n::set("de");
+        assert_eq!(
+            err("name = \"T\"\ndepth = 0.4"),
+            "depth ist 0.4. Möglich ist nur eine Zahl von 0 bis 0.25."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = { tnt = 0.01 }"),
+            "neutral kennt „tnt“ nicht. Möglich sind hue und tint."
+        );
+        assert_eq!(
+            err("name = \"T\"\naccent = 5"),
+            "accent ist 5. Möglich ist nur \"server\" oder eine Farbe wie \"#ef4444\", \"#e44\" oder \"oklch(0.87 0.105 92)\"."
+        );
+        assert_eq!(
+            err("name = \"T\"\nneutral = 1"),
+            "neutral ist 1. Möglich ist nur eine Tabelle wie { hue = \"accent\", tint = 0.008 }."
+        );
     }
 
     #[test]
@@ -1340,9 +1347,16 @@ depth = 0.150
         assert_eq!(loaded.themes.len(), 1);
         assert_eq!(watch.poll(8.0), None);
 
+        std::fs::write(dir.0.join("c.toml"), "name = \"Cee\"\ndepth = 4").unwrap();
+        let english = watch.poll(8.0 + Watch::INTERVAL).expect("a broken file");
+        crate::i18n::set("de");
+        let german = watch.poll(10.0).expect("another language");
+        assert_ne!(english.problems[0].message, german.problems[0].message);
+        assert_eq!(watch.poll(11.0), None);
+
         std::fs::remove_dir_all(&dir.0).unwrap();
-        assert_eq!(watch.poll(9.0), Some(Loaded::default()), "the folder went");
-        assert_eq!(watch.poll(10.0), None);
+        assert_eq!(watch.poll(12.0), Some(Loaded::default()), "the folder went");
+        assert_eq!(watch.poll(13.0), None);
     }
 
     #[test]

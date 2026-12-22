@@ -45,6 +45,8 @@ sign_out = "Sign out"
 sign_in = "Sign in"
 close = "Close"
 notifications = "Notifications"
+loading = "Loading"
+and = "{first} and {last}"
 
 [header]
 unread = "Notifications, {count} unread"
@@ -205,7 +207,6 @@ scroll_on = "Scroll on"
 
 [library]
 play_hint = "Press P to play."
-and = "{first} and {last}"
 clear_filters = "Clear filters"
 no_match = "Nothing in {library} matches {filters}"
 no_match_help = "Clear the filters to see everything, or change one of them in the bar above."
@@ -470,6 +471,31 @@ accent_colour = "Accent colour"
 [themes]
 name_taken = "Choose a unique theme name. That name is already in use."
 save_failed = "Could not save theme. {error}"
+bad_line = "Line {line} is not valid TOML: {reason}. Check the quotes, the equals sign and the brackets."
+bad_toml = "The file is not valid TOML: {reason}."
+family = "A theme with variants"
+theme = "The theme"
+no_variants = "Add at least one [[variants]] table with a name and mode."
+variant_table = "Each variant must be a [[variants]] table."
+variant_mode = "Variant {number} needs a light or dark mode."
+variant_error = "Variant {number}. {error}"
+variant_twice = "Two variants are named {name}. Give each a unique name."
+no_name = "The theme has no name. Add a line such as name = \"My theme\"."
+unknown_key = "{owner} has no key called \"{key}\". Its keys are {keys}."
+wrong_value = "{key} is {value}, but it must be {allowed}."
+allowed_name = "a word in quotes, such as \"My theme\""
+allowed_mode = "\"dark\" or \"light\""
+allowed_colour = "a colour such as {first} or {last}"
+allowed_accent = "\"server\" or {colour}"
+allowed_neutral = "a table such as {example}"
+allowed_hue = "\"accent\" or a number of degrees from 0 to 360"
+allowed_range = "a number from 0 to {max}"
+allowed_roles = "a table such as [roles] with lines like danger = \"#ff8a70\""
+unreadable = "Lumen could not read this file: {error}."
+not_utf8 = "The file is not UTF-8 text. Save it as UTF-8."
+name_own = "The name \"{name}\" is the one Lumen gives the theme you make in Settings. Give this theme another name."
+name_preset = "The name \"{name}\" belongs to a built-in theme. Give this theme another name."
+name_used = "The name \"{name}\" is already used by {file}. Give one of them another name."
 
 # Settings, Shortcuts.
 [shortcuts]
@@ -642,6 +668,9 @@ refused = "Silo could not play this title. {reason}"
 stream_format = "Silo selected an unsupported stream format."
 stream_auth = "Silo requested an unsupported stream authentication method."
 subtitle_format = "Silo sent a subtitle format Lumen cannot display."
+renderer = "Could not start the video renderer."
+audio_missing = "The planned audio track is missing."
+subtitle_missing = "The planned embedded subtitle is missing."
 
 # What went wrong between Lumen and the server.
 [server_error]

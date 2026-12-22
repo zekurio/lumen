@@ -44,6 +44,8 @@ sign_out = "Abmelden"
 sign_in = "Anmelden"
 close = "Schließen"
 notifications = "Mitteilungen"
+loading = "Lädt"
+and = "{first} und {last}"
 
 [header]
 unread = "Mitteilungen, {count} ungelesen"
@@ -204,7 +206,6 @@ scroll_on = "Weiterblättern"
 
 [library]
 play_hint = "P zum Abspielen."
-and = "{first} und {last}"
 clear_filters = "Filter löschen"
 no_match = "Nichts in {library} passt zu {filters}"
 no_match_help = "Lösch die Filter, um alles zu sehen, oder ändere oben einen davon."
@@ -469,6 +470,31 @@ accent_colour = "Akzentfarbe"
 [themes]
 name_taken = "Den Namen gibt es schon. Nimm einen anderen."
 save_failed = "Das Design ließ sich nicht speichern. {error}"
+bad_line = "Zeile {line} ist kein gültiges TOML: {reason}. Schau dir Anführungszeichen, Gleichheitszeichen und Klammern an."
+bad_toml = "Die Datei ist kein gültiges TOML: {reason}."
+family = "Ein Design mit Varianten"
+theme = "Das Design"
+no_variants = "Es braucht mindestens eine [[variants]]-Tabelle mit Name und Modus."
+variant_table = "Jede Variante muss eine [[variants]]-Tabelle sein."
+variant_mode = "Variante {number} braucht einen Modus, hell oder dunkel: mode = \"light\" oder mode = \"dark\"."
+variant_error = "Variante {number}. {error}"
+variant_twice = "Zwei Varianten heißen {name}. Gib jeder einen eigenen Namen."
+no_name = "Das Design hat keinen Namen. Schreib zum Beispiel name = \"Mein Design\" dazu."
+unknown_key = "{owner} kennt „{key}“ nicht. Möglich sind {keys}."
+wrong_value = "{key} ist {value}. Möglich ist nur {allowed}."
+allowed_name = "ein Name in Anführungszeichen, etwa \"Mein Design\""
+allowed_mode = "\"dark\" oder \"light\""
+allowed_colour = "eine Farbe wie {first} oder {last}"
+allowed_accent = "\"server\" oder {colour}"
+allowed_neutral = "eine Tabelle wie {example}"
+allowed_hue = "\"accent\" oder eine Gradzahl von 0 bis 360"
+allowed_range = "eine Zahl von 0 bis {max}"
+allowed_roles = "eine Tabelle wie [roles] mit Zeilen wie danger = \"#ff8a70\""
+unreadable = "Lumen kann die Datei nicht lesen: {error}."
+not_utf8 = "Die Datei ist kein UTF-8-Text. Speicher sie als UTF-8."
+name_own = "„{name}“ heißt schon das Design, das du in den Einstellungen baust. Nimm einen anderen Namen."
+name_preset = "„{name}“ heißt schon ein eingebautes Design. Nimm einen anderen Namen."
+name_used = "„{name}“ heißt schon das Design in {file}. Gib einem davon einen anderen Namen."
 
 # Settings, Shortcuts.
 [shortcuts]
@@ -641,6 +667,9 @@ refused = "Silo konnte den Titel nicht abspielen. {reason}"
 stream_format = "Silo hat ein Streamformat gewählt, das Lumen nicht kann."
 stream_auth = "Silo will eine Stream-Anmeldung, die Lumen nicht kann."
 subtitle_format = "Silo hat ein Untertitelformat geschickt, das Lumen nicht anzeigen kann."
+renderer = "Das Video ließ sich nicht starten."
+audio_missing = "Die geplante Tonspur fehlt."
+subtitle_missing = "Der geplante Untertitel fehlt."
 
 # What went wrong between Lumen and the server.
 [server_error]
