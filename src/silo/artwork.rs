@@ -832,6 +832,13 @@ mod tests {
             Some(home.join(".cache").join("lumen"))
         );
         assert_eq!(resolve_cache_root(None, None, true), None);
+
+        // The folder keeps its name in every language of the window.
+        crate::i18n::set("de");
+        assert_eq!(
+            resolve_cache_root(None, Some(home.clone()), true),
+            Some(home.join("Library").join("Caches").join(crate::ID))
+        );
     }
 
     #[test]
