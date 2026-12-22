@@ -60,6 +60,10 @@ render_target() {
             local scene=${name%:small}
             snap "$out/$scene-small.png" --scene "$scene" --size "$small"
             ;;
+        *-scrolled)
+            # These scroll once they open, and the header fades to its solid ground.
+            snap "$out/$name.png" --scene "$name" --at 1
+            ;;
         *)
             snap "$out/$name.png" --scene "$name"
             ;;

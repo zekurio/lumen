@@ -40,6 +40,17 @@ fn shown(rt: &Runtime<State>, key: &str) -> bool {
     rt.find(key).is_some()
 }
 
+/// The pinned strip is always there. It takes the pointer and shows only once it takes over.
+fn pinned(rt: &Runtime<State>) -> bool {
+    let strip = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some("detail-pinned"))
+        .expect("the strip is always there");
+    assert_eq!(strip.inert, !rt.state.shell.scrolled);
+    !strip.inert
+}
+
 /// The number of the season the page shows.
 fn shown_season(rt: &Runtime<State>) -> Option<u32> {
     super::target(&rt.state)
@@ -295,12 +306,9 @@ fn pinned_actions_take_over_when_the_main_actions_reach_the_header() {
         let mut rt = runtime_at(Route::Detail(TIDEWATER.into()), size);
         let header = crate::theme::tok::size::HEADER;
         let y = rt.presented("detail-play").unwrap().0[1];
-        assert!(!shown(&rt, "detail-pinned"));
+        assert!(!pinned(&rt));
         scroll_to(&mut rt, y - header - 5.);
-        assert!(
-            !shown(&rt, "detail-pinned"),
-            "button still visible at {size:?}"
-        );
+        assert!(!pinned(&rt), "button still visible at {size:?}");
         scroll_to(&mut rt, y - header + 5.);
         let [x, top, w, h] = rt
             .presented("detail-pinned")
@@ -330,7 +338,7 @@ fn pinned_actions_take_over_when_the_main_actions_reach_the_header() {
         for _ in 0..45 {
             rt.frame(1. / 60.);
         }
-        assert!(!shown(&rt, "detail-pinned"));
+        assert!(!pinned(&rt));
         assert_eq!(shown_season(&rt), Some(2));
         scroll_to(&mut rt, 550.);
         click(&mut rt, "detail-pinned-play");

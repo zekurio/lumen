@@ -16,7 +16,7 @@ use crate::ui::{font, icons, kit};
 /// What a shelf's "See all" does.
 pub type Action = Rc<dyn Fn(&mut State, &mut Tx)>;
 
-/// Room around the tiles inside the scrolling row, so the hover ring, the 2% scale and the
+/// Room around the tiles inside the scrolling row, so the hover ring, the grown artwork and the
 /// focus ring are not clipped by the viewport.
 const BLEED: f32 = 6.0;
 

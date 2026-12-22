@@ -11,33 +11,70 @@ use crate::theme::tok::space;
 pub const COL_GAP: f32 = space::S4;
 /// The gap between rows. Captions sit under the posters, so rows stand further apart.
 pub const ROW_GAP: f32 = space::S4;
-/// The poster width the library aims for.
+/// A poster's width where nothing sets one.
 pub const POSTER_W: f32 = 164.;
 /// Reserve up to two title lines and a line for metadata in the virtual grid.
 pub const CAPTION_H: f32 = super::caption::HEIGHT;
+
+/// The poster width every page aims for in a window this wide. It only ever grows with the
+/// window, so a wider one shows more posters, not smaller ones.
+pub fn poster_target(window_w: f32) -> f32 {
+    let room = ((window_w - 640.0) / (1200.0 - 640.0)).clamp(0.0, 1.0);
+    140.0 + room * (192.0 - 140.0)
+}
 
 /// How a width divides into columns.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Columns {
     pub count: usize,
-    /// Each tile's width. Tiles stretch from `min` so the row fills the width exactly.
+    /// Each tile's width. Tiles stretch or shrink so the row fills the width exactly.
     pub tile: f32,
 }
 
-/// As many columns of at least `min` points as fit `width`, with `COL_GAP` between them.
-pub fn columns(width: f32, min: f32) -> Columns {
-    let count = (((width + COL_GAP) / (min + COL_GAP)).floor() as usize).max(1);
-    let tile = (width - COL_GAP * (count - 1) as f32) / count as f32;
+/// A row of tiles `tile` points wide on average, `gap` apart. The width is seldom a whole
+/// number when tiles fill a row, but each tile has to start and end on a whole point: a picture
+/// with an edge between two pixels is blurred, or moves when it grows under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lane {
+    pub tile: f32,
+    pub gap: f32,
+}
+
+impl Lane {
+    /// Fills `width` with as many tiles as come closest to `target` points wide.
+    pub fn fill(width: f32, target: f32, gap: f32) -> Self {
+        let count = ((width + gap) / (target + gap)).round().max(1.0);
+        Lane {
+            tile: ((width + gap) / count - gap).max(1.0),
+            gap,
+        }
+    }
+
+    /// How many tiles fit `width`.
+    pub fn count(self, width: f32) -> usize {
+        ((width + self.gap) / (self.tile + self.gap)).round() as usize
+    }
+
+    /// The width of tile `i`, in whole points. The row as a whole keeps its length.
+    pub fn width(self, i: usize) -> f32 {
+        let start = |i: usize| (i as f32 * (self.tile + self.gap)).round();
+        start(i + 1) - start(i) - self.gap
+    }
+}
+
+/// The columns that fill `width` with tiles closest to `target` points wide.
+pub fn columns(width: f32, target: f32) -> Columns {
+    let lane = Lane::fill(width, target, COL_GAP);
     Columns {
-        count,
-        tile: tile.max(1.0),
+        count: lane.count(width).max(1),
+        tile: lane.tile,
     }
 }
 
 /// A grid of a few dozen tiles, built at once. `width` is the width it fills, usually the
 /// window less two margins. `tile` builds tile `i` at the width it is given.
-pub fn grid(width: f32, min: f32, count: usize, tile: impl Fn(usize, f32) -> El) -> El {
-    let cols = columns(width, min);
+pub fn grid(width: f32, target: f32, count: usize, tile: impl Fn(usize, f32) -> El) -> El {
+    let cols = columns(width, target);
     let mut grid = col().w(width).gap(ROW_GAP);
     let mut i = 0;
     while i < count {

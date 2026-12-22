@@ -11,7 +11,7 @@ use crate::app::{Route, State};
 use crate::i18n::tr;
 use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
 use crate::theme::{Theme, tok::space};
-use crate::ui::kit::tile::{self, Mark, Shape, Shelf, Tile};
+use crate::ui::kit::tile::{self, Lane, Mark, Shape, Shelf, Tile};
 use crate::ui::screens::cards;
 
 use super::layout::Metrics;
@@ -27,7 +27,7 @@ fn is_queue(kind: &SectionType) -> bool {
 }
 
 /// Omit a Featured row that would merely repeat the hero. A queue of
-/// playable stills shares the hero's dark backdrop through its lower edge.
+/// playable stills shares the hero's ground through its lower edge.
 /// Keeps the opening shelf mounted under the hero and virtualises the rest so
 /// long Home layouts only lay out the shelves near the viewport.
 pub fn shelves(
@@ -53,7 +53,8 @@ pub fn shelves(
 
     let mut out = Vec::with_capacity(3);
 
-    // Shelf 0 blends directly into the hero's ink backdrop and stays mounted.
+    // Shelf 0 blends directly into the hero's ground and stays mounted.
+    let ground = t.hero().bg;
     let first = &sections[0];
     let first_queue = is_queue(&first.section.section_type);
     let first_layout = if first_queue {
@@ -72,21 +73,21 @@ pub fn shelves(
     if first_queue {
         out.push(
             first_row
-                .fill(t.ink)
+                .fill(ground)
                 .pb(if m.short { space::S2 } else { space::S5 }),
         );
-        // The captions sit on ink too, so the page's colour fades in below them, across the
-        // gap to the next shelf. Ending the ink there instead draws a line across the page.
+        // The captions sit on the hero's ground too, so the page's colour fades in below them,
+        // across the gap to the next shelf. Ending the ground there draws a line across the page.
         out.push(
             el().w_full()
                 .h(m.section_gap)
-                .linear_gradient(std::f32::consts::PI, [(0., t.ink), (1., t.bg)])
+                .linear_gradient(std::f32::consts::PI, [(0., ground), (1., t.bg)])
                 .a11y_hidden(),
         );
     } else {
         out.push(first_row.linear_gradient(
             std::f32::consts::PI,
-            [(0., t.ink), (0.20, t.ink), (0.66, t.bg), (1., t.bg)],
+            [(0., ground), (0.20, ground), (0.66, t.bg), (1., t.bg)],
         ));
     }
 
@@ -216,47 +217,30 @@ fn shelf(
 ) -> El {
     let key = shelf_key(&section.section.id);
     let queue = is_queue(&section.section.section_type);
-    let tile_w = if queue { m.still_w } else { m.poster_w };
+    let lane = if queue { m.stills() } else { m.posters() };
     let v = version(section, m, first, theme_rev);
     memo(key.clone(), (v, paging), || {
         // The first shelf's heading sits on the hero's picture.
-        let night;
-        let head_theme = if first {
-            night = Theme {
-                fg: t.on_ink,
-                fg_2: t.on_ink_2,
-                fg_3: t.on_ink_2,
-                line: t.on_ink.alpha(0.14),
-                line_2: t.on_ink.alpha(0.22),
-                fg_4: t.on_ink.alpha(0.36),
-                surface_1: t.on_ink.alpha(0.07),
-                surface_2: t.on_ink.alpha(0.14),
-                surface_3: t.on_ink.alpha(0.22),
-                ..*t
-            };
-            &night
-        } else {
-            t
-        };
-        // The play queue sits entirely over ink. Its hover ring must
-        // stay visible even when the library uses a light palette.
+        let night = t.hero();
+        let head_theme = if first { &night } else { t };
+        // The play queue sits entirely on the hero's ground.
         let tile_theme = if queue { head_theme } else { t };
         if first {
-            let visible = ((m.width - 2. * m.margin + m.gap) / (tile_w + m.gap)).round() as usize;
-            for item in section.items.iter().take(visible) {
+            let visible =
+                ((m.width - 2. * m.margin + m.gap) / (lane.tile + lane.gap)).round() as usize;
+            for (i, item) in section.items.iter().take(visible).enumerate() {
                 let (picture, shape) = if queue {
                     (item.still.as_ref().unwrap_or(&item.backdrop), Shape::Still)
                 } else {
                     (&item.poster, Shape::Poster)
                 };
-                picture.prioritize(t, tile_w, shape.height(tile_w));
+                picture.prioritize(t, lane.width(i), shape.height(lane.tile));
             }
         }
-        let tiles = section
-            .items
-            .iter()
-            .enumerate()
-            .map(|(i, item)| tile(c, item, queue, tile_theme, m, &format!("{key}-{i}")));
+        let tiles =
+            section.items.iter().enumerate().map(|(i, item)| {
+                tile(c, item, queue, tile_theme, (lane, i), &format!("{key}-{i}"))
+            });
         let mut shelf = Shelf::new(&key, &section.section.heading())
             .compact(m.compact)
             .paging(paging)
@@ -269,7 +253,14 @@ fn shelf(
     })
 }
 
-fn tile(c: &Catalog, item: &Item, queue: bool, t: &Theme, m: &Metrics, key: &str) -> El {
+fn tile(
+    c: &Catalog,
+    item: &Item,
+    queue: bool,
+    t: &Theme,
+    (lane, i): (Lane, usize),
+    key: &str,
+) -> El {
     let tile = if queue {
         let picture = item.still.clone().unwrap_or_else(|| item.backdrop.clone());
         let meta = item
@@ -285,10 +276,10 @@ fn tile(c: &Catalog, item: &Item, queue: bool, t: &Theme, m: &Metrics, key: &str
             .unwrap_or_default();
         Tile::still(picture, item.heading())
             .queue(status)
-            .width(m.still_w)
+            .lane(lane, i)
             .meta(meta)
     } else {
-        return poster(c, item, t, m.poster_w, key);
+        return poster(c, item, t, (lane, i), key);
     };
     cards::build(
         tile.progress(item.progress()).mark(mark(item)),
@@ -303,7 +294,7 @@ pub(in crate::ui::screens) fn poster(
     c: &Catalog,
     item: &Item,
     t: &Theme,
-    width: f32,
+    (lane, i): (Lane, usize),
     key: &str,
 ) -> El {
     let tile = match item.kind {
@@ -317,7 +308,7 @@ pub(in crate::ui::screens) fn poster(
         _ => item.year.map(|y| y.to_string()),
     };
     cards::build(
-        tile.width(width)
+        tile.lane(lane, i)
             .meta(meta)
             .progress(item.progress())
             .mark(mark(item)),

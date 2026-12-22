@@ -51,7 +51,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .child(
             col()
                 .w_full()
-                .fill(t.ink)
+                .fill(t.hero().bg)
                 .pb(m.section_gap)
                 .child(hero::art(s, hero, t, &m, rev))
                 .child(hero::copy(s, hero, t, &m, rev, cx)),

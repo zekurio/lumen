@@ -159,12 +159,12 @@ fn over_art(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                         } else {
                             font::DISPLAY_XL
                         })
-                        .color(t.on_ink),
+                        .color(t.hero().fg),
                 )
                 .child(
                     text("Season 2, episode 7  The Breakwater")
                         .font(font::HEAD_S)
-                        .color(t.on_ink_2),
+                        .color(t.hero().fg_2),
                 ),
         )
         .a11y_hidden();

@@ -25,7 +25,8 @@ pub(super) enum Layout {
     Pinned,
 }
 
-/// Both rows resolve the same episode and use the same catalogue mutations.
+/// Both rows resolve the same episode and use the same catalogue mutations. The full row takes
+/// the colours of [`Theme::hero`], which are the page's own in a light theme.
 pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> El {
     let item = target.item;
     let pinned = layout == Layout::Pinned;
@@ -62,14 +63,14 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     let watchlist = if layout == Layout::Full {
         Button::new(watchlist_label)
             .size(size)
-            .on_art(true)
+            .on_art(t.dark)
             .icon(glyph)
             .build(t)
     } else {
         IconButton::new(glyph, watchlist_label)
             .size(size)
             .tonal(!pinned)
-            .on_art(!pinned)
+            .on_art(!pinned && t.dark)
             .on(listed)
             .build(t)
     }
@@ -88,7 +89,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     )
     .size(size)
     .tonal(!pinned)
-    .on_art(!pinned)
+    .on_art(!pinned && t.dark)
     .on(fav)
     .build(t)
     .key(format!("{prefix}-favourite"))
@@ -117,7 +118,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     )
     .lg()
     .tonal(true)
-    .on_art(true)
+    .on_art(t.dark)
     .on(watched)
     .build(t)
     .key("detail-watched")
@@ -129,7 +130,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
         IconButton::new(&icons::MORE, tr("common.more"))
             .lg()
             .tonal(true)
-            .on_art(true)
+            .on_art(t.dark)
             .build(t),
         MORE_MENU,
         open,

@@ -6,22 +6,37 @@ use rune::{Color, El, el};
 use crate::theme::{Theme, tok::radius, tok::space};
 use crate::ui::kit;
 
+/// The rail over artwork, whatever the theme.
+fn pane() -> Color {
+    Color::WHITE.alpha(0.26)
+}
+
 /// A 3 point bar, `fraction` of it played. It fills the width it is given.
 pub fn progress(t: &Theme, fraction: f32) -> El {
-    track(t, fraction, 3.)
+    track(t, fraction, 3., pane())
+}
+
+/// The same bar beside the words on a hero.
+pub fn on_hero(t: &Theme, fraction: f32) -> El {
+    track(t, fraction, 3., hero_rail(t))
 }
 
 /// The more prominent position indicator next to the time remaining on Home.
 pub fn timeline(t: &Theme, fraction: f32) -> El {
-    track(t, fraction, 5.)
+    track(t, fraction, 5., hero_rail(t))
 }
 
-fn track(t: &Theme, fraction: f32, height: f32) -> El {
+/// White would vanish on the pale ground of a light hero.
+fn hero_rail(t: &Theme) -> Color {
+    if t.dark { pane() } else { t.line_2 }
+}
+
+fn track(t: &Theme, fraction: f32, height: f32, rail: Color) -> El {
     let fraction = fraction.clamp(0.0, 1.0);
     el().h(height)
         .w_full()
         .radius(radius::FULL)
-        .fill(Color::WHITE.alpha(0.26))
+        .fill(rail)
         .clip_rounded(radius::FULL)
         .role("progressbar")
         .range_value(f64::from(fraction), 0.0, 1.0)

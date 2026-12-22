@@ -4,6 +4,7 @@
 use rune::{Anim, El, TextStyle, col, el, icon, row, text};
 
 use super::caption;
+use super::grid::Lane;
 use super::mark::{Mark, seen};
 use crate::i18n::trf;
 use crate::theme::{
@@ -54,6 +55,9 @@ pub enum Pose {
 const INSET: f32 = 8.;
 /// The hover ring's width, outside the artwork.
 const RING: f32 = 1.0;
+/// How far each side of the artwork moves out under the pointer. In whole points, so the grown
+/// edges are as sharp as the ones at rest.
+const GROW: f32 = 2.0;
 /// The play button in the middle of the artwork.
 const PLAY: f32 = 44.;
 
@@ -70,6 +74,7 @@ pub struct Tile {
     picture: Picture,
     shape: Shape,
     width: f32,
+    height: f32,
     title: String,
     meta: Option<String>,
     progress: Option<f32>,
@@ -85,14 +90,16 @@ impl Tile {
     /// A tile of `shape` showing `picture`. `title` is what the caption shows and what a screen
     /// reader says.
     pub fn new(shape: Shape, picture: Picture, title: &str) -> Self {
+        let width = match shape {
+            Shape::Poster => super::POSTER_W,
+            Shape::Still => 216.0,
+            Shape::Square => 160.0,
+        };
         Tile {
             picture,
             shape,
-            width: match shape {
-                Shape::Poster => super::POSTER_W,
-                Shape::Still => 216.0,
-                Shape::Square => 160.0,
-            },
+            width,
+            height: shape.height(width),
             title: title.to_owned(),
             meta: None,
             progress: None,
@@ -120,6 +127,14 @@ impl Tile {
     /// The width in points. The height follows from the shape.
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self.height = self.shape.height(width);
+        self
+    }
+
+    /// Tile `i` of a row. The row's tiles differ by up to a point in width and share a height.
+    pub fn lane(mut self, lane: Lane, i: usize) -> Self {
+        self.width = lane.width(i);
+        self.height = self.shape.height(lane.tile);
         self
     }
 
@@ -202,7 +217,7 @@ impl Tile {
 
     pub fn build(self, t: &Theme) -> El {
         let w = self.width;
-        let h = self.shape.height(w);
+        let h = self.height;
         let label = self.spoken();
         let hovered = self.pose == Pose::Hovered;
 
@@ -276,10 +291,16 @@ impl Tile {
             .child(ring)
             .focus_ring(2.0, 2.0, t.accent_text)
             .focus_ring_radius(radius::R3 + 4.0);
+        // Rune rounds each edge to a pixel by itself, and lets go of the rounding while a scale
+        // moves. Growing by a few pixels, the picture would drift off its centre and settle again
+        // a moment after it stopped. A tile lies on whole points, so it is sharp without the
+        // rounding. On a display with a fractional scale it isn't, and keeps it.
+        art = art.pixel_snap(t.scale.fract() != 0.0);
+        let grown = 1.0 + 2.0 * GROW / w;
         art = if hovered {
-            art.scale(1.012)
+            art.scale(grown)
         } else {
-            art.group_scale(1.012)
+            art.group_scale(grown)
         };
         if self.pose == Pose::Focused {
             art = art.outline(2.0, 2.0, t.accent_text);
@@ -387,7 +408,7 @@ fn reveal(
             ],
         )
         .a11y_hidden();
-    let play = play.map(|b| b.absolute((w - PLAY) / 2., (h - PLAY) / 2.));
+    let play = play.map(|b| b.absolute(((w - PLAY) / 2.).round(), ((h - PLAY) / 2.).round()));
     let more = more.map(|b| b.absolute(w - 46., h - 48.));
     std::iter::once(shade)
         .chain(play)
@@ -412,4 +433,80 @@ pub fn card(t: &Theme, body: El) -> El {
         .border(1.0, t.line)
         .clip_rounded(radius::R3)
         .child(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    const SHAPES: [(Shape, f32); 2] = [(Shape::Poster, 189.), (Shape::Still, 395.)];
+
+    fn view(&(shape, w): &(Shape, f32), _: &mut rune::Cx<(Shape, f32)>) -> El {
+        let t = crate::theme::derive(rune::hex("#ef4444").unwrap(), 25., 0.008, 0.15, true);
+        el().size(800., 600.).child(
+            el().absolute(41., 40.).child(
+                Tile::new(shape, Picture::still("Die Wache"), "Die Wache")
+                    .width(w)
+                    .caption(false)
+                    .build(&t)
+                    .key("tile"),
+            ),
+        )
+    }
+
+    /// The edges of the picture as each frame draws them, as the pointer enters and leaves.
+    fn hovered(shape: Shape, w: f32, scale: f32) -> Vec<[f32; 4]> {
+        let env = Env {
+            scale,
+            ..Env::default()
+        };
+        let mut rt = Runtime::new((shape, w), view, (800., 600.), env);
+        (0..80)
+            .map(|frame| {
+                match frame {
+                    10 => rt.pointer_move(60., 60.),
+                    45 => rt.pointer_move(790., 590.),
+                    _ => {}
+                }
+                rt.frame(1. / 60.);
+                let drawn = rt.instances().iter();
+                let [x, y, dx, dy] = drawn
+                    .map(|i| i.rect)
+                    .find(|r| r[2] >= w * scale)
+                    .expect("the picture is drawn");
+                [x, y, x + dx, y + dy]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_picture_grows_and_shrinks_about_a_centre_that_stays_put() {
+        for scale in [1., 2.] {
+            for (shape, w) in SHAPES {
+                let frames = hovered(shape, w, scale);
+                let rest = frames[5];
+                assert_eq!(rest.map(f32::fract), [0.; 4], "sharp at rest");
+                for f in &frames {
+                    for a in 0..2 {
+                        let off = (f[a] + f[a + 2] - rest[a] - rest[a + 2]) / 2.;
+                        assert!(
+                            off.abs() < 0.02,
+                            "{shape:?} at {scale}: {f:?}, rest {rest:?}"
+                        );
+                    }
+                }
+                // Out and back once each, with no second move once it has arrived.
+                let widths: Vec<f32> = frames.iter().map(|f| f[2] - f[0]).collect();
+                let grow = |w: &[f32]| w.windows(2).all(|w| w[1] >= w[0] - 0.01);
+                assert!(grow(&widths[..45]), "{widths:?}");
+                assert!(grow(
+                    &widths[45..].iter().rev().copied().collect::<Vec<_>>()
+                ));
+                let full = widths[44] - widths[5];
+                assert!((full - 2. * GROW * scale).abs() < 0.05, "grew by {full}");
+                assert_eq!(widths[79], widths[5]);
+            }
+        }
+    }
 }

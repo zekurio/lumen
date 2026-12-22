@@ -479,6 +479,52 @@ fn native_trailing_chrome_insets_hide_custom_buttons_and_clear_header_controls()
 }
 
 #[test]
+fn the_solid_ground_follows_the_scroll() {
+    use super::Fade;
+    assert_eq!(Fade::at(0.0), (0.0, 0.0));
+    assert_eq!(Fade::at(1.0), (1.0, 1.0));
+    let mut last = (0.0, 0.0);
+    for i in 0..=300 {
+        let now = Fade::at(i as f32 / 300.0);
+        for step in [now.0 - last.0, now.1 - last.1] {
+            assert!((0.0..0.02).contains(&step), "jumped at {i}");
+        }
+        last = now;
+    }
+}
+
+#[test]
+fn the_grounds_trade_places_while_the_hero_scrolls_under_the_bar() {
+    let mut rt = runtime_at(1280.0, |s| {
+        crate::ui::shell::SCENES
+            .iter()
+            .find(|(name, _)| *name == "header-over-art")
+            .expect("scene")
+            .1(s)
+    });
+    let shown = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .expect("the ground is always there")
+            .opacity
+    };
+    let mut at = |y: f32| {
+        rt.update(|_, tx| tx.scroll_to_instant(super::SCROLL_KEY, 0.0, y));
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+        ["header-solid", "header-line", "header-clear"].map(|key| shown(&rt, key))
+    };
+    assert_eq!(at(0.0), [0.0, 0.0, 1.0]);
+    let [solid, line, scrim] = at(100.0);
+    assert!((0.1..0.9).contains(&solid), "{solid}");
+    assert_eq!([line, scrim], [0.0, 1.0]);
+    assert_eq!(at(360.0), [1.0, 1.0, 0.0]);
+    assert_eq!(at(0.0), [0.0, 0.0, 1.0]);
+}
+
+#[test]
 fn a_clear_bar_turns_solid_once_the_hero_scrolls_away() {
     let mut rt = runtime_at(1280.0, |s| {
         crate::ui::shell::SCENES

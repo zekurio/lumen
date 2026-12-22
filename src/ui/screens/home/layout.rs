@@ -4,6 +4,7 @@ use rune::TextStyle;
 
 use crate::theme::tok::{size, space};
 use crate::ui::font;
+use crate::ui::kit::tile::{Lane, poster_target};
 use crate::ui::shell;
 
 /// Everything on Home that changes with the window.
@@ -29,7 +30,6 @@ pub struct Metrics {
     pub section_gap: f32,
     pub gap: f32,
     pub still_w: f32,
-    max_still_w: f32,
     pub poster_w: f32,
 }
 
@@ -47,17 +47,19 @@ impl Metrics {
         let short = height < 540.;
         let margin = shell::margin(width);
         let gap = if compact { space::S3 } else { space::S4 };
-        // One 16:9 still spans two posters and their gutter. All lanes share
-        // both edges even when the window is tiled or has a fractional scale.
-        let available = width - 2. * margin + gap;
-        let pairs = (available / 372.).round().max(2.);
-        let still_w = available / pairs - gap;
-        let poster_w = available / (2. * pairs) - gap;
+        // A 16:9 still is about as wide as two posters and their gutter, and exactly
+        // that when the posters are even in number. All lanes share both edges.
+        let inner = width - 2. * margin;
+        let target = poster_target(width);
+        let poster_w = Lane::fill(inner, target, gap).tile;
+        let still_w = Lane::fill(inner, 2. * target + gap, gap).tile;
         let hero_h = if short {
             (height * 0.64).clamp(228., 286.)
         } else {
             (height * 0.44).clamp(286., 456.)
-        };
+        }
+        // Everything below follows from this, and pictures belong on whole points.
+        .floor();
         Metrics {
             width,
             margin,
@@ -76,22 +78,38 @@ impl Metrics {
             section_gap: if short { space::S5 } else { space::S6 },
             gap,
             still_w,
-            max_still_w: (height * 0.6).clamp(420., 624.),
             poster_w,
         }
     }
 
-    /// Spread a short queue across the row if all of it fits comfortably.
-    /// Keep a single unfinished film at its natural size on a large display.
+    /// Spread a short queue across the row if that takes only a little more than its natural
+    /// size. Stretched further, the cards would dwarf the posters and then shrink back as soon
+    /// as the window got wider.
     pub fn for_queue(&self, count: usize) -> Self {
         let fit = (self.width - 2. * self.margin + self.gap) / count.max(1) as f32 - self.gap;
-        if count > 1 && fit > self.still_w && fit <= self.max_still_w {
+        if count > 1 && fit > self.still_w && fit <= self.still_w * 1.25 {
             Self {
                 still_w: fit,
                 ..*self
             }
         } else {
             *self
+        }
+    }
+
+    /// The row of a play queue.
+    pub fn stills(&self) -> Lane {
+        Lane {
+            tile: self.still_w,
+            gap: self.gap,
+        }
+    }
+
+    /// The row of any other shelf.
+    pub fn posters(&self) -> Lane {
+        Lane {
+            tile: self.poster_w,
+            gap: self.gap,
         }
     }
 
@@ -107,30 +125,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_queues_share_the_space_without_blowing_up_a_single_still() {
-        for (w, h) in [(1268., 1384.), (1552., 908.), (1920., 1080.)] {
-            let m = Metrics::new(w, h);
-            let row = m.for_queue(3);
-            assert!((3. * row.still_w + 2. * row.gap - (w - 2. * m.margin)).abs() < 0.01);
-            assert_eq!(m.for_queue(1), m);
-            assert_eq!(m.for_queue(10), m);
+    fn a_short_queue_fills_the_row_only_if_it_barely_grows() {
+        // Five stills where six fit.
+        let m = Metrics::new(2540., 1384.);
+        let row = m.for_queue(5);
+        assert!((5. * row.still_w + 4. * row.gap - (2540. - 2. * m.margin)).abs() < 0.01);
+        for count in [1, 3, 10] {
+            assert_eq!(m.for_queue(count), m);
         }
     }
 
     #[test]
-    fn rows_fit_the_window_and_align_across_shelves() {
-        for (width, height, count) in [
-            (640., 360., 2.),
-            (1268., 1384., 3.),
-            (1280., 720., 3.),
-            (1552., 908., 4.),
-            (1920., 1080., 5.),
+    fn rows_fit_the_window_and_share_both_edges() {
+        for (width, height) in [
+            (640., 360.),
+            (1268., 1384.),
+            (1280., 720.),
+            (1552., 908.),
+            (1920., 1080.),
+            (2540., 1384.),
         ] {
             let m = Metrics::new(width, height);
-            assert!((m.still_w - (2. * m.poster_w + m.gap)).abs() < 0.01);
-            let end = m.margin + count * (m.still_w + m.gap) - m.gap;
-            assert!((end - (width - m.margin)).abs() < 0.01);
+            let inner = width - 2. * m.margin;
+            for lane in [m.posters(), m.stills()] {
+                let n = lane.count(inner);
+                let sum: f32 = (0..n).map(|i| lane.width(i)).sum();
+                assert_eq!(sum + (n - 1) as f32 * lane.gap, inner, "{width}: {lane:?}");
+            }
             assert!(m.hero_h + m.section_gap < height - 60.);
+        }
+    }
+
+    #[test]
+    fn cards_keep_their_size_as_the_window_widens() {
+        // Half of a 2560 point display, then all of it.
+        let (half, full) = (Metrics::new(1268., 1384.), Metrics::new(2540., 1384.));
+        assert!(full.poster_w >= half.poster_w && full.poster_w < half.poster_w * 1.05);
+        assert!(full.still_w >= half.still_w && full.still_w < half.still_w * 1.05);
+        for width in 1200..3840 {
+            let m = Metrics::new(width as f32, 1080.);
+            assert!(
+                (172.0..=212.0).contains(&m.poster_w),
+                "{width}: {}",
+                m.poster_w
+            );
         }
     }
 }

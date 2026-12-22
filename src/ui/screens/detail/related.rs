@@ -14,10 +14,16 @@ use crate::theme::{
 };
 use crate::ui::{
     font,
-    kit::{self, tile::Shelf},
+    kit::{
+        self,
+        tile::{Lane, Shelf, poster_target},
+    },
     screens::home,
     shell,
 };
+
+/// The width a portrait aims for.
+const PORTRAIT_W: f32 = 128.;
 
 struct Person<'a> {
     id: &'a str,
@@ -71,8 +77,7 @@ fn credits(item: &Item) -> Vec<Person<'_>> {
     people
 }
 
-fn portrait(t: &Theme, person: &Person, w: f32, key: String) -> El {
-    let h = w * 1.4;
+fn portrait(t: &Theme, person: &Person, (w, h): (f32, f32), key: String) -> El {
     let pixels = person.photo.and_then(Image::pixels);
     let mut image = el()
         .size(w, h)
@@ -141,14 +146,14 @@ fn portrait(t: &Theme, person: &Person, w: f32, key: String) -> El {
         .on_press(move |s: &mut State| open(s, &id, &name))
 }
 
-fn width_for(win_w: f32, desired: f32) -> f32 {
+/// A shelf of tiles about `target` points wide.
+fn lane(win_w: f32, target: f32) -> Lane {
     let gap = if win_w < size::COMPACT_BELOW {
         space::S3
     } else {
         space::S4
     };
-    let span = win_w - 2. * shell::margin(win_w) + gap;
-    span / (span / (desired + gap)).round().max(1.) - gap
+    Lane::fill(win_w - 2. * shell::margin(win_w), target, gap)
 }
 
 pub(super) fn has_people(item: &Item) -> bool {
@@ -161,8 +166,8 @@ pub(super) fn people_paging(item: &Item, cx: &Cx<State>) -> (bool, bool) {
         return (false, false);
     }
     let count = item.cast.len() + item.crew.len();
-    let w = width_for(cx.window_width(), 128.);
-    Shelf::directions(cx, "detail-person-0", count, w)
+    let tile_w = lane(cx.window_width(), PORTRAIT_W).tile;
+    Shelf::directions(cx, "detail-person-0", count, tile_w)
 }
 
 pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
@@ -193,8 +198,9 @@ pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool
     if count == 0 {
         return (false, false);
     }
-    let w = width_for(cx.window_width(), 176.);
-    Shelf::directions(cx, "detail-similar-0", count, w)
+    let win_w = cx.window_width();
+    let tile_w = lane(win_w, poster_target(win_w)).tile;
+    Shelf::directions(cx, "detail-similar-0", count, tile_w)
 }
 
 pub(super) fn people(
@@ -225,7 +231,8 @@ pub(super) fn people(
             (_, true) => tr("detail.cast"),
             _ => tr("detail.cast_crew"),
         };
-        let w = width_for(win_w, 128.);
+        let lane = lane(win_w, PORTRAIT_W);
+        let h = (lane.tile * 1.4).round();
         Shelf::new("detail-people", heading)
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
@@ -233,7 +240,7 @@ pub(super) fn people(
                 people
                     .iter()
                     .enumerate()
-                    .map(|(i, p)| portrait(t, p, w, format!("detail-person-{i}"))),
+                    .map(|(i, p)| portrait(t, p, (lane.width(i), h), format!("detail-person-{i}"))),
             )
             .build(t)
             .mt(space::S5)
@@ -287,12 +294,18 @@ pub(super) fn similar(
         if items.is_empty() {
             return el();
         }
-        let w = width_for(win_w, 176.);
+        let lane = lane(win_w, poster_target(win_w));
         Shelf::new("detail-similar", tr("detail.similar"))
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
-                home::poster(&s.catalog, item, t, w, &format!("detail-similar-{i}"))
+                home::poster(
+                    &s.catalog,
+                    item,
+                    t,
+                    (lane, i),
+                    &format!("detail-similar-{i}"),
+                )
             }))
             .build(t)
             .mt(space::S5)
@@ -389,12 +402,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             );
         }
         body = body.child(top.child(bio));
-        let w = width_for(win, 176.);
-        let gap = if win < size::COMPACT_BELOW {
-            space::S3
-        } else {
-            space::S4
-        };
+        let lane = lane(win, poster_target(win));
         let titles = p.titles.iter().filter_map(|id| s.catalog.item(id));
         if !p.titles.is_empty() {
             body = body
@@ -404,15 +412,11 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
                         .role("heading")
                         .color(t.fg),
                 )
-                .child(
-                    rune::row()
-                        .w_full()
-                        .flex_wrap()
-                        .gap(gap)
-                        .children(titles.enumerate().map(|(i, item)| {
-                            home::poster(&s.catalog, item, t, w, &format!("person-title-{i}"))
-                        })),
-                );
+                .child(rune::row().w_full().flex_wrap().gap(lane.gap).children(
+                    titles.enumerate().map(|(i, item)| {
+                        home::poster(&s.catalog, item, t, (lane, i), &format!("person-title-{i}"))
+                    }),
+                ));
         }
     }
     shell::page(s, t, cx, shell::Page::new(body))

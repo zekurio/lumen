@@ -80,6 +80,7 @@ A theme is four seeds: the accent, the hue the greys lean towards, how much of t
 
 - Theme files are TOML in `$XDG_CONFIG_HOME/lumen/themes`, or `~/.config/lumen/themes`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format. Lumen looks at the folder once a second and applies a changed file at once.
 - The Appearance settings save to `appearance.toml` next to that folder.
+- A hero, the header over it and Home's first shelf take their colours from `Theme::hero`. In a dark theme that is the night palette. In a light theme it is the page's own, so the picture fades into the page and the words on it are dark. Pass `.on_art(t.dark)` to the kit's controls there. Tiles, the player and sign-in stay night in every theme.
 - Views take colours from the `Theme` they are handed and sizes from `theme::tok`. Do not write a colour or a radius into a view.
 
 ## Translations
@@ -121,10 +122,12 @@ Rune scrolls a page by moving what it already painted, at a cost that hardly dep
 
 - Do not fade, `.cache()` or `.backdrop_blur()` an element that has children. Each draws to a layer of its own. Show hover controls with `tile::on_hover`, which does not fade, and fade only leaves.
 - Give a `virtual_rows` list `.growth(tile::settled())`, and give its rows heights in whole points. `Shape::height` rounds for this reason.
-- Do not mount or unmount parts of the header while the page moves. Something fading out anywhere in the window has the same effect, so `bar::header` keeps both of its grounds and changes their opacity.
+- Do not mount or unmount parts of the header while the page moves. Something fading out anywhere in the window has the same effect, so `bar::header` keeps its grounds and changes their opacity, and a detail page keeps its pinned strip. The grounds follow the scroll offset through `Live` values, which rebuild nothing.
 - Draw remote pictures through `Picture`, which decodes a card at the size the display shows.
 - Give a row that scrolls sideways `.growth(tile::settled())`, as `Shelf` does. Without it the row paints only a sliver past its edge and repaints every few frames as it enters the page.
 - Let the parts of a tile that change on hover follow the tile's own `hover_motion`. Rune checks every element that has a `group_motion` of its own in every frame, on screen or not.
+- Put pictures on whole points: size a row of tiles with `tile::Lane`, and round any height above them. The artwork of a tile draws without Rune's pixel snapping, which would shift it as it grows under the pointer. `pictures_lie_on_whole_points` in [src/main.rs](src/main.rs) checks the pages.
+- Aim every poster at `tile::poster_target`, so posters are the same size on every page and don't shrink in a wider window.
 - Keep the elements in a tile few, since a full repaint walks all of them. A button that is only an icon is one element when the icon carries the margin, as `icons::PLAY_44` does.
 
 Two benchmarks check this. They need a release build, because debug builds paint everything again to verify it.

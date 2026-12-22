@@ -182,6 +182,41 @@ mod tests {
         }
     }
 
+    /// A picture grows under the pointer without Rune rounding its edges, so nothing but the
+    /// layout keeps it sharp.
+    #[test]
+    fn pictures_lie_on_whole_points() {
+        for (width, height) in [(640., 360.), (1268., 1384.), (1551., 907.), (2540., 1384.)] {
+            for (name, scene) in scenes() {
+                if !["home", "library", "detail"].contains(name) {
+                    continue;
+                }
+                let mut state = State::default();
+                scene(&mut state);
+                let mut rt = Runtime::new(state, ui::view, (width, height), Env::default());
+                for f in ui::font::FILES {
+                    rt.add_font(*f);
+                }
+                rt.set_font_families(ui::font::FAMILIES.0, ui::font::FAMILIES.1);
+                rt.frame(0.);
+                rt.frame(1.);
+                let mut seen = 0;
+                for e in rt.elements() {
+                    if e.key.as_ref().is_some_and(|key| key.ends_with("-art")) {
+                        seen += 1;
+                        assert!(
+                            e.rect.iter().all(|v| (v - v.round()).abs() < 0.01),
+                            "{name} at {width}: {:?} {:?}",
+                            e.key,
+                            e.rect
+                        );
+                    }
+                }
+                assert!(seen > 0, "{name} at {width} shows no pictures");
+            }
+        }
+    }
+
     #[test]
     fn wheel_notches_glide_through_the_home_header_change() {
         let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
