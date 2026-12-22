@@ -308,7 +308,7 @@ impl Session {
             "protocol_version":3, "installation_id":self.common["installation_id"],"event_id":id(),"event":name,
             "playback_attempt_id":self.common["playback_attempt_id"],"session_id":self.plan.session_id,
             "plan_id":self.plan.plan_id,"plan_attempt_id":self.plan_attempt,"plan_attempt_key":self.plan.plan_attempt_key,
-            "output_context_id":"desktop-sdr","diagnostics":{},
+            "output_context_id":"desktop","diagnostics":{},
         });
         self.client.mutate(
             reqwest::Method::POST,
@@ -416,5 +416,20 @@ mod tests {
         session.replan(&pick("cut", "41"), 17.).unwrap();
         assert_eq!(session.plan.subtitle_index(), Some(0));
         session.stop(None).unwrap();
+    }
+
+    #[test]
+    fn only_an_untouched_file_needs_its_dolby_vision_metadata() {
+        let client = Client::new("http://127.0.0.1:9", id()).unwrap();
+        let media = |delivery: &str| {
+            let mut answer = decision("start", &[], None);
+            let plan = &mut answer["playback_plan"];
+            plan["delivery"] = json!(delivery);
+            plan["source"]["dolby_vision_profile"] = json!(5);
+            let decision: Decision = serde_json::from_value(answer).unwrap();
+            decision.plan().unwrap().media(&client).unwrap()
+        };
+        assert_eq!(media("original_http").dolby_vision, Some(5));
+        assert_eq!(media("server_remux_progressive").dolby_vision, None);
     }
 }

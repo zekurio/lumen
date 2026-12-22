@@ -668,6 +668,7 @@ stream_format = "Silo hat ein Streamformat gewählt, das Lumen nicht kann."
 stream_auth = "Silo will eine Stream-Anmeldung, die Lumen nicht kann."
 subtitle_format = "Silo hat ein Untertitelformat geschickt, das Lumen nicht anzeigen kann."
 renderer = "Das Video ließ sich nicht starten."
+dolby_vision = "Deinem FFmpeg fehlt der Filter für dieses Dolby-Vision-Video."
 audio_missing = "Die geplante Tonspur fehlt."
 subtitle_missing = "Der geplante Untertitel fehlt."
 

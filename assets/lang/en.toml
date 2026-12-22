@@ -669,6 +669,7 @@ stream_format = "Silo selected an unsupported stream format."
 stream_auth = "Silo requested an unsupported stream authentication method."
 subtitle_format = "Silo sent a subtitle format Lumen cannot display."
 renderer = "Could not start the video renderer."
+dolby_vision = "FFmpeg was built without the filter this Dolby Vision video needs."
 audio_missing = "The planned audio track is missing."
 subtitle_missing = "The planned embedded subtitle is missing."
 

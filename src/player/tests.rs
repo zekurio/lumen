@@ -49,6 +49,7 @@ fn clip(url: String, duration: f64) -> Input {
             hls: false,
             audio: 0,
             subtitle: SubtitleSource::None,
+            dolby_vision: None,
             start: 0.,
         },
         item: Box::new(item),
@@ -108,6 +109,24 @@ fn a_paused_remux_discards_preroll_before_its_first_sample() {
     );
     input.send(Input::Control(Command::Seek(42.))).unwrap();
     assert!(matches!(recv(), Work::Replan(Replan::Seek, 42.)));
+    input.send(Input::Control(Command::Stop)).unwrap();
+    decoder.join().unwrap();
+}
+
+#[test]
+fn the_clock_waits_for_the_first_picture() {
+    // Nothing shows the picture here, so the decoder waits as long as it ever does.
+    let server = stream();
+    let (input, work, _updates, decoder) = worker();
+    input
+        .send(clip(format!("{}/film.y4m", server.url()), 60.))
+        .unwrap();
+    let recv = || work.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert!(matches!(recv(), Work::FirstFrame));
+    let Work::Progress(sample) = recv() else {
+        panic!("no first sample")
+    };
+    assert!(sample.position < 0.1, "started at {}", sample.position);
     input.send(Input::Control(Command::Stop)).unwrap();
     decoder.join().unwrap();
 }

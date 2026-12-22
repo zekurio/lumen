@@ -19,7 +19,8 @@ frame-profile = ["rune/frame-profile"]
 # are no-ops on other targets inside Rune.
 # `retained-paint` lets Rune reuse what it painted last frame. Without it every scrolled frame
 # paints the whole page again. `partial-damage` redraws only the part of the window that changed.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog","partial-damage","retained-paint"] }
+# `wayland-hdr10` switches the window to HDR while it shows HDR video.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","wayland-hdr10","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog","partial-damage","retained-paint"] }
 # Widgets with heavy behaviour (text fields, menus, sliders) come from Rune's kit and take
 # Lumen's colours. Keep it on the same rev as `rune`.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false }

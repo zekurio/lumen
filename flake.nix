@@ -50,6 +50,7 @@
           linuxLibraries = with pkgs; [
             dbus
             fontconfig
+            libgbm
             libGL
             libx11
             libxcb
@@ -57,8 +58,13 @@
             vulkan-loader
             wayland
           ];
-          # libmpv. Linked at build time, so the binary carries its store path.
-          mpv = pkgs.mpv-unwrapped;
+          # libmpv. Linked at build time, so the binary carries its store path. FFmpeg's libplacebo
+          # filter decodes Dolby Vision profile 5, which has no HDR10 picture to fall back on.
+          mpv =
+            if isLinux then
+              pkgs.mpv-unwrapped.override { ffmpeg = pkgs.ffmpeg.override { withPlacebo = true; }; }
+            else
+              pkgs.mpv-unwrapped;
 
           # Source set for Rust checks and compilation (excludes packaging metadata so
           # packaging edits do not retrigger clippy or tests).
