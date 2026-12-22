@@ -30,7 +30,9 @@ uuid = { version = "1", features = ["v4"] }
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 time = { version = "0.3", features = ["local-offset", "parsing"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
-# Theme files.
+# The desktop's language.
+sys-locale = "0.3"
+# Theme files and translations.
 toml = { version = "1", default-features = false, features = ["std", "parse", "display", "serde"] }
 
 [target.'cfg(windows)'.dependencies]

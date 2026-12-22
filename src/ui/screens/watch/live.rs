@@ -7,6 +7,7 @@ use std::time::Duration;
 use super::{Action, Playback, corner, drag_band, finish, leave, player, routed};
 use crate::app::{State, online};
 use crate::backend::{Error, playback::Replan};
+use crate::i18n::{tr, trf};
 use crate::player::{Command, Player, Request, Update};
 use crate::theme::{Theme, tok::space};
 use crate::ui::{
@@ -46,10 +47,7 @@ pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
         if !s.is_demo() && s.session == crate::app::Session::SignedIn {
             if let Err(reason) = result {
                 s.toasts.push(
-                    Toast::error(format!(
-                        "Could not confirm playback stopped. {}",
-                        reason.message()
-                    )),
+                    Toast::error(trf!("watch.stop_unconfirmed", reason = reason.message(),)),
                     tx,
                 );
             }
@@ -113,7 +111,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             Update::Ready(item, info) => {
                 if item.id != id {
                     p.send(Command::Stop);
-                    p.error = Some("The server returned a different title.".into());
+                    p.error = Some(tr("watch.wrong_title").into());
                     break;
                 }
                 let old_file = s.catalog.item(&id).and_then(|i| i.versions.first());
@@ -199,7 +197,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 
 pub(super) fn plan(s: &State) -> Option<player::Plan> {
     let info = s.player.as_ref()?.info.as_ref()?;
-    let mut qualities = vec!["Auto".to_owned()];
+    let mut qualities = vec![tr("common.auto").to_owned()];
     let mut selected = 0;
     for quality in &info.qualities {
         if info.quality != "auto"
@@ -287,7 +285,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     }
     let mut body = col().size(w, h).center().gap(space::S4).px(space::S5);
     let error = current.and_then(|p| p.error.as_deref());
-    let back = Button::new("Go back")
+    let back = Button::new(tr("common.go_back"))
         .icon(&icons::ARROW_LEFT)
         .on_art(true)
         .build(t)
@@ -297,7 +295,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
         body = body
             .key("watch-error")
             .role("alert")
-            .child(text("Playback stopped").font(font::HEAD_M).color(t.on_ink))
+            .child(text(tr("watch.stopped")).font(font::HEAD_M).color(t.on_ink))
             .child(
                 text(reason.to_owned())
                     .wrap()
@@ -308,7 +306,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
             )
             .child(
                 row().gap(space::S3).child(back).child(
-                    Button::new("Try again")
+                    Button::new(tr("common.try_again"))
                         .primary()
                         .build(t)
                         .key("watch-retry")
@@ -319,9 +317,13 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
         body = body
             .key("watch-loading")
             .role("status")
-            .label("Opening video")
+            .label(tr("watch.opening"))
             .child(kit::brand::loader(t, cx, 32.))
-            .child(text("Opening video…").font(font::BODY).color(t.on_ink_2))
+            .child(
+                text(tr("watch.opening_status"))
+                    .font(font::BODY)
+                    .color(t.on_ink_2),
+            )
             .child(back);
     }
     let top_inset = cx.chrome_insets().top;

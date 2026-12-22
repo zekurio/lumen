@@ -5,6 +5,7 @@ use rune::{Current, Cx, El, Icon, Tx, col, el, icon, row, text};
 
 use super::bar::{self, Look};
 use crate::app::{Route, State};
+use crate::i18n::{tr, trf};
 use crate::model::{Library, LibraryKind};
 use crate::theme::{
     Theme,
@@ -78,8 +79,8 @@ pub fn shown_with_leading(
     } else {
         left_pad
     };
-    let more = text_width("More", false) + 4.0 + 16.0 + 20.0 + 2.0;
-    let room = width - left - link_width("Home", home_on) - 2.0 - 16.0 - right;
+    let more = text_width(tr("common.more"), false) + 4.0 + 16.0 + 20.0 + 2.0;
+    let room = width - left - link_width(tr("common.home"), home_on) - 2.0 - 16.0 - right;
     let mut used = 0.;
     let mut with_menu = 0;
     for (name, on) in names {
@@ -121,7 +122,7 @@ pub fn place_entries(s: &State) -> Vec<Entry> {
     let current = super::current_place(s);
     let current = current.as_deref();
     let mut entries = vec![
-        place_item(HOME, "Home", &icons::HOME, current),
+        place_item(HOME, tr("common.home"), &icons::HOME, current),
         Entry::Separator,
     ];
     entries.extend(
@@ -183,10 +184,16 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
     let mut nav = row()
         .key("header-nav")
         .role("navigation")
-        .label("Places")
+        .label(tr("header.places"))
         .gap(2.0)
         .items_center()
-        .child(link(t, look, HOME, "Home", current == Some(HOME)));
+        .child(link(
+            t,
+            look,
+            HOME,
+            tr("common.home"),
+            current == Some(HOME),
+        ));
     if bar::SHOW_MARK {
         nav = nav.ml(14.0);
     } else if cx.chrome_insets().leading == 0.0 {
@@ -281,7 +288,7 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
         .pt(8.0)
         .items_center()
         .child(
-            text("More")
+            text(tr("common.more"))
                 .font(place_style(behind))
                 .color(if behind || open { look.ink } else { look.quiet })
                 .group_color(look.ink)
@@ -294,7 +301,7 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
         .items_start()
         .gap(4.0)
         .role("button")
-        .label("More places")
+        .label(tr("header.more_places"))
         .child(label)
         .child(
             icon(
@@ -319,14 +326,14 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
 /// The place's name for the folded button: Home, a library, or the page.
 fn place_name(s: &State, current: Option<&str>) -> String {
     match (current, &s.route) {
-        (Some(HOME), _) => "Home".into(),
+        (Some(HOME), _) => tr("common.home").into(),
         (Some(id), _) => s
             .catalog
             .library(id)
-            .map_or_else(|| "Home".into(), |l| l.name.clone()),
-        (None, Route::Settings(_)) => "Settings".into(),
-        (None, Route::SignIn) => "Sign in".into(),
-        _ => "Home".into(),
+            .map_or_else(|| tr("common.home").into(), |l| l.name.clone()),
+        (None, Route::Settings(_)) => tr("common.settings").into(),
+        (None, Route::SignIn) => tr("common.sign_in").into(),
+        _ => tr("common.home").into(),
     }
 }
 
@@ -341,8 +348,8 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
         .gap(6.0)
         .items_center()
         .role("button")
-        .label(format!("Places, now {name}"))
-        .help("Go to")
+        .label(trf!("header.places_now", name))
+        .help(tr("header.go_to"))
         .child(
             text(name)
                 .font(place_style(true))
@@ -379,7 +386,7 @@ pub(super) fn menus(s: &State, t: &Theme, cx: &Cx<State>) -> Vec<El> {
         let entries = place_entries(s);
         layer.extend(
             Menu::new(PLACES_MENU, PLACES, &entries)
-                .label("Places")
+                .label(tr("header.places"))
                 .build(t, &s.menus, |s| &mut s.menus, pick),
         );
     }
@@ -388,7 +395,7 @@ pub(super) fn menus(s: &State, t: &Theme, cx: &Cx<State>) -> Vec<El> {
         let entries = more_entries(s, shown);
         layer.extend(
             Menu::new(MORE_MENU, MORE, &entries)
-                .label("More places")
+                .label(tr("header.more_places"))
                 .build(t, &s.menus, |s| &mut s.menus, pick),
         );
     }

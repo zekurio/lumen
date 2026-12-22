@@ -5,6 +5,7 @@ use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row};
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
 use crate::app::{Route, SettingsPane, State};
+use crate::i18n::{later, tr};
 use crate::theme::{Theme, tok::size};
 use crate::ui::icons;
 use crate::ui::kit::Button;
@@ -49,14 +50,14 @@ const PANES: [SettingsPane; 8] = [
 ];
 
 const NAV: &[(&rune::Icon, &str)] = &[
-    (&icons::PALETTE, "Appearance"),
-    (&icons::PLAY_LINE, "Playback"),
-    (&icons::SUBTITLES, "Subtitles"),
-    (&icons::AUDIO, "Audio"),
-    (&icons::USERS, "Profiles"),
-    (&icons::SERVER, "Server"),
-    (&icons::GRID, "Shortcuts"),
-    (&icons::INFO, "About"),
+    (&icons::PALETTE, later("common.appearance")),
+    (&icons::PLAY_LINE, later("common.playback")),
+    (&icons::SUBTITLES, later("common.subtitles")),
+    (&icons::AUDIO, later("common.audio")),
+    (&icons::USERS, later("settings.profiles")),
+    (&icons::SERVER, later("common.server")),
+    (&icons::GRID, later("settings.shortcuts")),
+    (&icons::INFO, later("settings.about")),
 ];
 
 /// The menu that stands in for the side navigation in a narrow window.
@@ -100,7 +101,7 @@ fn pane_entries(current: SettingsPane) -> Vec<Entry> {
         .zip(NAV)
         .enumerate()
         .map(|(i, (pane, (glyph, label)))| {
-            Item::new(i.to_string(), *label)
+            Item::new(i.to_string(), tr(label))
                 .icon(glyph)
                 .checked(*pane == current)
                 .into()
@@ -145,7 +146,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         let entries = pane_entries(pane);
         overlays.extend(
             Menu::new(PANE_MENU, PANE_TRIGGER, &entries)
-                .label("Settings")
+                .label(tr("common.settings"))
                 .width(220.0)
                 .place(Side::Bottom, Align::Start)
                 .build(
@@ -159,7 +160,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     },
                 ),
         );
-        let label = NAV[index_of(pane)].1;
+        let label = tr(NAV[index_of(pane)].1);
         let trigger = menu::trigger(
             Button::new(label)
                 .icon(NAV[index_of(pane)].0)
@@ -182,6 +183,8 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .child(column(row().child(trigger)))
             .child(scroll.w_full())
     } else {
+        let entries = NAV.iter().map(|&(glyph, label)| (glyph, tr(label)));
+        let entries: Vec<_> = entries.collect();
         let nav = col()
             .w(200.0)
             .h_full()
@@ -189,7 +192,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .pl(m - 12.0)
             .pr(12.0)
             .child(
-                SideNav::new("settings-nav", NAV, index_of(pane))
+                SideNav::new("settings-nav", &entries, index_of(pane))
                     .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
                         if let Some(pane) = PANES.get(i) {
                             open_pane(s, *pane);
@@ -366,9 +369,7 @@ pub const SCENES: &[Scene] = &[
             ],
             problems: vec![crate::theme::file::Problem {
                 path: "/home/lena/.config/lumen/themes/mitternacht.toml".into(),
-                message: "Line 3 is not valid TOML: expected `=`. Check the quotes, the equals \
-                          sign and the brackets."
-                    .into(),
+                message: crate::i18n::trf!("themes.bad_line", line = 3, reason = "expected `=`"),
             }],
         });
         s.use_theme("Lagune");

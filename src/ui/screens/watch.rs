@@ -13,6 +13,7 @@ use rune::{Align, Cursor, Cx, El, Key, KeyEvent, PointerEvent, Tx, col, el, row,
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
 use crate::app::{Route, SettingsPane, State};
+use crate::i18n::{tr, trf};
 use crate::model::Item;
 use crate::theme::{
     Theme,
@@ -429,7 +430,7 @@ fn fade(el: El, visible: bool) -> El {
 /// An id that names nothing the player can play.
 fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
     let top_inset = cx.chrome_insets().top;
-    let back = Button::new("Go back")
+    let back = Button::new(tr("common.go_back"))
         .on_art(true)
         .icon(&icons::ARROW_LEFT)
         .build(t)
@@ -446,21 +447,14 @@ fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
                 .center()
                 .gap(space::S3)
                 .px(space::S5)
+                .child(text(tr("watch.nothing")).font(font::HEAD_M).color(t.on_ink))
                 .child(
-                    text("There is nothing to play here")
-                        .font(font::HEAD_M)
-                        .color(t.on_ink),
-                )
-                .child(
-                    text(
-                        "This is not a film or an episode, or the server no longer has it. Go \
-                         back and pick something else.",
-                    )
-                    .font(font::BODY)
-                    .color(t.on_ink_2)
-                    .wrap()
-                    .align(Align::Center)
-                    .max_w(420.0),
+                    text(tr("watch.nothing_help"))
+                        .font(font::BODY)
+                        .color(t.on_ink_2)
+                        .wrap()
+                        .align(Align::Center)
+                        .max_w(420.0),
                 )
                 .child(back.mt(space::S2)),
         )
@@ -544,14 +538,11 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
             s.screens.watch.fullscreen.set(next);
             tx.set_full_screen(next);
         }
-        Action::PictureInPicture => s
-            .toasts
-            .push(Toast::new("Picture in picture is not implemented yet."), tx),
+        Action::PictureInPicture => s.toasts.push(Toast::new(tr("watch.no_pip")), tx),
         Action::SubtitleSearch if !s.is_demo() => subtitles::open(s),
-        Action::SubtitleSearch => s.toasts.push(
-            Toast::new("Searching for subtitles needs a server. This is sample data."),
-            tx,
-        ),
+        Action::SubtitleSearch => s
+            .toasts
+            .push(Toast::new(tr("watch.no_subtitle_search")), tx),
         Action::SubtitleSettings if !s.is_demo() => {
             s.screens.watch.chrome.open = Some(Panel::SubtitleSize)
         }
@@ -645,7 +636,7 @@ fn format_track(label: &str, detail: &str, fallback_index: usize) -> String {
     let label = label.trim();
     let detail = detail.trim();
     if label.is_empty() {
-        format!("Track {}", fallback_index + 1)
+        trf!("watch.track", number = fallback_index + 1)
     } else if detail.is_empty() {
         label.to_owned()
     } else {

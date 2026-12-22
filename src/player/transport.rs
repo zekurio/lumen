@@ -3,6 +3,7 @@
 
 use super::{Artwork, Client, Error, Info, Input, Item, Prepared, Request, Result, Work};
 use crate::backend::playback::{Replan, Session, Start};
+use crate::i18n::tr;
 use crate::model::format::language;
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -206,9 +207,7 @@ pub(super) fn run(
                 if result.as_ref().is_err_and(transient) {
                     misses += 1;
                     if misses == 1 {
-                        let _ = tx.send(Input::Warning(
-                            "Silo did not confirm playback progress. Retrying…".into(),
-                        ));
+                        let _ = tx.send(Input::Warning(tr("player_error.progress").into()));
                     }
                     // A control-plane outage alone need not interrupt a
                     // healthy buffered stream. Continue sampling its clock.
@@ -244,9 +243,7 @@ pub(super) fn run(
                             .stored_index(&id)
                             .is_none_or(|i| Some(i) != session.plan.subtitle_index()))
                 {
-                    let _ = tx.send(Input::Warning(
-                        "That subtitle is unavailable on the current version.".into(),
-                    ));
+                    let _ = tx.send(Input::Warning(tr("player_error.subtitle_version").into()));
                 }
                 (result, position)
             }

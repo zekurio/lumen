@@ -27,6 +27,7 @@ export VK_DRIVER_FILES="$LAVAPIPE_ICD"
 target/debug/lumen --list-scenes
 target/debug/lumen --scene home --snap /tmp/home.png
 LUMEN_THEME=Kornblume LUMEN_MODE=light target/debug/lumen --scene detail --snap /tmp/detail.png
+LUMEN_LANG=de target/debug/lumen --scene detail --snap /tmp/detail-de.png
 ```
 
 Release builds from `nix build` omit `devtools` and open a normal window, so build with `--features devtools` and use `target/debug/lumen` for headless captures.

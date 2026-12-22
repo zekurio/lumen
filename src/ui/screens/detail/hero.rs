@@ -6,6 +6,7 @@ use rune::{El, TextStyle, Tx, col, el, icon, memo, row, text};
 use super::Target;
 use super::actions;
 use crate::app::State;
+use crate::i18n::{decimal, tr, trf};
 use crate::model::Kind;
 use crate::theme::{
     Theme,
@@ -251,8 +252,8 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
         .gap(space::S3)
         .key("detail-pinned-top")
         .role("button")
-        .label(format!("Back to {}", item.title))
-        .help("Back to top")
+        .label(trf!("detail.back_to", title = item.title))
+        .help(tr("detail.back_to_top"))
         .focusable(true)
         .grow(1.)
         .shrink()
@@ -295,7 +296,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
         .gaps(6.0, 14.0);
     if let Some(score) = target.item.rating() {
         // Match Silo's rounding of a half point on the source's 100-point scale.
-        let score = (score * 10.).round() / 10.;
+        let score = decimal(format_args!("{:.1}", (score * 10.).round() / 10.));
         let star = if t.dark {
             t.warn
         } else {
@@ -307,7 +308,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
                 .items_center()
                 .gap(2.)
                 .role("text")
-                .label(format!("Rated {score:.1} out of 10"))
+                .label(trf!("detail.rated", score))
                 // Sofia Sans figures sit just above the middle of the line box.
                 .child(
                     icon(&icons::STAR_FILL, 16.)
@@ -316,7 +317,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
                         .a11y_hidden(),
                 )
                 .child(
-                    text(format!("{score:.1}"))
+                    text(score)
                         .font(TextStyle {
                             weight: 700.,
                             ..style

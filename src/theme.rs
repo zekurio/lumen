@@ -387,11 +387,13 @@ macro_rules! roles {
                 true
             }
 
-            /// Allocation-free hash of every resolved colour role, for memoised subtrees.
+            /// Allocation-free hash of every resolved colour role, for memoised subtrees. The
+            /// language counts too, because those subtrees hold text.
             pub fn fingerprint(&self) -> u64 {
                 use std::collections::hash_map::DefaultHasher;
                 use std::hash::{Hash, Hasher};
                 let mut h = DefaultHasher::new();
+                crate::i18n::code().hash(&mut h);
                 self.dark.hash(&mut h);
                 self.hue.to_bits().hash(&mut h);
                 self.scale.to_bits().hash(&mut h);

@@ -6,6 +6,7 @@ use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
 use crate::app::{Route, State};
 use crate::backend::Image;
+use crate::i18n::{job, tr, trf};
 use crate::model::Item;
 use crate::theme::{
     Theme,
@@ -97,7 +98,8 @@ fn portrait(t: &Theme, person: &Person, w: f32, key: String) -> El {
                 .pixels_fit(&pixels, SurfaceFit::Fill),
         );
     }
-    let roles = person.roles.join(", ");
+    let roles: Vec<_> = person.roles.iter().copied().map(job).collect();
+    let roles = roles.join(", ");
     let mut tile = col()
         .key(key)
         .w(w)
@@ -219,9 +221,9 @@ pub(super) fn people(
             return el();
         }
         let heading = match (item.cast.is_empty(), item.crew.is_empty()) {
-            (true, _) => "Crew",
-            (_, true) => "Cast",
-            _ => "Cast & crew",
+            (true, _) => tr("detail.crew"),
+            (_, true) => tr("detail.cast"),
+            _ => tr("detail.cast_crew"),
         };
         let w = width_for(win_w, 128.);
         Shelf::new("detail-people", heading)
@@ -286,7 +288,7 @@ pub(super) fn similar(
             return el();
         }
         let w = width_for(win_w, 176.);
-        Shelf::new("detail-similar", "More like this")
+        Shelf::new("detail-similar", tr("detail.similar"))
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
@@ -348,12 +350,12 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             p.birth_date
                 .as_ref()
                 .filter(|v| !v.is_empty())
-                .map(|v| format!("Born {v}")),
+                .map(|v| trf!("detail.born", date = v)),
             p.birthplace.clone(),
             p.death_date
                 .as_ref()
                 .filter(|v| !v.is_empty())
-                .map(|v| format!("Died {v}")),
+                .map(|v| trf!("detail.died", date = v)),
         ]
         .into_iter()
         .flatten()
@@ -397,7 +399,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
         if !p.titles.is_empty() {
             body = body
                 .child(
-                    text("In your library")
+                    text(tr("detail.in_library"))
                         .font(font::HEAD_M)
                         .role("heading")
                         .color(t.fg),

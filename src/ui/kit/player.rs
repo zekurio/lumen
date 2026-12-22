@@ -11,6 +11,7 @@ use std::rc::Rc;
 use rune::{Cx, El, Tx};
 
 use crate::app::State;
+use crate::i18n::tr;
 use crate::theme::Theme;
 use crate::ui::picture::Picture;
 
@@ -378,22 +379,16 @@ pub fn spoken_time(secs: f64) -> String {
         0
     };
     let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
-    let unit = |n: u64, one: &str| {
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {one}s")
-        }
-    };
+    let unit = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut parts = Vec::new();
     if h > 0 {
-        parts.push(unit(h, "hour"));
+        parts.push(unit(h, tr("units.hour"), tr("units.hours")));
     }
     if m > 0 {
-        parts.push(unit(m, "minute"));
+        parts.push(unit(m, tr("units.minute"), tr("units.minutes")));
     }
     if s > 0 || parts.is_empty() {
-        parts.push(unit(s, "second"));
+        parts.push(unit(s, tr("units.second"), tr("units.seconds")));
     }
     parts.join(" ")
 }

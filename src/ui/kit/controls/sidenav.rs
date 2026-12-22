@@ -5,6 +5,7 @@ use std::rc::Rc;
 use rune::{Current, El, Icon, Tx, col, icon, row, text};
 
 use crate::app::State;
+use crate::i18n::tr;
 use crate::theme::{
     Theme,
     tok::{motion, radius},
@@ -47,7 +48,7 @@ impl<'a> SideNav<'a> {
             .key(self.key)
             .gap(2.0)
             .role("navigation")
-            .label("Settings")
+            .label(tr("common.settings"))
             .focus_group()
             .focus_follows();
         for (i, (glyph, label)) in self.items.iter().enumerate() {

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::playback::{Media, Quality, Replan, Sample, Timeline};
 use crate::backend::{Artwork, Client, Error, Result};
+use crate::i18n::tr;
 use crate::model::{Id, Item, PlayMethod, SubtitleTrack};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -194,7 +195,7 @@ impl Player {
             decoder.run(rx);
             let result = session
                 .join()
-                .unwrap_or_else(|_| Err(Error::Message("Playback worker stopped.".into())));
+                .unwrap_or_else(|_| Err(Error::Message(tr("player_error.worker_stopped").into())));
             if let Some(wake) = wake {
                 wake();
             }
@@ -226,7 +227,7 @@ impl Player {
         match self.updates.try_recv() {
             Ok(msg) => Some(msg),
             Err(mpsc::TryRecvError::Disconnected) if self.error.is_none() => Some(Update::Problem(
-                Error::Message("The player stopped unexpectedly.".into()),
+                Error::Message(tr("player_error.stopped").into()),
             )),
             _ => None,
         }
@@ -238,7 +239,7 @@ impl Player {
         self.send(Command::Stop);
         match self.worker.take().unwrap().join() {
             Ok(result) => result,
-            Err(_) => Err(Error::Message("Playback worker stopped.".into())),
+            Err(_) => Err(Error::Message(tr("player_error.worker_stopped").into())),
         }
     }
 }

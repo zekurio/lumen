@@ -53,6 +53,7 @@ Build conventions:
 | [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its software renderer, which publishes frames to a Rune `NativeSurface`. The renderer stops before the core is destroyed. `prepare_process` sets what glibc and Rune only read when the process starts. |
 | [src/model.rs](src/model.rs) | Plain data shaped after Silo's `/api/v2` responses. [catalog.rs](src/model/catalog.rs) answers what a page asks, [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
 | [src/theme.rs](src/theme.rs) | Turns a theme's four seeds into every colour role in OKLCH, for dark and light. Holds the presets and the `tok` tokens for spacing, radius, sizes and motion. [file.rs](src/theme/file.rs) reads theme files and saves the Appearance settings. |
+| [src/i18n.rs](src/i18n.rs) | The window's language. `tr` and `trf!` look up a text by its key in the lists in [assets/lang/](assets/lang). |
 | [src/ui.rs](src/ui.rs) | The window's view. It resolves the theme once a frame and hands it to the page the route names. |
 | [src/ui/shell.rs](src/ui/shell.rs) | The header, which is the navigation and the title bar in one 56 point row, with search and the page's overlays. |
 | [src/ui/kit.rs](src/ui/kit.rs) | The components: buttons, badges, progress, controls, overlays, tiles and the player bars. |
@@ -79,6 +80,18 @@ A theme is four seeds: the accent, the hue the greys lean towards, how much of t
 - Theme files are TOML in `$XDG_CONFIG_HOME/lumen/themes`, or `~/.config/lumen/themes`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format. Lumen looks at the folder once a second and applies a changed file at once.
 - The Appearance settings save to `appearance.toml` next to that folder.
 - Views take colours from the `Theme` they are handed and sizes from `theme::tok`. Do not write a colour or a radius into a view.
+
+## Translations
+
+Every text lives in a list per language: `assets/lang/en.toml` and `assets/lang/de.toml`. Both use the same keys, grouped by page. The code only names the key. A text missing from a list shows in English.
+
+- `tr("player.skip_intro")` gives a text, and `trf!("item.season", number = n)` fills in its `{number}`. Wrap a key in a constant in `later("…")` and call `tr` where the text is shown.
+- Add a new key to every list in the same change. The tests in [src/i18n.rs](src/i18n.rs) fail when the code names a key that `en.toml` lacks, when nothing uses a key, or when the lists differ in keys or placeholders.
+- Use `common` only when the word means the same everywhere. Give a text its own key when another language could need a different word.
+- `[silo]` in the other lists translates what the server sends in English: crew jobs and the keys of its home rows.
+- Never compare against translated text or build an element key, a saved value or a wire value from it.
+- Keep the German short and casual, with "du". Say it the way you would to a friend.
+- To add a language, add its list and one entry to `LANGUAGES`. The choice saves as `language` in `connection.toml`.
 
 ## Verification
 
@@ -159,7 +172,7 @@ LUMEN_THEME=Kornblume LUMEN_MODE=light target/debug/lumen --scene detail --snap 
 target/debug/lumen --list-scenes
 ```
 
-A headless run starts from a fresh state and never reads the user's settings. Debug builds read `LUMEN_THEME`, a theme name, and `LUMEN_MODE`, which is `dark`, `light` or `system`, so any scene renders in any theme.
+A headless run starts from a fresh state and never reads the user's settings. Debug builds read `LUMEN_THEME`, a theme name, `LUMEN_MODE`, which is `dark`, `light` or `system`, and `LUMEN_LANG`, a language code such as `de`, so any scene renders in any theme and language.
 
 `--snap` writes a PNG at 2× scale. `--tree` writes the element tree with layout rectangles, styles and the accessibility tree. `--script FILE.json` replays taps and keys against element keys, and `--strip` or `--video` capture the frames in between. Rune's [README](https://github.com/anomalyco/rune/blob/dev/crates/rune/README.md#agent-tooling) lists every flag.
 

@@ -1,6 +1,7 @@
 //! Device preferences apply to the next playback. The account panes reuse
 //! the same session and profile gates as the window header.
 
+use crate::i18n::tr;
 use crate::player::Preferences;
 use crate::ui::{
     icons,
@@ -51,21 +52,21 @@ impl List {
             Self::Font | Self::Color | Self::Edge => {
                 let options: &[(&str, &str)] = match self {
                     Self::Font => &[
-                        ("sans-serif", "Sans serif"),
-                        ("serif", "Serif"),
-                        ("monospace", "Monospace"),
+                        ("sans-serif", tr("subtitle_style.sans")),
+                        ("serif", tr("subtitle_style.serif")),
+                        ("monospace", tr("subtitle_style.mono")),
                     ],
                     Self::Color => &[
-                        ("white", "White"),
-                        ("yellow", "Yellow"),
-                        ("cyan", "Cyan"),
-                        ("green", "Green"),
+                        ("white", tr("subtitle_style.white")),
+                        ("yellow", tr("subtitle_style.yellow")),
+                        ("cyan", tr("subtitle_style.cyan")),
+                        ("green", tr("subtitle_style.green")),
                     ],
                     Self::Edge => &[
-                        ("outline", "Outline"),
-                        ("shadow", "Shadow"),
-                        ("box", "Dark background"),
-                        ("none", "None"),
+                        ("outline", tr("subtitle_style.outline")),
+                        ("shadow", tr("subtitle_style.shadow")),
+                        ("box", tr("subtitle_style.background")),
+                        ("none", tr("common.none")),
                     ],
                     _ => unreachable!(),
                 };
@@ -96,7 +97,7 @@ impl List {
                 (
                     id.into(),
                     if id == "auto" {
-                        "Auto".into()
+                        tr("common.auto").into()
                     } else {
                         id.replace('-', " · ")
                     },
@@ -104,16 +105,16 @@ impl List {
             })
             .collect(),
             Self::Output => {
-                let mut out = vec![(String::new(), "System default".into())];
+                let mut out = vec![(String::new(), tr("settings.system_default").into())];
                 if let Some(devices) = &s.screens.settings.outputs {
                     out.extend_from_slice(devices);
                 }
                 out
             }
             Self::Audio | Self::Subtitles => {
-                let mut out = vec![(String::new(), "Use server default".into())];
+                let mut out = vec![(String::new(), tr("settings.server_default").into())];
                 if matches!(self, Self::Subtitles) {
-                    out.push(("off".into(), "Off".into()));
+                    out.push(("off".into(), tr("common.off").into()));
                 }
                 out.extend(LANGUAGES.iter().map(|code| {
                     (
@@ -142,45 +143,45 @@ impl List {
         let (key, label, hint) = match self {
             Self::Quality => (
                 "settings-quality",
-                "Video quality",
-                "Choose Auto, a resolution, or a specific bitrate tier. Silo selects the stream.",
+                tr("common.video_quality"),
+                tr("settings.quality_help"),
             ),
             Self::Audio => (
                 "settings-audio-language",
-                "Audio language",
-                "Use the first match, or let the server choose.",
+                tr("settings.audio_language"),
+                tr("settings.audio_language_help"),
             ),
             Self::Subtitles => (
                 "settings-sub-language",
-                "Subtitle language",
-                "The server can select a track or leave subtitles off.",
+                tr("settings.subtitle_language"),
+                tr("settings.subtitle_language_help"),
             ),
             Self::Font => (
                 "settings-sub-font",
-                "Font",
-                "Applies to plain text subtitles on your next playback.",
+                tr("settings.font"),
+                tr("settings.font_help"),
             ),
             Self::Color => (
                 "settings-sub-color",
-                "Text colour",
-                "Styled subtitles may specify their own colours.",
+                tr("settings.text_colour"),
+                tr("settings.text_colour_help"),
             ),
             Self::Edge => (
                 "settings-sub-edge",
-                "Text contrast",
-                "Keep subtitles legible over bright scenes.",
+                tr("settings.text_contrast"),
+                tr("settings.text_contrast_help"),
             ),
             Self::Output => (
                 "settings-output",
-                "Output device",
-                "Used the next time you play a title.",
+                tr("settings.output"),
+                tr("settings.output_help"),
             ),
         };
         let trigger = format!("{key}-trigger");
         let choices = self.options(s);
         let mut prefs = s.connection.playback.clone();
         let value = self.value(&mut prefs);
-        let mut label_text = "Unavailable".to_owned();
+        let mut label_text = tr("common.unavailable").to_owned();
         let entries: Vec<Entry> = choices
             .iter()
             .enumerate()
@@ -260,7 +261,7 @@ fn toggle(
 
 fn profiles(s: &State, t: &Theme, mut body: El) -> El {
     if s.catalog.profiles().is_empty() {
-        return body.child(line(t, "Sign in to choose a profile.".into()));
+        return body.child(line(t, tr("settings.profiles_signed_out").into()));
     }
     for profile in s.catalog.profiles() {
         let id = profile.id.clone();
@@ -280,12 +281,12 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
             );
         if current {
             entry = entry.child(
-                text("Current profile")
+                text(tr("settings.current_profile"))
                     .font(font::SMALL)
                     .color(t.accent_text),
             );
         } else {
-            let mut action = Button::new("Switch");
+            let mut action = Button::new(tr("settings.switch"));
             if profile.has_pin {
                 action = action.icon(&icons::LOCK);
             }
@@ -311,13 +312,13 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
     const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
     let (label, key, seconds) = if forward {
         (
-            "Skip forward",
+            tr("shortcuts.skip_forward"),
             "settings-forward",
             s.connection.playback.skip_forward,
         )
     } else {
         (
-            "Skip back",
+            tr("shortcuts.skip_back"),
             "settings-back",
             s.connection.playback.skip_back,
         )
@@ -341,31 +342,31 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
 
 fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     use crate::ui::kit::controls::kbd;
-    body = body.child(line(
-        t,
-        "Choose a playback shortcut, then press a letter. Assigned letters swap places. Esc cancels.".into(),
-    ).mb(space::S3));
+    body = body.child(line(t, tr("shortcuts.help").into()).mb(space::S3));
     for &(action, default) in crate::app::connection::SHORTCUTS {
         let label = if s.screens.settings.binding == Some(default) {
-            "Press a letter".into()
+            tr("shortcuts.press").into()
         } else {
             s.connection.binding(default).to_uppercase()
         };
         body = body.child(
-            SettingRow::new(action).label_width(None).end(true).build(
-                t,
-                Button::new(&label)
-                    .sm()
-                    .build(t)
-                    .key(format!("shortcut-{default}"))
-                    .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
-            ),
+            SettingRow::new(tr(action))
+                .label_width(None)
+                .end(true)
+                .build(
+                    t,
+                    Button::new(&label)
+                        .sm()
+                        .build(t)
+                        .key(format!("shortcut-{default}"))
+                        .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
+                ),
         );
     }
     body = body
         .child(
             row().child(
-                Button::new("Restore defaults")
+                Button::new(tr("shortcuts.restore"))
                     .quiet()
                     .build(t)
                     .key("shortcuts-reset")
@@ -376,23 +377,23 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
                     }),
             ),
         )
-        .child(title(t, "Other controls").mt(space::S5));
+        .child(title(t, tr("shortcuts.other")).mt(space::S5));
     for (i, (action, keys)) in [
-        ("Search", kbd::SEARCH_SHORTCUT),
-        ("Go back", kbd::BACK_SHORTCUT),
-        ("Open focused item", "Enter"),
-        ("Play focused library title", "P"),
-        ("Play or pause", "Space"),
-        ("Skip back or forward", "← / →"),
-        ("Volume", "↑ / ↓"),
+        (tr("common.search"), kbd::SEARCH_SHORTCUT),
+        (tr("common.go_back"), kbd::BACK_SHORTCUT),
+        (tr("shortcuts.open_item"), "Enter"),
+        (tr("shortcuts.play_title"), "P"),
+        (tr("shortcuts.play_pause"), "Space"),
+        (tr("shortcuts.skip"), "← / →"),
+        (tr("common.volume"), "↑ / ↓"),
         (
-            "Fullscreen",
+            tr("common.fullscreen"),
             kbd::FULLSCREEN_SHORTCUT.trim_start_matches("F / "),
         ),
-        ("Previous or next episode", "Shift P / Shift N"),
-        ("Change speed", "< / >"),
-        ("Jump to a tenth", "0 – 9"),
-        ("Close controls or go back", "Esc"),
+        (tr("shortcuts.episodes"), "Shift P / Shift N"),
+        (tr("shortcuts.speed"), "< / >"),
+        (tr("shortcuts.tenth"), "0 – 9"),
+        (tr("shortcuts.close"), "Esc"),
     ]
     .into_iter()
     .enumerate()
@@ -407,9 +408,9 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
 pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El>) -> El {
     let name = super::NAV[super::index_of(pane)].1;
     let body = col()
-        .key(format!("settings-pane-{}", name.to_lowercase()))
+        .key(format!("settings-pane-{pane:?}").to_lowercase())
         .w_full()
-        .child(title(t, name));
+        .child(title(t, tr(name)));
     let prefs = &s.connection.playback;
     match pane {
         SettingsPane::Playback => body
@@ -419,16 +420,16 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
             .child(toggle(
                 t,
                 "settings-autoplay",
-                "Play next episode",
-                "Continue automatically at the end of an episode.",
+                tr("settings.autoplay"),
+                tr("settings.autoplay_help"),
                 prefs.next_episode,
                 |p| p.next_episode = !p.next_episode,
             ))
             .child(toggle(
                 t,
                 "settings-skip",
-                "Skip intros",
-                "Skip the intro when the server provides a marker.",
+                tr("settings.skip_intros"),
+                tr("settings.skip_intros_help"),
                 prefs.skip_intro,
                 |p| p.skip_intro = !p.skip_intro,
             )),
@@ -443,15 +444,15 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 .unwrap_or(1);
             body.child(List::Subtitles.row(s, t, layers))
                 .child(
-                    SettingRow::new("Text size")
-                        .help("Applies to text rendered by Lumen.")
+                    SettingRow::new(tr("settings.text_size"))
+                        .help(tr("settings.text_size_help"))
                         .label_width(None)
                         .end(true)
                         .build(
                             t,
                             Segmented::new(
                                 "settings-size",
-                                "Subtitle size",
+                                tr("common.subtitle_size"),
                                 &["75%", "100%", "125%", "150%", "200%"],
                                 selected,
                             )
