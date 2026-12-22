@@ -4,6 +4,7 @@
 
 use rune::{El, col, el, icon, row, text};
 
+use super::artwork::on_hover;
 use super::mark::{Mark, seen};
 use crate::theme::{
     Theme,
@@ -301,9 +302,7 @@ impl ListRow {
             el_row = el_row.child(if self.hovered {
                 actions
             } else {
-                actions
-                    .group_opacity(0.0, 1.0)
-                    .group_motion(motion::SNAP, motion::SNAP)
+                on_hover(actions)
             });
         }
 
@@ -368,12 +367,7 @@ impl ListRow {
             return frame;
         };
         let play = row().size(w, h).center().absolute(0., 0.).child(play);
-        frame.child(if lit {
-            play
-        } else {
-            play.group_opacity(0.0, 1.0)
-                .group_motion(motion::SNAP, motion::SNAP)
-        })
+        frame.child(if lit { play } else { on_hover(play) })
     }
 }
 

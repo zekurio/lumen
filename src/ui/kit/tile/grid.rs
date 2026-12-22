@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{El, col, row};
+use rune::{El, GrowthSpec, Spring, col, row};
 
 use super::artwork::Shape;
 use crate::theme::tok::space;
@@ -51,6 +51,16 @@ pub fn grid(width: f32, min: f32, count: usize, tile: impl Fn(usize, f32) -> El)
         i = end;
     }
     grid.role("grid")
+}
+
+/// How a list that only builds the rows in view settles once it has measured them: at once.
+/// Rune scrolls by moving the drawn page and repaints it all while a list is still growing, so
+/// a row easing to its height off screen costs every frame of the scroll that brought it in.
+pub fn settled() -> GrowthSpec {
+    GrowthSpec {
+        spring: Spring::NONE,
+        ..GrowthSpec::default()
+    }
 }
 
 /// A grid for a whole library: only the rows in view are built. It must sit inside a vertical

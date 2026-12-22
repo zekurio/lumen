@@ -17,7 +17,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use rune::{Cx, El, GrowthSpec, Key, KeyEvent, Tx, VirtualFill, col, el, text};
+use rune::{Cx, El, Key, KeyEvent, Tx, VirtualFill, col, el, text};
 
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
@@ -195,7 +195,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         let virtual_sections = col()
             .key("detail-sections")
             .w_full()
-            .growth(GrowthSpec::default())
+            .growth(crate::ui::kit::tile::settled())
             .virtual_rows(
                 sections.len(),
                 320.0,

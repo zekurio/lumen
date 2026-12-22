@@ -384,10 +384,10 @@ fn chrome_insets_offset_header_guest_and_bare_and_hide_custom_buttons() {
     let mut guest_rt = Runtime::new(State::default(), ui::view, (1280.0, 720.0), Env::default());
     guest_rt.update(|s, _| s.go(Route::Settings(app::SettingsPane::Appearance)));
     guest_rt.frame(0.5);
-    let base_back = guest_rt.presented(bar::GUEST_BACK).expect("guest back").0;
+    let base_back = guest_rt.presented(bar::BACK).expect("guest back").0;
     guest_rt.set_chrome_insets(insets);
     guest_rt.frame(0.5);
-    let inset_back = guest_rt.presented(bar::GUEST_BACK).expect("guest back").0;
+    let inset_back = guest_rt.presented(bar::BACK).expect("guest back").0;
     assert!(inset_back[0] >= insets.leading);
     assert!(inset_back[0] > base_back[0]);
     guest_rt.set_chrome_insets(fs_insets);
@@ -535,4 +535,55 @@ fn the_inbox_uses_request_titles_and_dismisses_only_for_this_profile() {
     });
     rt.frame(0.);
     assert!(shown(&rt, "notification-b"));
+}
+
+#[test]
+fn back_sits_beside_search_on_every_page_opened_from_another() {
+    for width in [1280., 900., 640.] {
+        for route in [
+            Route::Detail(fixtures::TIDEWATER.into()),
+            Route::Settings(app::SettingsPane::Appearance),
+        ] {
+            let mut rt = runtime(width);
+            assert!(!shown(&rt, bar::BACK), "Home is a place in the bar");
+            rt.update(|s, _| s.go(route.clone()));
+            rt.frame(0.5);
+            let back = rt.presented(bar::BACK).expect("a way back").0;
+            let search = rt
+                .presented(search::FIELD)
+                .or_else(|| rt.presented(bar::SEARCH_OPEN))
+                .expect("search")
+                .0;
+            let gap = search[0] - (back[0] + back[2]);
+            assert!((0. ..=12.).contains(&gap), "{route:?} at {width}: {gap}");
+            click(&mut rt, bar::BACK);
+            assert_eq!(rt.state.route, Route::Home);
+        }
+    }
+}
+
+#[test]
+fn the_page_that_leaves_fades_over_the_next_one() {
+    let mut rt = runtime(1280.0);
+    rt.frame(1.0);
+    rt.update(|_, tx| tx.scroll_to_instant(super::SCROLL_KEY, 0., 900.));
+    rt.frame(1.0);
+    let (window, _) = rt.presented("page-home").unwrap();
+    rt.click(&places::key(fixtures::SERIES));
+    rt.frame(1. / 60.);
+    let next = format!("page-library-{}", fixtures::SERIES);
+    let mut last = 1.0;
+    for _ in 0..4 {
+        // The next page is whole from its first frame, so the window's colour never shows.
+        let (rect, opacity) = rt.presented(&next).unwrap();
+        assert_eq!((rect, opacity), (window, 1.0));
+        let (rect, opacity) = rt.presented("page-home").expect("Home is still leaving");
+        assert_eq!(rect, window, "the page that leaves stays put");
+        assert!(opacity < last, "{opacity} after {last}");
+        last = opacity;
+        rt.frame(1. / 60.);
+    }
+    rt.frame(0.5);
+    rt.frame(0.1);
+    assert!(rt.presented("page-home").is_none());
 }

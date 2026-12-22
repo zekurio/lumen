@@ -213,18 +213,15 @@ fn lettering(p: &Plan, title: &str, w: f32, h: f32) -> El {
 pub fn placeholder(_t: &Theme, picture: &Picture, w: f32, h: f32) -> El {
     let plan = Plan::new(&picture.seed, picture.scene);
     let plan = if picture.low { plan.low() } else { plan };
-    let mut picture_el = el()
-        .size(w, h)
-        .children(layers(&plan, w, h))
-        .inert()
-        .a11y_hidden();
+    let mut picture_el = el().size(w, h).children(layers(&plan, w, h)).a11y_hidden();
     if let Some(title) = &picture.title {
         let title = if title.is_empty() {
             &picture.seed
         } else {
             title
         };
-        picture_el = picture_el.child(lettering(&plan, title, w, h));
+        // Only the lettering. A tile puts its buttons in the picture, and they take presses.
+        picture_el = picture_el.child(lettering(&plan, title, w, h).inert());
     }
     picture_el
 }

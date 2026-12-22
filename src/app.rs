@@ -717,7 +717,12 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 /// Runs between frames. Picks up theme files that changed, saves the Appearance settings at
 /// most once a second, retires toasts and gives the open page its turn.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let waiting = online::page_state(s).is_some();
     let mut changed = jobs::poll(s, tx);
+    if waiting && online::page_state(s).is_none() {
+        // Rune cuts to whatever a server brings. A page that arrives fades like any other.
+        tx.animated();
+    }
     if s.appearance.tint_with_artwork && matches!(s.route, Route::Detail(_)) {
         changed |= s.artwork.as_ref().is_some_and(|a| a.tint_changed());
     }
