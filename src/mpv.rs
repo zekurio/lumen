@@ -2,7 +2,7 @@
 //! worker. The render thread in `render` is the only one to call render functions.
 #![allow(unsafe_code)]
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 mod gpu;
 mod render;
 
@@ -114,10 +114,16 @@ const DOLBY_VISION: &str = "libplacebo=colorspace=bt2020nc:color_primaries=bt202
 /// Whether HDR video keeps its dynamic range all the way to Rune, which then shows it as HDR
 /// or tone-maps it. The CPU renderer clips highlights instead.
 pub fn keeps_hdr() -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     return gpu::usable();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     false
+}
+
+/// Draws every video of this process on the CPU, to compare it with the GPU.
+#[cfg(any(all(debug_assertions, not(windows)), all(test, target_os = "linux")))]
+pub fn draw_on_cpu() {
+    gpu::give_up("as asked");
 }
 
 pub struct Mpv {
@@ -264,7 +270,7 @@ impl Mpv {
             return Err("Expected a web stream.".into());
         }
         let mut mpv = Self::new()?;
-        mpv.attach(surface, generation)?;
+        mpv.attach(surface, generation, true)?;
         let mut filters = Vec::new();
         // Profiles 5 and 10 can keep the picture in a colour space only the Dolby Vision
         // metadata decodes. The others carry an HDR10, HLG or SDR picture libmpv shows as it is.
@@ -317,8 +323,8 @@ impl Mpv {
         Ok(mpv)
     }
 
-    fn attach(&mut self, surface: NativeSurface, generation: u64) -> Result<(), String> {
-        self.renderer = Some(Renderer::start(self.core, surface, generation)?);
+    fn attach(&mut self, surface: NativeSurface, generation: u64, gpu: bool) -> Result<(), String> {
+        self.renderer = Some(Renderer::start(self.core, surface, generation, gpu)?);
         Ok(())
     }
 
@@ -546,7 +552,7 @@ impl Mpv {
         Some(peak.filter(|n| *n > 0.).unwrap_or(1000.) as f32)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(debug_assertions, not(windows))))]
     pub fn frames(&self) -> u64 {
         self.renderer.as_ref().map_or(0, Renderer::frames)
     }
@@ -650,7 +656,7 @@ fn the_first_frame_has_the_right_size_and_never_holds_up_libmpv() {
     let path = film();
     let mut mpv = Mpv::new().unwrap();
     let surface = NativeSurface::new();
-    mpv.attach(surface.clone(), 1).unwrap();
+    mpv.attach(surface.clone(), 1, true).unwrap();
     mpv.command(&["loadfile", path.to_str().unwrap(), "replace"])
         .unwrap();
     // libmpv gives up on a frame after 200 ms, and changes no option until then. Without the
@@ -678,7 +684,7 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
     let path = film();
     let mut mpv = Mpv::new().unwrap();
     let surface = NativeSurface::new();
-    mpv.attach(surface.clone(), 1).unwrap();
+    mpv.attach(surface.clone(), 1, false).unwrap();
     mpv.command(&["loadfile", path.to_str().unwrap(), "replace"])
         .unwrap();
     let start = Instant::now();

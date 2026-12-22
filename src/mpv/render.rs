@@ -14,7 +14,7 @@ use crate::i18n::tr;
 use rune::NativeSurface;
 use rune::native_surface::{ByteFrame, Format, PlaneRecycler};
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use super::gpu;
 use super::{Handle, check};
 
@@ -113,11 +113,12 @@ unsafe impl Send for Core {}
 
 impl Renderer {
     /// Starts the thread and waits until libmpv has somewhere to draw. A file opened before
-    /// that would play without a picture.
+    /// that would play without a picture. `gpu` is false to draw on the CPU regardless.
     pub fn start(
         core: NonNull<Handle>,
         surface: NativeSurface,
         generation: u64,
+        gpu: bool,
     ) -> Result<Self, String> {
         let shared = Arc::new(Shared {
             target: Mutex::new((0, None)),
@@ -133,7 +134,7 @@ impl Renderer {
             .name("lumen-video".into())
             .spawn(move || {
                 let core = core;
-                match Video::new(core.0) {
+                match Video::new(core.0, gpu) {
                     Ok(video) => {
                         let _ = ready.send(Ok(video.gpu()));
                         video.run(&state, &output, generation);
@@ -183,7 +184,7 @@ impl Renderer {
         self.worker.thread().unpark();
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(debug_assertions, not(windows))))]
     pub fn frames(&self) -> u64 {
         self.shared.frames.load(Ordering::Acquire)
     }
@@ -209,7 +210,7 @@ impl Renderer {
 
 enum Backend {
     Software(Arc<Pool>),
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     Gpu(Box<gpu::Gpu>),
 }
 
@@ -217,7 +218,7 @@ enum Backend {
 struct Video {
     // Freed in `drop`, before the backend it draws with.
     ctx: NonNull<Context>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(windows, allow(dead_code))]
     callback: Box<thread::Thread>,
     backend: Backend,
 }
@@ -241,9 +242,10 @@ unsafe fn create(core: NonNull<Handle>, params: &mut [Param]) -> Result<NonNull<
 }
 
 impl Video {
-    fn new(core: NonNull<Handle>) -> Result<Self, String> {
-        #[cfg(target_os = "linux")]
-        if let Some(mut gpu) = gpu::open() {
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn new(core: NonNull<Handle>, gpu: bool) -> Result<Self, String> {
+        #[cfg(not(windows))]
+        if gpu && let Some(mut gpu) = gpu::open() {
             // SAFETY: `gpu` owns what the parameters point to and outlives the context.
             let made = gpu.with_params(|params| unsafe { create(core, params) });
             match made {
@@ -279,6 +281,15 @@ impl Video {
         !matches!(self.backend, Backend::Software(_))
     }
 
+    /// Has the next video drawn on the CPU if this one was drawn on the GPU.
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn give_up(&self, why: &str) {
+        #[cfg(not(windows))]
+        if self.gpu() {
+            gpu::give_up(why);
+        }
+    }
+
     fn run(mut self, shared: &Shared, surface: &NativeSurface, generation: u64) {
         let mut count = 0;
         // The revision on screen, and whether a frame is still owed.
@@ -288,6 +299,14 @@ impl Video {
             // SAFETY: only this thread accesses the live render context.
             let flags = unsafe { mpv_render_context_update(self.ctx.as_ptr()) };
             due |= flags & 1 != 0;
+            // Only the Linux frames report this themselves.
+            #[cfg(target_os = "macos")]
+            if self.gpu()
+                && let Some(why) = surface.last_error()
+            {
+                gpu::give_up(&why);
+                break;
+            }
             let current = *shared.target();
             if flags & 1 != 0 && current.1.is_none() {
                 self.take();
@@ -303,17 +322,18 @@ impl Video {
                         thread::park();
                         continue;
                     }
-                    Err(_) => break,
+                    Err(why) => {
+                        self.give_up(&why);
+                        break;
+                    }
                 };
                 if *shared.target() != current {
                     // The options changed under this frame. Draw it again.
                     due = true;
                     continue;
                 }
-                if frame
-                    .push(surface, (generation << 32) | (count + 1))
-                    .is_err()
-                {
+                if let Err(why) = frame.push(surface, (generation << 32) | (count + 1)) {
+                    self.give_up(&why);
                     break;
                 }
                 count += 1;
@@ -350,7 +370,7 @@ impl Video {
         };
         match &mut self.backend {
             Backend::Software(pool) => software(pool, target, render).map(Some),
-            #[cfg(target_os = "linux")]
+            #[cfg(not(windows))]
             Backend::Gpu(gpu) => Ok(gpu.draw(target, &self.callback, render)?.map(Frame::Shared)),
         }
     }
@@ -370,8 +390,8 @@ impl Drop for Video {
 
 enum Frame {
     Bytes(ByteFrame, Arc<Pool>),
-    #[cfg(target_os = "linux")]
-    Shared(rune::native_surface::linux::Dmabuf),
+    #[cfg(not(windows))]
+    Shared(gpu::Shared),
 }
 
 impl Frame {
@@ -380,6 +400,8 @@ impl Frame {
             Self::Bytes(frame, pool) => surface.push_bytes_with_recycler(frame, id, pool),
             #[cfg(target_os = "linux")]
             Self::Shared(frame) => surface.push_dmabuf(frame, id),
+            #[cfg(target_os = "macos")]
+            Self::Shared(frame) => surface.push(frame, id),
         }
     }
 }
@@ -444,7 +466,7 @@ fn software(
     ))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
     use crate::mpv::Mpv;
@@ -497,6 +519,9 @@ mod tests {
     #[test]
     fn the_gpu_keeps_every_code_and_draws_upright() {
         let gpu = || {
+            #[cfg(target_os = "macos")]
+            return gpu::Gpu::new();
+            #[cfg(target_os = "linux")]
             let node = std::fs::read_dir("/dev/dri")
                 .into_iter()
                 .flatten()
@@ -504,6 +529,7 @@ mod tests {
                 .map(|entry| entry.path())
                 .find(|path| path.to_string_lossy().contains("renderD"))
                 .ok_or("no GPU")?;
+            #[cfg(target_os = "linux")]
             gpu::Gpu::new(&node, |_| true)
         };
         let sdr = Target {

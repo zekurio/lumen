@@ -85,11 +85,40 @@
       cp -RL "${lumen}/Applications/Lumen.app" "$app"
       chmod -R u+w "$app"
 
-      # Bundle libmpv and transitive non-system dylibs into Contents/Frameworks.
+      # Bundle libmpv, MoltenVK and transitive non-system dylibs into Contents/Frameworks.
+      # FFmpeg's libplacebo filter runs on MoltenVK. The Vulkan loader finds it through the ICD
+      # file, which it looks for in the bundle's resources.
+      moltenvk="$TMPDIR/libMoltenVK.dylib"
+      icd="$app/Contents/Resources/vulkan/icd.d/MoltenVK_icd.json"
+      install -m755 "${pkgs.moltenvk}/lib/libMoltenVK.dylib" "$moltenvk"
+      install -Dm644 "${pkgs.moltenvk}/share/vulkan/icd.d/MoltenVK_icd.json" "$icd"
       dylibbundler -od -b -ns \
         -x "$app/Contents/MacOS/lumen" \
+        -x "$moltenvk" \
         -d "$app/Contents/Frameworks" \
         -p "@executable_path/../Frameworks/"
+      install_name_tool -id "@executable_path/../Frameworks/libMoltenVK.dylib" "$moltenvk"
+      mv "$moltenvk" "$app/Contents/Frameworks/"
+      substituteInPlace "$icd" \
+        --replace-fail "${pkgs.moltenvk}/lib/" "../../../Frameworks/"
+
+      # Some libraries need GNU libiconv and the others Apple's. Both have the same file name, so
+      # dylibbundler keeps only Apple's, and dyld aborts on the symbols it lacks.
+      frameworks="$app/Contents/Frameworks"
+      if nm -gU "$frameworks/libiconv.2.dylib" | grep -q '_libiconv$'; then
+        echo "dylibbundler kept GNU libiconv instead of Apple's" >&2
+        exit 1
+      fi
+      install -m755 "${pkgs.lib.getLib pkgs.libiconvReal}/lib/libiconv.2.dylib" \
+        "$frameworks/libiconv-gnu.2.dylib"
+      install_name_tool -id "@executable_path/../Frameworks/libiconv-gnu.2.dylib" \
+        "$frameworks/libiconv-gnu.2.dylib"
+      for lib in "$frameworks"/*.dylib; do
+        if nm -u "$lib" | grep -q '_libiconv$'; then
+          install_name_tool -change "@executable_path/../Frameworks/libiconv.2.dylib" \
+            "@executable_path/../Frameworks/libiconv-gnu.2.dylib" "$lib"
+        fi
+      done
 
       # macOS 15+ dyld aborts if any Mach-O carries duplicate LC_RPATH entries, which
       # dylibbundler can leave behind when rewriting multiple upstream rpaths to the

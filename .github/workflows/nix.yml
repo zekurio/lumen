@@ -72,6 +72,7 @@ jobs:
           test -f result-macos-app/Lumen.app/Contents/Resources/Lumen.icns
           test -f result-macos-app/Lumen.app/Contents/Resources/cacert.pem
           test -f result-macos-app/Lumen.app/Contents/Frameworks/libmpv.2.dylib
+          test -f result-macos-app/Lumen.app/Contents/Frameworks/libMoltenVK.dylib
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
           cp -R result-macos-app/Lumen.app "$stage/Lumen.app"

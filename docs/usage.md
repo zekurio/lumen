@@ -60,9 +60,9 @@ Silo chooses between direct play, remuxing, and transcoding based on what your d
 
 Lumen sends playback progress and the final stop position back to Silo. If a stream drops, it reconnects, and if libmpv fails to decode a route, Lumen asks Silo for a fallback route.
 
-On Linux, video plays in up to 4K, decoded and drawn on the GPU. HDR10, HLG and Dolby Vision show in HDR on an HDR display when your Wayland compositor supports it. Other displays get a tone-mapped picture. Dolby Vision plays from its HDR10 or HLG base picture. Profile 5 has none and needs an FFmpeg with the `libplacebo` filter. Without the filter, Lumen asks Silo for another route.
+On Linux and macOS, video plays in up to 4K, decoded and drawn on the GPU. On Linux, HDR10, HLG and Dolby Vision show in HDR on an HDR display when your Wayland compositor supports it. Other displays get a tone-mapped picture, and so does every display on macOS for now. Dolby Vision plays from its HDR10 or HLG base picture. Profile 5 has none and needs an FFmpeg with the `libplacebo` filter, which the macOS app includes. Without the filter, Lumen asks Silo for another route.
 
-On Windows and macOS, and on Linux without a suitable GPU driver, video is SDR at up to 1920×1080. Higher-resolution sources scale down.
+On Windows, and without a suitable GPU driver, video is SDR at up to 1920×1080. Higher-resolution sources scale down.
 
 ## Keyboard shortcuts
 
