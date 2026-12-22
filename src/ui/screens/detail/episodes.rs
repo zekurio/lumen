@@ -9,14 +9,14 @@ use crate::app::{Route, State, online};
 use crate::model::{Availability, Item, format};
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::font;
 use crate::ui::kit;
 use crate::ui::kit::Button;
 use crate::ui::kit::controls::Segmented;
 use crate::ui::kit::overlay::Toast;
-use crate::ui::kit::tile::{Shelf, play_button};
+use crate::ui::kit::tile::{Shape, Shelf, on_hover, play_button};
 use crate::ui::{icons, picture::Picture};
 
 pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
@@ -29,7 +29,7 @@ pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
 
 // Reserve the title, facts and two lines of synopsis even before data arrives.
 fn card_height(w: f32) -> f32 {
-    w * 9. / 16. + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
+    Shape::Still.height(w) + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
 }
 
 pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
@@ -181,7 +181,7 @@ pub fn section(
                         .min_h(card_height(w))
                         .a11y_hidden()
                         .child(
-                            el().size(w, w * 9. / 16.)
+                            el().size(w, Shape::Still.height(w))
                                 .radius(radius::R3)
                                 .fill(t.surface_2),
                         )
@@ -254,7 +254,7 @@ pub fn section(
 }
 
 fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
-    let h = w * 9. / 16.;
+    let h = Shape::Still.height(w);
     let playable = ep.availability == Availability::Available;
     let title = match ep.episode_number {
         Some(number) => format!("{number}. {}", ep.title),
@@ -295,20 +295,17 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
             .hover_scale(1.08)
             .press_scale(0.95)
             .child(icon(&icons::CHECK, 18.).color(if played { t.on_accent } else { t.on_ink }))
-            .group_opacity(if played { 1. } else { 0. }, 1.)
-            .group_motion(motion::SNAP, motion::SNAP)
             .on_press(move |s: &mut State, tx: &mut Tx| actions::toggle_episode(s, &id, tx));
+        let status = if played { status } else { on_hover(status) };
         image = image
-            .child(
+            .child(on_hover(
                 el().absolute(0., 0.)
                     .size(w, h)
                     .center()
                     .fill(t.ink.alpha(0.23))
                     .child(play_button(t, false))
-                    .a11y_hidden()
-                    .group_opacity(0., 1.)
-                    .group_motion(motion::SNAP, motion::SNAP),
-            )
+                    .a11y_hidden(),
+            ))
             .child(kit::focus_ring(status, t));
         if current && !played {
             let label = if ep.is_in_progress() {

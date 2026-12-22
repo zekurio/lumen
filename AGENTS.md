@@ -101,6 +101,24 @@ Scenes, galleries and their helpers sit behind `#[cfg(any(debug_assertions, test
 
 To change state in a test, use `rt.update`. A direct write to `rt.state` does not rebuild the view.
 
+### Scrolling performance
+
+Rune scrolls a page by moving what it already painted, at a cost that hardly depends on the page. One wrong element inside the page turns that off for the whole page, and every frame paints several thousand nodes again. Inside anything that scrolls:
+
+- Do not fade, `.cache()` or `.backdrop_blur()` an element that has children. Each draws to a layer of its own. Show hover controls with `tile::on_hover`, which does not fade, and fade only leaves.
+- Give a `virtual_rows` list `.growth(tile::settled())`, and give its rows heights in whole points. `Shape::height` rounds for this reason.
+- Do not mount or unmount parts of the header while the page moves. Something fading out anywhere in the window has the same effect, so `bar::header` keeps both of its grounds and changes their opacity.
+- Draw remote pictures through `Picture`, which decodes a card at the size the display shows.
+
+Two benchmarks check this. They need a release build, because debug builds paint everything again to verify it.
+
+```sh
+# CPU time for a scrolled frame, without a window. LUMEN_BENCH_PAGE is home, library or detail.
+LUMEN_BENCH_PAGE=home cargo test --release --locked perf_bench::frames -- --ignored --nocapture
+```
+
+[scripts/bench-live.py](scripts/bench-live.py) scrolls a real window in a headless Sway on the GPU and reports frame pacing, CPU time, RAM and GPU memory. Its head has the commands. `nodes per frame: painted` in the first should stay in the low hundreds.
+
 ### Optional Silo integration checks
 
 [smoke.rs](src/silo/smoke.rs) has two separate opt-in paths. For a live browser check, use a server where you have permission to approve a temporary device and play a movie.

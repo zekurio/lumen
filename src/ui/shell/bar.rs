@@ -31,7 +31,8 @@ pub(super) const SHOW_MARK: bool = !cfg!(target_os = "macos");
 pub const BELL: &str = "header-bell";
 pub const AVATAR: &str = "header-avatar";
 pub const SEARCH_OPEN: &str = "header-search-open";
-pub const GUEST_BACK: &str = "header-back";
+/// The way back, on the bar's leading edge while signed out and beside search otherwise.
+pub const BACK: &str = "header-back";
 
 /// The right padding of the bar, `.k-header` 12.
 const PAD_END: f32 = 12.0;
@@ -124,8 +125,17 @@ pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
     (width - leading - rest).max(120.)
 }
 
+/// Whether the bar offers Back beside search, the same on every platform. The places in the
+/// bar are where a visit starts, so they have none. Every other page opens from another.
+fn opened_from_a_page(route: &Route) -> bool {
+    matches!(
+        route,
+        Route::Detail(_) | Route::Person(_) | Route::Settings(_)
+    )
+}
+
 pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 {
-    let back = if search_field && matches!(s.route, Route::Detail(_) | Route::Person(_)) {
+    let back = if search_field && opened_from_a_page(&s.route) {
         GAP + size::CONTROL
     } else {
         0.0
@@ -184,14 +194,12 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         bar = bar.child(if SHOW_MARK { field.ml(8.0) } else { field });
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
-        if matches!(s.route, Route::Detail(_) | Route::Person(_)) {
+        if opened_from_a_page(&s.route) {
             bar = bar.child(
-                icon_button(t, look, &icons::ARROW_LEFT, "Back", "detail-back").on_press(
-                    |s: &mut State| {
-                        s.shell.close_search(true);
-                        s.back_or_home();
-                    },
-                ),
+                icon_button(t, look, &icons::ARROW_LEFT, "Back", BACK).on_press(|s: &mut State| {
+                    s.shell.close_search(true);
+                    s.back_or_home();
+                }),
             );
         }
         bar = if compact {
@@ -210,28 +218,38 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
     }
 
     let band_h = size::HEADER + top;
-    let mut band = col().key("header-band").w_full().h(band_h);
-    band = if clear {
-        // The scrim lets the bar read on any picture.
-        band.child(
-            art::scrim::header(t, width, size::HEADER * 1.6 + top)
-                .absolute(0.0, 0.0)
-                .a11y_hidden(),
-        )
-    } else {
-        band.fill(t.bg)
+    // Both grounds are always there and trade places by fading. Mounting them in turn cuts
+    // from one to the other, and Rune repaints the page under the bar while one leaves.
+    let ground = |key: &'static str, on: bool| {
+        el().key(key)
+            .absolute(0.0, 0.0)
+            .opacity(if on { 1.0 } else { 0.0 })
+            .opacity_motion(motion::SETTLE)
+            .inert()
+            .a11y_hidden()
     };
-    band = band.child(if top > 0.0 { bar.mt(top) } else { bar });
-    if !clear {
-        band = band.child(
-            el().absolute(0.0, band_h - 1.0)
-                .w(width)
-                .h(1.0)
-                .fill(t.line)
-                .a11y_hidden(),
-        );
-    }
-    band
+    col()
+        .key("header-band")
+        .w_full()
+        .h(band_h)
+        // The scrim lets the bar read on any picture.
+        .child(ground("header-clear", clear).child(art::scrim::header(
+            t,
+            width,
+            size::HEADER * 1.6 + top,
+        )))
+        .child(
+            ground("header-solid", !clear)
+                .size(width, band_h)
+                .fill(t.bg)
+                .child(
+                    el().absolute(0.0, band_h - 1.0)
+                        .w(width)
+                        .h(1.0)
+                        .fill(t.line),
+                ),
+        )
+        .child(if top > 0.0 { bar.mt(top) } else { bar })
 }
 
 /// The bar while nobody is signed in, as when Settings opens from the start screen: a way
@@ -252,7 +270,7 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
         .sm()
         .icon(&icons::ARROW_LEFT)
         .build(t)
-        .key(GUEST_BACK)
+        .key(BACK)
         .no_window_drag()
         .on_press(|s: &mut State| {
             if !s.back() {

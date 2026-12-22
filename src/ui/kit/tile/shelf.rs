@@ -217,10 +217,11 @@ fn arrow(t: &Theme, shelf: &str, row_key: &str, dir: i8, gap: f32, enabled: bool
     let row_key = row_key.to_owned();
     let button = kit::IconButton::new(glyph, label)
         .tonal(true)
+        .disabled(!enabled)
         .build(t)
         .key(format!("{shelf}-{name}"));
     if !enabled {
-        return button.disabled(true).focusable(false).opacity(0.42);
+        return button.focusable(false);
     }
     button.on_press(move |_: &mut State, tx: &mut Tx| {
         let target = row_key.clone();

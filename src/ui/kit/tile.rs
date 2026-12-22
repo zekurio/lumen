@@ -11,8 +11,8 @@ mod mark;
 mod row;
 mod shelf;
 
-pub use artwork::{Pose, Shape, Tile, card, play_button};
-pub use grid::{COL_GAP, POSTER_W, ROW_GAP, columns, grid, virtual_grid};
+pub use artwork::{Pose, Shape, Tile, card, on_hover, play_button};
+pub use grid::{COL_GAP, POSTER_W, ROW_GAP, columns, grid, settled, virtual_grid};
 pub use mark::Mark;
 pub use row::{Lead, ListRow, folded, rows};
 pub use shelf::Shelf;
@@ -566,6 +566,15 @@ mod tests {
 
     fn pressed(rt: &Runtime<State>) -> String {
         rt.state.scratch.or(PRESSED, String::new())
+    }
+
+    #[test]
+    fn artwork_is_a_whole_number_of_points_tall() {
+        for shape in [Shape::Poster, Shape::Still, Shape::Square] {
+            for w in [136.0, 169.142_86, 343.7] {
+                assert_eq!(shape.height(w).fract(), 0.0, "{w} wide");
+            }
+        }
     }
 
     #[test]

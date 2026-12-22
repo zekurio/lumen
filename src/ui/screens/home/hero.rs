@@ -71,12 +71,10 @@ pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El
         m.backdrop_scale.to_bits(),
     );
     memo("home-hero-art", version, || {
-        if let Some(image) = &picture.remote {
-            image.prioritize();
-        }
         let bw = w * m.backdrop_scale;
         // Keep the focus of a widescreen backdrop above the controls.
         let bh = h.max((bw * 9. / 16.).min(h * 1.4));
+        picture.prioritize(t, bw, bh);
         let scrim = art::scrim::home_hero(t, w, h);
         let scrim = if s.appearance.grain {
             art::scrim::with_grain(scrim, w, h)
@@ -89,8 +87,7 @@ pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El
             .clip_rounded(0.0)
             .inert()
             .a11y_hidden()
-            .cache()
-            .child(picture.el(t, bw, bh))
+            .child(picture.el_on(t, bw, bh, t.ink))
             .child(scrim.absolute(0., 0.))
     })
     .absolute(0.0, 0.0)

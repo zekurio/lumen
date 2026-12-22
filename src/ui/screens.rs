@@ -50,7 +50,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             Ok(()) => body
                 .key("page-loading")
                 .role("status")
-                .child(kit::brand::loader(t, cx, 28.)),
+                // Most pages arrive within a blink. A mark that only shows for that long is a flicker.
+                .child(
+                    kit::brand::loader(t, cx, 28.)
+                        .transition(rune::Transition::opacity())
+                        .enter_delay(0.3),
+                ),
             Err(message) => body
                 .key("page-error")
                 .role("alert")
@@ -69,7 +74,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                         .on_press(crate::app::online::retry),
                 ),
         };
-        return shell::page(s, t, cx, shell::Page::new(body));
+        return shell::page(s, t, cx, shell::Page::new(body).loading());
     }
     match &s.route {
         Route::Start | Route::SignIn => start::view(s, cx),

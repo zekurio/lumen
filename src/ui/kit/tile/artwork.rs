@@ -1,7 +1,7 @@
 //! Artwork tiles: poster, still and square. Square because you look at them: radius `R3`, no
 //! border. Hover is a hairline and a slight scale, keyboard focus the focus ring.
 
-use rune::{El, TextStyle, col, el, icon, row, text};
+use rune::{Anim, El, TextStyle, col, el, icon, row, text};
 
 use super::caption;
 use super::mark::{Mark, seen};
@@ -24,13 +24,16 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The height of the artwork at `width`.
+    /// The height of the artwork at `width`, in whole points. Rows of tiles stack into tall
+    /// pages, and a row at a fractional height never settles: Rune would place it again and
+    /// repaint the page on every frame of a scroll.
     pub fn height(self, width: f32) -> f32 {
         match self {
             Shape::Poster => width * 1.5,
             Shape::Still => width * 9.0 / 16.0,
             Shape::Square => width,
         }
+        .round()
     }
 }
 
@@ -345,10 +348,9 @@ pub fn play_button(t: &Theme, small: bool) -> El {
 /// The artwork stays visible behind both controls. Only the buttons
 /// themselves act on a press. The rest falls through to the tile.
 fn reveal(t: &Theme, w: f32, h: f32, shown: bool, play: Option<El>, more: Option<El>) -> El {
-    let overlay = el()
+    let shade = el()
         .absolute(0., 0.)
         .size(w, h)
-        .center()
         .linear_gradient(
             0.,
             [
@@ -357,15 +359,36 @@ fn reveal(t: &Theme, w: f32, h: f32, shown: bool, play: Option<El>, more: Option
                 (1., t.ink.alpha(0.04)),
             ],
         )
+        .a11y_hidden();
+    let controls = el()
+        .absolute(0., 0.)
+        .size(w, h)
+        .center()
         .children(play)
         .children(more.map(|b| b.absolute(w - 46., h - 48.)));
-    if shown {
-        overlay
+    let (shade, controls) = if shown {
+        (shade, controls)
     } else {
-        overlay
-            .group_opacity(0., 1.)
-            .group_motion(motion::SNAP, motion::SNAP)
-    }
+        (
+            shade
+                .group_opacity(0., 1.)
+                .group_motion(motion::SNAP, motion::SNAP),
+            on_hover(controls),
+        )
+    };
+    el().absolute(0., 0.)
+        .size(w, h)
+        .child(shade)
+        .child(controls)
+}
+
+/// Shows `el` while its hover group is hovered, with no fade. Fading something with children
+/// draws them to a layer of their own, and one layer in a page makes Rune repaint the whole
+/// page for as long as it scrolls. The pointer meets a tile on nearly every wheel notch, so
+/// the fade would cost most of the scroll. Something without children can fade.
+pub fn on_hover(el: El) -> El {
+    el.group_opacity(0., 1.)
+        .group_motion(Anim::INSTANT, Anim::INSTANT)
 }
 
 /// A card, `.k-card`: a raised panel with a hairline edge, radius `R3`. It holds what a tile

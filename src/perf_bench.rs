@@ -2,6 +2,9 @@
 //! Run with:
 //!   LUMEN_BENCH_OUT=/path/to/out.json cargo test --release --locked -j 1 perf_bench::run_all -- --ignored --nocapture
 
+mod frames;
+mod live;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;

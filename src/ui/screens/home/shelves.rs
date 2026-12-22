@@ -5,12 +5,12 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{Cx, El, GrowthSpec, Tx, VirtualFill, col, el, memo};
+use rune::{Cx, El, Tx, VirtualFill, col, el, memo};
 
 use crate::app::{Route, State};
 use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
 use crate::theme::{Theme, tok::space};
-use crate::ui::kit::tile::{Mark, Shelf, Tile};
+use crate::ui::kit::tile::{self, Mark, Shape, Shelf, Tile};
 use crate::ui::screens::cards;
 
 use super::layout::Metrics;
@@ -50,7 +50,7 @@ pub fn shelves(
         return Vec::new();
     }
 
-    let mut out = Vec::with_capacity(2);
+    let mut out = Vec::with_capacity(3);
 
     // Shelf 0 blends directly into the hero's ink backdrop and stays mounted.
     let first = &sections[0];
@@ -68,16 +68,26 @@ pub fn shelves(
     };
     let first_paging = Shelf::directions(cx, &format!("{first_key}-0"), first.items.len(), first_w);
     let first_row = shelf(c, first, t, &first_layout, true, theme_rev, first_paging);
-    out.push(if first_queue {
-        first_row
-            .fill(t.ink)
-            .pb(if m.short { space::S2 } else { space::S5 })
+    if first_queue {
+        out.push(
+            first_row
+                .fill(t.ink)
+                .pb(if m.short { space::S2 } else { space::S5 }),
+        );
+        // The captions sit on ink too, so the page's colour fades in below them, across the
+        // gap to the next shelf. Ending the ink there instead draws a line across the page.
+        out.push(
+            el().w_full()
+                .h(m.section_gap)
+                .linear_gradient(std::f32::consts::PI, [(0., t.ink), (1., t.bg)])
+                .a11y_hidden(),
+        );
     } else {
-        first_row.linear_gradient(
+        out.push(first_row.linear_gradient(
             std::f32::consts::PI,
             [(0., t.ink), (0.20, t.ink), (0.66, t.bg), (1., t.bg)],
-        )
-    });
+        ));
+    }
 
     if sections.len() == 1 {
         return out;
@@ -120,6 +130,7 @@ pub fn shelves(
     m.width.to_bits().hash(&mut list_ver);
     m.poster_w.to_bits().hash(&mut list_ver);
     m.still_w.to_bits().hash(&mut list_ver);
+    first_queue.hash(&mut list_ver);
     for meta in tail.iter() {
         meta.section_id.hash(&mut list_ver);
         meta.paging.hash(&mut list_ver);
@@ -134,7 +145,7 @@ pub fn shelves(
     let virtual_tail = col()
         .key("home-shelves-tail")
         .w_full()
-        .growth(GrowthSpec::default())
+        .growth(tile::settled())
         .virtual_rows(
             tail.len(),
             est_h,
@@ -163,7 +174,11 @@ pub fn shelves(
                     theme_rev,
                     meta.paging,
                 )
-                .mt(metrics.section_gap)
+                .mt(if i == 0 && first_queue {
+                    0.0
+                } else {
+                    metrics.section_gap
+                })
             },
         )
         .virtual_overscan(0.75, 0.35)
@@ -212,6 +227,8 @@ fn shelf(
                 fg_3: t.on_ink_2,
                 line: t.on_ink.alpha(0.14),
                 line_2: t.on_ink.alpha(0.22),
+                fg_4: t.on_ink.alpha(0.36),
+                surface_1: t.on_ink.alpha(0.07),
                 surface_2: t.on_ink.alpha(0.14),
                 surface_3: t.on_ink.alpha(0.22),
                 ..*t
@@ -226,14 +243,12 @@ fn shelf(
         if first {
             let visible = ((m.width - 2. * m.margin + m.gap) / (tile_w + m.gap)).round() as usize;
             for item in section.items.iter().take(visible) {
-                let picture = if queue {
-                    item.still.as_ref().unwrap_or(&item.backdrop)
+                let (picture, shape) = if queue {
+                    (item.still.as_ref().unwrap_or(&item.backdrop), Shape::Still)
                 } else {
-                    &item.poster
+                    (&item.poster, Shape::Poster)
                 };
-                if let Some(image) = &picture.remote {
-                    image.prioritize();
-                }
+                picture.prioritize(t, tile_w, shape.height(tile_w));
             }
         }
         let tiles = section

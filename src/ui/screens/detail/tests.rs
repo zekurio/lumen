@@ -469,9 +469,9 @@ fn the_back_button_pops_each_title_even_after_scrolling() {
     rt.frame(0.);
     scroll_to(&mut rt, 900.);
     assert!(shown(&rt, "header-place-home"));
-    click(&mut rt, "detail-back");
+    click(&mut rt, "header-back");
     assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
-    click(&mut rt, "detail-back");
+    click(&mut rt, "header-back");
     assert_eq!(rt.state.route, Route::Home);
 }
 
@@ -482,7 +482,7 @@ fn credits_and_recommendations_have_their_own_rows() {
     assert!(shown(&rt, "detail-similar-0"));
     click(&mut rt, "detail-similar-0");
     assert!(matches!(&rt.state.route,Route::Detail(id) if id != TIDEWATER));
-    click(&mut rt, "detail-back");
+    click(&mut rt, "header-back");
     assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));
 }
 
@@ -495,7 +495,7 @@ fn a_person_links_to_their_titles_and_keeps_back_history() {
     assert!(shown(&rt, "person-name"));
     click(&mut rt, "person-title-0");
     assert!(matches!(rt.state.route, Route::Detail(_)));
-    click(&mut rt, "detail-back");
+    click(&mut rt, "header-back");
     assert_eq!(rt.state.route, route);
     key(&mut rt, Key::Escape);
     assert_eq!(rt.state.route, Route::Detail(TIDEWATER.into()));

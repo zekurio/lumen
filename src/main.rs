@@ -91,7 +91,21 @@ fn main() {
     {
         eprintln!("lumen: {why}");
     }
-    let mut app = App::new(AppSpec::<State> {
+    let mut app = App::new(spec()).standard_menus();
+    let handle = app.handle();
+    for item in app::menu::initial_items() {
+        app = app.menu_item(item);
+    }
+    configure(app.init_send(app::Boot::prewarm, move |boot| {
+        let mut state = boot.into_state();
+        state.menu.attach(handle);
+        state
+    }))
+    .run();
+}
+
+fn spec() -> AppSpec<State> {
+    AppSpec {
         #[cfg(any(debug_assertions, test))]
         scenes: scenes(),
         fonts: ui::font::FILES,
@@ -100,36 +114,33 @@ fn main() {
         poll: Some(app::poll),
         on_key: Some(app::on_key),
         ..AppSpec::new(NAME, SIZE, State::default, ui::view)
-    })
-    .wheel_curve(theme::tok::motion::WHEEL)
-    .standard_menus();
-    let handle = app.handle();
-    for item in app::menu::initial_items() {
-        app = app.menu_item(item);
     }
-    app.init_send(app::Boot::prewarm, move |boot| {
-        let mut state = boot.into_state();
-        state.menu.attach(handle);
-        state
-    })
-    .present_mode(rune::wgpu::PresentMode::Mailbox)
-    .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
-    .prewarm_effects(rune::PrewarmEffects::ISOLATION | rune::PrewarmEffects::BACKDROP_BLUR)
-    .on_memory_warning(|s: &mut State, _| {
-        if let Some(artwork) = &s.artwork {
-            artwork.trim_for_memory_pressure();
-        }
-        false
-    })
-    .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
-    // Keep native macOS traffic lights and Windows caption buttons (including Snap Layouts).
-    .titlebar(
-        rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
-            .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
-            .controls(cfg!(any(target_os = "macos", target_os = "windows")))
-            .own_frame(true),
-    )
-    .run();
+}
+
+/// Lets go of the artwork no page has shown for a while.
+fn trim(s: &mut State, _: &mut rune::Tx) -> bool {
+    if let Some(artwork) = &s.artwork {
+        artwork.trim_unseen();
+    }
+    false
+}
+
+/// How the window draws, scrolls and frames itself. The live benchmark opens the same window.
+fn configure(app: App<State>) -> App<State> {
+    app.wheel_curve(theme::tok::motion::WHEEL)
+        .present_mode(rune::wgpu::PresentMode::Mailbox)
+        .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
+        .prewarm_effects(rune::PrewarmEffects::ISOLATION | rune::PrewarmEffects::BACKDROP_BLUR)
+        .on_memory_warning(trim)
+        .on_rest(trim)
+        .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
+        // Keep native macOS traffic lights and Windows caption buttons (including Snap Layouts).
+        .titlebar(
+            rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
+                .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
+                .controls(cfg!(any(target_os = "macos", target_os = "windows")))
+                .own_frame(true),
+        )
 }
 
 #[cfg(test)]
