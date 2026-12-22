@@ -10,7 +10,7 @@ use crate::i18n::{decimal, tr, trf};
 use crate::model::Kind;
 use crate::theme::{
     Theme,
-    tok::{radius, size, space},
+    tok::{motion, radius, size, space},
 };
 use crate::ui::kit::Badge;
 use crate::ui::shell;
@@ -147,12 +147,14 @@ pub fn hero(
         s.is_demo(),
     );
     let built = memo("detail-hero", version, || {
+        let page = t;
+        let t = &t.hero();
         let facts = facts(s, t, target, compact);
         let progress = film_progress(t, target);
         let title = text(item.title.clone())
             .key("detail-title")
             .font(fit.style)
-            .color(t.on_ink)
+            .color(t.fg)
             .role("heading")
             .ml(-fit.style.size * 0.034)
             .max_w(room)
@@ -183,15 +185,15 @@ pub fn hero(
         item.backdrop.prioritize(t, width, backdrop_h);
         let backdrop = el()
             .size(width, hero_h - art::scrim::DETAIL_INSET)
-            .fill(t.ink)
+            .fill(t.bg)
             .clip_rounded(0.)
             .child(
                 item.backdrop
-                    .el_on(t, width, backdrop_h, t.ink)
+                    .el_on(t, width, backdrop_h, t.bg)
                     .absolute(0., -8.),
             );
-        let mut scrim = art::scrim::detail_hero(t, width, hero_h);
-        if s.appearance.grain {
+        let mut scrim = art::scrim::detail_hero(page, width, hero_h);
+        if s.appearance.grain && t.dark {
             scrim = art::scrim::with_grain(scrim, width, hero_h);
         }
         let art_layer = el()
@@ -211,9 +213,11 @@ pub fn hero(
 }
 
 /// A compact continuation of the hero below the navigation. Its title
-/// returns to the synopsis without changing the selected season.
+/// returns to the synopsis without changing the selected season. It is always there and only
+/// fades, because mounting it as the page moves repaints the page under it.
 pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
     let item = target.item;
+    let on = s.shell.scrolled;
     let playable = s.catalog.play_id(item).and_then(|id| s.catalog.item(&id));
     let context = playable
         .and_then(|p| p.player_subtitle())
@@ -277,13 +281,20 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
                 .color(t.fg_2),
         );
     }
-    col()
+    let pinned = col()
         .key("detail-pinned")
         .absolute(0., size::HEADER)
         .w(width)
         .fill(t.bg)
+        .opacity(if on { 1.0 } else { 0.0 })
+        .opacity_motion(motion::SETTLE)
         .child(strip.child(actions::actions(s, t, target, actions::Layout::Pinned)))
-        .child(el().w_full().h(1.).fill(t.line).a11y_hidden())
+        .child(el().w_full().h(1.).fill(t.line).a11y_hidden());
+    if on {
+        pinned
+    } else {
+        pinned.inert().a11y_hidden()
+    }
 }
 
 /// Lead with Silo’s preferred score so a long genre list cannot separate it from the year.
@@ -297,11 +308,6 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
     if let Some(score) = target.item.rating() {
         // Match Silo's rounding of a half point on the source's 100-point scale.
         let score = decimal(format_args!("{:.1}", (score * 10.).round() / 10.));
-        let star = if t.dark {
-            t.warn
-        } else {
-            t.warn.mix(t.on_ink, 0.42)
-        };
         line = line.child(
             row()
                 .key("detail-score")
@@ -313,7 +319,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
                 .child(
                     icon(&icons::STAR_FILL, 16.)
                         .mb(1.5)
-                        .color(star)
+                        .color(t.warn)
                         .a11y_hidden(),
                 )
                 .child(
@@ -322,7 +328,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
                             weight: 700.,
                             ..style
                         })
-                        .color(t.on_ink)
+                        .color(t.fg)
                         .a11y_hidden(),
                 ),
         );
@@ -334,7 +340,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
         spans.pop();
     }
     for span in spans {
-        line = line.child(text(span).font(style).color(t.on_ink_2));
+        line = line.child(text(span).font(style).color(t.fg_2));
     }
     let badges = s.catalog.badges(target.item);
     if !badges.is_empty() {
@@ -342,7 +348,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
             row().gap(6.0).children(
                 badges
                     .iter()
-                    .map(|b| Badge::new(b.label()).on_art(true).build(t)),
+                    .map(|b| Badge::new(b.label()).on_art(t.dark).build(t)),
             ),
         );
     }
@@ -365,7 +371,7 @@ fn film_progress(t: &Theme, target: &Target) -> Option<El> {
             .key("detail-progress")
             .gap(space::S3)
             .items_center()
-            .child(el().w(280.0).child(kit::progress(t, fraction)))
-            .children(left.map(|l| text(l).font(style).color(t.on_ink_2))),
+            .child(el().w(280.0).child(kit::progress::on_hero(t, fraction)))
+            .children(left.map(|l| text(l).font(style).color(t.fg_2))),
     )
 }

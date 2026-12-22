@@ -5,7 +5,10 @@
 //! [`places`] for Home and the libraries, [`search`] for the field and its jump list, [`bar`]
 //! for the row itself, the bell, the avatar and the window buttons.
 
-use rune::{Cx, El, IntersectionEntry, IntersectionSpec, Key, KeyEvent, ScrollSpec, Tx, col, el};
+use rune::{
+    Cx, El, IntersectionEntry, IntersectionSpec, Key, KeyEvent, Live, ScrollPos, ScrollSpec,
+    Spring, Tx, col, el,
+};
 
 use crate::app::{Route, Session, State};
 use crate::theme::{
@@ -29,7 +32,7 @@ mod tests;
 pub enum Chrome {
     /// A solid bar above the page. The page starts below it.
     Solid,
-    /// A clear bar laid over the top of the page, in the night colours. For a page that opens
+    /// A clear bar laid over the top of the page, in the colours of [`Theme::hero`]. For a page that opens
     /// on a hero picture. The page starts at the top of the window, under the bar.
     OverArt,
     /// Drag area and window buttons over the sign-in artwork.
@@ -46,7 +49,7 @@ pub struct Page {
     /// The body scrolls by itself, as a virtual grid does. Otherwise the shell scrolls it.
     pub own_scroll: bool,
     /// For [`Chrome::OverArt`]: how far down the page its hero picture reaches. Once the page
-    /// has scrolled that far, less the header, the bar turns solid.
+    /// has scrolled that far, less the header, the bar is solid. It fades in on the way.
     pub hero: f32,
     /// The page stands in for one whose data is on its way.
     pub loading: bool,
@@ -95,12 +98,58 @@ impl Page {
     }
 }
 
+/// The bar's grounds, which follow the scroll without rebuilding the view. The solid one fills
+/// in first, before the hero's words run under the places. The clear one's scrim keeps the
+/// edge below the bar soft until the hero has left, and then the hairline takes over.
+#[derive(Clone)]
+struct Fade {
+    solid: Live<f32>,
+    scrim: Live<f32>,
+    line: Live<f32>,
+}
+
+impl Default for Fade {
+    fn default() -> Self {
+        Fade {
+            solid: Live::new(0.0),
+            scrim: Live::new(1.0),
+            line: Live::new(0.0),
+        }
+    }
+}
+
+impl Fade {
+    /// Takes the edge off a jump, as when a page opens or focus scrolls it.
+    const FOLLOW: Spring = Spring::new(0.15, 0.0);
+    /// The share of the way to the hero's end at which the ground is solid.
+    const FILLED: f32 = 0.65;
+
+    /// Sets the grounds for a page scrolled `way` of the distance to its hero's end.
+    fn set(&self, way: f32) {
+        let (solid, line) = Fade::at(way);
+        self.solid.set(solid);
+        self.line.set(line);
+        self.scrim.set(1.0 - line);
+    }
+
+    /// The opacity of the solid ground and of the hairline.
+    fn at(way: f32) -> (f32, f32) {
+        let ease = |from: f32, to: f32| {
+            let x = ((way - from) / (to - from)).clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        (ease(0.0, Fade::FILLED), ease(Fade::FILLED, 1.0))
+    }
+}
+
 /// What the shell keeps between frames. `State::shell` holds one.
 #[derive(Default)]
 pub struct Shell {
     pub(super) card: Option<super::screens::cards::Selection>,
     /// The page under a clear bar has scrolled its hero away, so the bar is solid.
     pub scrolled: bool,
+    /// How far the bar's grounds have traded places on the way there.
+    fade: Fade,
     /// Below 960 wide the search field is folded into an icon. True while it is open across
     /// the bar.
     pub search_open: bool,
@@ -227,6 +276,10 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     };
 
     let top_inset = cx.chrome_insets().top;
+    let follows = page.chrome == Chrome::OverArt && !page.own_scroll && !guest;
+    if !follows {
+        s.shell.fade.set(if solid { 1.0 } else { 0.0 });
+    }
     let body = if page.own_scroll {
         page.body.grow(1.0).min_h(0.0)
     } else {
@@ -234,13 +287,20 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         if page.chrome == Chrome::OverArt {
             content = content.child(fold_watch(page.hero, top_inset));
         }
-        col()
+        let scroller = col()
             .key(SCROLL_KEY)
             .w_full()
             .grow(1.0)
             .min_h(0.0)
             .scroll(ScrollSpec::default())
-            .child(content)
+            .child(content);
+        if follows {
+            let fade = s.shell.fade.clone();
+            let end = (page.hero - size::HEADER - top_inset).max(1.0);
+            scroller.on_scroll_offset(move |at: ScrollPos| fade.set(at.offset[1] / end))
+        } else {
+            scroller
+        }
     };
     let loading = page.loading;
     // Each page gets a slot of its own, so that one page's scroll offset and focus never

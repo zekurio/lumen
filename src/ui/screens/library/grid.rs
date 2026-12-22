@@ -16,20 +16,19 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, Mark, POSTER_W, ROW_GAP, Shape, Tile, columns, play_button, settled,
-    virtual_grid,
+    COL_GAP, Lead, ListRow, Mark, ROW_GAP, Shape, Tile, columns, play_button, poster_target,
+    settled, virtual_grid,
 };
 
 /// The space between the bar and the first row, and under the last.
 const TOP: f32 = 4.0;
 const BOTTOM: f32 = space::S6;
 
-/// The narrowest a tile of `shape` gets before a column drops.
-fn min_width(shape: Shape) -> f32 {
+/// How wide a tile of `shape` should be in a window `w` points wide. Posters match Home's.
+fn target_width(shape: Shape, w: f32) -> f32 {
     match shape {
-        Shape::Poster => POSTER_W,
-        Shape::Still => 216.0,
-        Shape::Square => 160.0,
+        Shape::Poster | Shape::Square => poster_target(w),
+        Shape::Still => 240.0,
     }
 }
 
@@ -190,7 +189,7 @@ pub fn grid(
     end: f32,
 ) -> El {
     let width = (w - m - end).max(1.0);
-    let cols = columns(width, min_width(shape));
+    let cols = columns(width, target_width(shape, w));
     let tile_w = cols.tile.floor();
     let t = *t;
     let theme_fp = t.fingerprint();

@@ -468,6 +468,30 @@ roles! {
     shadow_near "shadow-near",
 }
 
+impl Theme {
+    /// The palette of a page's opening: its hero, the header over it and the first shelf. `bg`
+    /// is what the backdrop fades into. A dark theme takes the night roles. A light one keeps
+    /// its own, so the picture melts into the page instead of ending in a dark band.
+    pub fn hero(&self) -> Theme {
+        if !self.dark {
+            return *self;
+        }
+        Theme {
+            bg: self.ink,
+            fg: self.on_ink,
+            fg_2: self.on_ink_2,
+            fg_3: self.on_ink_2,
+            fg_4: self.on_ink.alpha(0.36),
+            line: self.on_ink.alpha(0.14),
+            line_2: self.on_ink.alpha(0.22),
+            surface_1: self.on_ink.alpha(0.07),
+            surface_2: self.on_ink.alpha(0.14),
+            surface_3: self.on_ink.alpha(0.22),
+            ..*self
+        }
+    }
+}
+
 /// The accent a theme resolves to. `server` is the connected server's accent, if any.
 pub fn accent_of(seeds: &Seeds, server: Option<Color>) -> Color {
     match seeds.accent {
@@ -729,6 +753,14 @@ mod tests {
         let red = rune::hex("#ef4444").unwrap();
         assert_eq!(hex(resolve(def, true, Some(red)).accent), "#ef4444");
         assert!((hue_of(&def.seeds, Some(red)) - 25.3).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_hero_is_night_in_the_dark_and_the_page_itself_in_the_light() {
+        let light = server_red(false);
+        assert_eq!(light.hero(), light);
+        let dark = server_red(true);
+        assert_eq!((dark.hero().bg, dark.hero().fg), (dark.ink, dark.on_ink));
     }
 
     #[test]
