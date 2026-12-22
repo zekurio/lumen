@@ -15,6 +15,9 @@ on:
       - "flake.lock"
       - "src/**"
       - "assets/**"
+      - "!assets/logo/*.ico"
+      - "!assets/logo/lumen-icon-*.png"
+      - "assets/logo/lumen-icon-256.png"
       - "tests/render.sh"
       - ".github/workflows/render.yml"
   schedule:
