@@ -18,7 +18,7 @@ The workflow runs five steps:
    Nix users can also run `nix run github:zekurio/lumen/vX.Y.Z` directly from the tag, and [packaging/aur/PKGBUILD.in](../packaging/aur/PKGBUILD.in) provides a ready template for an AUR `lumen-bin` package.
 3. **Build Windows (`x86_64`).** Fetch the pinned libmpv and LunarG Vulkan runtime archives, verify their SHA-256 digests and build the MSVC import library. Package Lumen, both DLLs and notices in a per-user NSIS installer (`-setup.exe`). Signing applies to the app and setup EXE when configured.
 4. **Build macOS (`aarch64`).** Builds the standalone `Lumen.app` bundle via Nix (`nix build .#macos-app`, with `Info.plist`, `Lumen.icns`, `cacert.pem`, and relocated `Contents/Frameworks/` dylibs including MoltenVK), signs it, and packages `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
-5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
+5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, signs it with Minisign, verifies the signature against the pinned public key, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
 
 ## Release candidates
 
@@ -53,13 +53,56 @@ The workflow converges on finishing an incomplete release instead of cutting a d
 - **A build or publish job fails after tagging:** dispatch again without an override. Preflight detects that `vX.Y.Z` has no published GitHub Release and checks out the exact tagged commit to finish building and publishing it.
 - **Bad notes on a published release:** delete the GitHub Release (keeping the tag) and dispatch again.
 
+## Verify a download
+
+For releases with signed checksums, save your download, `SHA256SUMS.txt` and
+`SHA256SUMS.txt.minisig` in a fresh directory. From that directory, use
+[Minisign](https://jedisct1.github.io/minisign/) on Windows or Linux to verify the manifest.
+
+```sh
+minisign -V -m SHA256SUMS.txt -P RWShFubYbHVOiCBrFBIUoKY9RS4xvZ2hDRXpTDL3k3yiyEm5AMRJSYIV
+```
+
+Continue only if verification succeeds and the trusted comment names the expected
+Lumen release tag. On Linux, run `sha256sum --check --ignore-missing SHA256SUMS.txt`
+and check that your exact filename appears with `OK`. On Windows, run
+`Get-FileHash .\lumen-*-setup.exe -Algorithm SHA256` in PowerShell and compare the
+hash with the line for that installer in the verified manifest. Ignore letter case.
+
+The signature covers all listed downloads, including Linux packages and the
+Windows installer. Package managers and Windows do not check it automatically.
+The Nix binary cache uses its own signing key.
+
+## Release signing key
+
+The publish job requires the repository secret `RELEASE_MINISIGN_KEY_BASE64`.
+It holds the base64-encoded Minisign Ed25519 secret key file. The job stops
+before publication if signing or verification fails. To restore the secret
+from 1Password, run the following in Bash with both CLIs authenticated.
+
+```bash
+set -eo pipefail
+key=$(op read -n 'op://Personal/Lumen Release Signing/credential')
+printf '%s' "${key:?Missing signing key}" | gh secret set RELEASE_MINISIGN_KEY_BASE64 --repo zekurio/lumen
+unset key
+```
+
+When rotating the key, update the public key here and in the publish job together.
+Keep the previous public key available for older releases.
+
 ## Platform status and signing secrets
 
 Linux (`x86_64`) is the primary supported platform. Windows and macOS release archives are preview builds while platform integration items are tracked in [#1](https://github.com/zekurio/lumen/issues/1) (Windows) and [#2](https://github.com/zekurio/lumen/issues/2) (macOS).
 
 Lumen's own source code and binaries are licensed under the [MIT License](../LICENSE). Prebuilt Windows and macOS archives bundle upstream `libmpv` builds (LGPL/GPL depending on upstream build configuration); keep their upstream source references and notices alongside binary distributions.
 
-Signing and notarization are opt-in through repository secrets. When unset, Windows binaries remain unsigned and macOS bundles are ad-hoc signed so Apple Silicon can launch them locally.
+Platform signing and notarization are opt-in through repository secrets. When unset, Windows binaries remain unsigned and macOS bundles are ad-hoc signed so Apple Silicon can launch them locally.
+
+For Windows, configure both PFX secrets together. Packaging rejects partial
+configuration and uses SignTool to verify the signature, trust chain and timestamp
+on both executables. A self-signed certificate will fail on a clean runner.
+For [public Windows signing](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options),
+a hardware-backed or cloud signing provider needs its own integration in place of the PFX step.
 
 | Platform | Secret | Purpose |
 | --- | --- | --- |

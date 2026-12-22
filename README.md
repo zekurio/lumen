@@ -36,7 +36,7 @@ You need `x86_64` Linux and a [Silo](https://siloserver.org) server that support
 
 ### Linux packages
 
-Grab a build from [GitHub Releases](https://github.com/zekurio/lumen/releases):
+Download a build from [GitHub Releases](https://github.com/zekurio/lumen/releases) and [verify its signed checksum](docs/releasing.md#verify-a-download) before installing.
 
 - Debian, Ubuntu, Mint, Pop!_OS: `sudo apt install ./lumen_*_amd64.deb`
 - Fedora: enable RPM Fusion for `mpv-libs`, then `sudo dnf install ./lumen-*.x86_64.rpm`

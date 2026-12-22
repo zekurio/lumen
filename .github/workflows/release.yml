@@ -530,11 +530,32 @@ jobs:
           merge-multiple: true
           path: dist
 
+      - name: install Minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+
       - name: generate checksums
         working-directory: dist
         run: |
           LC_ALL=C sha256sum lumen* > SHA256SUMS.txt
           cat SHA256SUMS.txt
+
+      - name: sign and verify release checksums
+        working-directory: dist
+        shell: bash
+        env:
+          RELEASE_MINISIGN_KEY_BASE64: ${{ secrets.RELEASE_MINISIGN_KEY_BASE64 }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_MINISIGN_KEY_BASE64:?Missing release signing key}"
+          key=$(mktemp "$RUNNER_TEMP/lumen-key.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$RELEASE_MINISIGN_KEY_BASE64" | base64 --decode > "$key"
+          unset RELEASE_MINISIGN_KEY_BASE64
+          minisign -S -s "$key" -m SHA256SUMS.txt -t "Lumen $RELEASE_TAG"
+          minisign -V -m SHA256SUMS.txt -P RWShFubYbHVOiCBrFBIUoKY9RS4xvZ2hDRXpTDL3k3yiyEm5AMRJSYIV
 
       # Ask GitHub directly instead of action-gh-release's generate_release_notes,
       # which prepends old notes before new ones on a re-run.
@@ -558,7 +579,7 @@ jobs:
           - **Generic Linux tarball:** requires system \`libmpv\` (see \`INSTALL.txt\` inside the archive).
           - **Windows x86_64:** run the per-user setup EXE (requires Microsoft Visual C++ 2015-2022 Redistributable x64).
           - **macOS Apple Silicon:** preview archives with bundled \`libmpv\` (unsigned unless signing secrets are configured). Track remaining platform work in #1 (Windows) and #2 (macOS).
-          - Verify downloads against \`SHA256SUMS.txt\`.
+          - Before installing, [verify the signed checksums](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/releasing.md#verify-a-download).
           EOF
 
       - name: publish github release
