@@ -17,7 +17,7 @@ use crate::ui::kit;
 use crate::ui::kit::Button;
 use crate::ui::kit::controls::Segmented;
 use crate::ui::kit::overlay::Toast;
-use crate::ui::kit::tile::{Shape, Shelf, on_hover, play_button};
+use crate::ui::kit::tile::{Lane, Shape, Shelf, on_hover, play_button};
 use crate::ui::{icons, picture::Picture};
 
 pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
@@ -28,9 +28,22 @@ pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
     online::season_state(s, id)
 }
 
+/// The row of episodes in a window `width` points wide.
+fn lane(width: f32) -> Lane {
+    let gap = if width < size::COMPACT_BELOW {
+        space::S3
+    } else {
+        space::S4
+    };
+    let room = width - 2. * crate::ui::shell::margin(width);
+    // Never a single one, however narrow the window.
+    let target = 296_f32.min((room - gap) / 2.);
+    Lane::fill(room, target, gap)
+}
+
 // Reserve the title, facts and two lines of synopsis even before data arrives.
-fn card_height(w: f32) -> f32 {
-    Shape::Still.height(w) + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
+fn card_height(h: f32) -> f32 {
+    h + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
 }
 
 pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
@@ -40,17 +53,11 @@ pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
     if state(s, &season.id).is_some() {
         return (false, false);
     }
-    let width = cx.window_width();
-    let m = crate::ui::shell::margin(width);
-    let compact = width < size::COMPACT_BELOW;
     let episodes = s.catalog.episodes(&season.id);
     let Some(first) = episodes.first() else {
         return (false, false);
     };
-    let gap = if compact { space::S3 } else { space::S4 };
-    let span = width - 2. * m + gap;
-    let count = (span / 312.).round().max(2.);
-    let w = span / count - gap;
+    let w = lane(cx.window_width()).tile;
     Shelf::directions(cx, &format!("detail-ep-{}", first.id), episodes.len(), w)
 }
 
@@ -98,10 +105,9 @@ pub fn section(
         Some(Err(_)) => 2,
     };
     let load_err = load.and_then(Result::err).unwrap_or("");
-    let gap = if compact { space::S3 } else { space::S4 };
-    let span = width - 2. * m + gap;
-    let count = (span / 312.).round().max(2.);
-    let w = span / count - gap;
+    let lane = lane(width);
+    let Lane { tile: w, gap } = lane;
+    let h = Shape::Still.height(w);
 
     let version = (
         theme_fp,
@@ -176,16 +182,12 @@ pub fn section(
             .controls(controls);
         if let Some(state) = load {
             if state.is_ok() {
-                let placeholders = (0..count as usize).map(|_| {
+                let placeholders = (0..lane.count(width - 2. * m)).map(|_| {
                     col()
                         .w(w)
-                        .min_h(card_height(w))
+                        .min_h(card_height(h))
                         .a11y_hidden()
-                        .child(
-                            el().size(w, Shape::Still.height(w))
-                                .radius(radius::R3)
-                                .fill(t.surface_2),
-                        )
+                        .child(el().size(w, h).radius(radius::R3).fill(t.surface_2))
                         .child(
                             el().mt(space::S2)
                                 .size(w * 0.68, 21.)
@@ -236,11 +238,12 @@ pub fn section(
             .position(|ep| ep.id == target.route_id)
             .or_else(|| episodes.iter().position(|ep| Some(&ep.id) == next.as_ref()))
             .unwrap_or(0);
-        let x = (w + gap) * selected.saturating_sub(1) as f32;
+        let x = ((w + gap) * selected.saturating_sub(1) as f32).round();
         shelf = shelf.paging(paging).tiles(
             episodes
                 .into_iter()
-                .map(|ep| episode(t, ep, Some(&ep.id) == next.as_ref(), w)),
+                .enumerate()
+                .map(|(i, ep)| episode(t, ep, Some(&ep.id) == next.as_ref(), (lane.width(i), h))),
         );
         out.child(
             col()
@@ -254,8 +257,7 @@ pub fn section(
     })
 }
 
-fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
-    let h = Shape::Still.height(w);
+fn episode(t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -> El {
     let playable = ep.availability == Availability::Available;
     let title = match ep.episode_number {
         Some(number) => format!("{number}. {}", ep.title),
@@ -335,7 +337,7 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
     }
     let mut card = col()
         .key(format!("detail-ep-{}", ep.id))
-        .min_h(card_height(w))
+        .min_h(card_height(h))
         .w(w)
         .hover_group()
         .role("button")

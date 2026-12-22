@@ -72,23 +72,24 @@ pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El
         m.backdrop_scale.to_bits(),
     );
     memo("home-hero-art", version, || {
+        let ground = t.hero().bg;
         let bw = w * m.backdrop_scale;
         // Keep the focus of a widescreen backdrop above the controls.
         let bh = h.max((bw * 9. / 16.).min(h * 1.4));
         picture.prioritize(t, bw, bh);
         let scrim = art::scrim::home_hero(t, w, h);
-        let scrim = if s.appearance.grain {
+        let scrim = if s.appearance.grain && t.dark {
             art::scrim::with_grain(scrim, w, h)
         } else {
             scrim
         };
         el().key("home-hero-art")
             .size(w, h)
-            .fill(t.ink)
+            .fill(ground)
             .clip_rounded(0.0)
             .inert()
             .a11y_hidden()
-            .child(picture.el_on(t, bw, bh, t.ink))
+            .child(picture.el_on(t, bw, bh, ground))
             .child(scrim.absolute(0., 0.))
     })
     .absolute(0.0, 0.0)
@@ -112,8 +113,8 @@ fn title_style(
     (styles[styles.len() - 1], true)
 }
 
-/// The hero's words and buttons, in the page's flow. Over the picture they take the night
-/// roles.
+/// The hero's words and buttons, in the page's flow. They take the colours of
+/// [`Theme::hero`].
 pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut Cx<State>) -> El {
     let c = &s.catalog;
     let room = m.title_room();
@@ -128,12 +129,13 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut C
         m.short,
     );
     memo("home-hero", version, || {
+        let t = &t.hero();
         let heading = item.heading().to_owned();
         let (style, wraps) = title_style(m.titles, measured, &heading, room);
         let mut title = text(heading.clone())
             .key("home-hero-title")
             .font(style)
-            .color(t.on_ink)
+            .color(t.fg)
             .role("heading")
             .ml(-style.size / 44.0)
             .max_w(room);
@@ -172,12 +174,12 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut C
                     .mt(m.line_gap)
                     .gap(if m.short { 10.0 } else { space::S3 })
                     .items_baseline()
-                    .child(text(long).font(quiet).color(t.on_ink_2))
+                    .child(text(long).font(quiet).color(t.fg_2))
                     .max_w(m.width - 2. * m.margin)
                     .child(
                         text(item.title.clone())
                             .font(m.line_font)
-                            .color(t.on_ink)
+                            .color(t.fg)
                             .shrink()
                             .truncate(),
                     ),
@@ -208,7 +210,7 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
                         weight: 650.,
                         ..style
                     })
-                    .color(t.on_ink),
+                    .color(t.fg),
             )
             .child(
                 row()
@@ -216,14 +218,10 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
                     .gap(space::S1)
                     .child(
                         icon(&icons::CLOCK, if m.short { 16. } else { 18. })
-                            .color(t.on_ink_2)
+                            .color(t.fg_2)
                             .a11y_hidden(),
                     )
-                    .child(
-                        text(format::ends_at(c.now, left))
-                            .font(style)
-                            .color(t.on_ink_2),
-                    ),
+                    .child(text(format::ends_at(c.now, left)).font(style).color(t.fg_2)),
             );
     } else {
         let take = if item.kind == Kind::Episode { 2 } else { 3 };
@@ -231,7 +229,7 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
             c.facts(item)
                 .into_iter()
                 .take(take)
-                .map(|s| text(s).font(style).color(t.on_ink)),
+                .map(|s| text(s).font(style).color(t.fg)),
         );
     }
     let badges = c.badges(item);
@@ -240,7 +238,7 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
             row().gap(6.0).items_center().children(
                 badges
                     .into_iter()
-                    .map(|b| Badge::new(b.label()).on_art(true).build(t)),
+                    .map(|b| Badge::new(b.label()).on_art(t.dark).build(t)),
             ),
         );
     }
@@ -287,7 +285,7 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
         Button::new(info_label)
             .icon(glyph)
             .size(size)
-            .on_art(true)
+            .on_art(t.dark)
             .build(t)
             .key("home-hero-info")
             .on_press(move |s: &mut State| s.go(Route::Detail(info_id.clone()))),
@@ -295,7 +293,7 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
     let more = IconButton::new(&icons::MORE, tr("actions.more"))
         .tonal(true)
         .size(size)
-        .on_art(true);
+        .on_art(t.dark);
     buttons.child(
         kit::overlay::menu::trigger(more.build(t), MORE_MENU, false)
             .key(MORE_KEY)

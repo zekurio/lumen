@@ -26,7 +26,7 @@ pub const NUM: &str = "'tnum' 1, 'case' 1";
 const fn role(family: Family, size: f32, weight: f32, leading: f32, tracking_em: f32) -> TextStyle {
     TextStyle::new(size, weight)
         .family(family)
-        .lh(size * leading)
+        .lh((size * leading).round())
         .tracking(size * tracking_em)
 }
 

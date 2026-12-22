@@ -254,7 +254,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     if s.screens.detail.start_at.is_some() {
         body = body.on_mount(|_: &mut State, tx: &mut Tx| tx.wake_at(tx.clock()));
     }
-    let pinned = s.shell.scrolled.then(|| hero::pinned(s, t, &target, width));
+    let pinned = hero::pinned(s, t, &target, width);
     let overlays = actions::menus(s, t, &target);
     shell::page(
         s,
@@ -263,7 +263,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         Page::new(body)
             .chrome(Chrome::OverArt)
             .hero(actions_top)
-            .overlays(pinned)
+            .overlays([pinned])
             .overlays(overlays),
     )
 }

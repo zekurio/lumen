@@ -43,7 +43,8 @@ const GAP: f32 = 4.0;
 /// the hairline, three 28s and two 2s.
 const WINDOW_BUTTONS: f32 = (10.0 - GAP) + 10.0 + 3.0 * size::CONTROL_SM + 2.0 * 2.0;
 
-/// The bar's colours: the theme's on a solid bar, the fixed night roles on a clear one.
+/// The bar's colours: the theme's on a solid bar, the fixed night roles on a clear one in a dark
+/// theme. A light theme's bar is dark on light either way, so nothing on it flips.
 #[derive(Clone, Copy)]
 pub(super) struct Look {
     pub clear: bool,
@@ -171,7 +172,14 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
     let left_pad = leading_pad(width, insets);
     let right_pad = trailing_pad(insets);
     let top = insets.top;
-    let look = Look::new(t, clear);
+    let over_art = clear;
+    let clear = clear && t.dark;
+    let mut look = Look::new(t, clear);
+    if over_art && !clear {
+        // The wash over a dark picture is greyer than the page.
+        look.quiet = t.fg_2;
+        look.faint = t.fg_3;
+    }
     let compact = width < size::COMPACT_BELOW;
 
     let mut bar = row()
@@ -221,13 +229,13 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
     }
 
     let band_h = size::HEADER + top;
-    // Both grounds are always there and trade places by fading. Mounting them in turn cuts
-    // from one to the other, and Rune repaints the page under the bar while one leaves.
-    let ground = |key: &'static str, on: bool| {
+    // The grounds are always there and trade places as the hero scrolls away. Mounting them in
+    // turn cuts from one to the other, and Rune repaints the page under the bar while one
+    // leaves.
+    let ground = |key: &'static str, shown: &rune::Live<f32>| {
         el().key(key)
             .absolute(0.0, 0.0)
-            .opacity(if on { 1.0 } else { 0.0 })
-            .opacity_motion(motion::SETTLE)
+            .live_opacity(shown.smooth(super::Fade::FOLLOW))
             .inert()
             .a11y_hidden()
     };
@@ -236,21 +244,23 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         .w_full()
         .h(band_h)
         // The scrim lets the bar read on any picture.
-        .child(ground("header-clear", clear).child(art::scrim::header(
-            t,
-            width,
-            size::HEADER * 1.6 + top,
-        )))
         .child(
-            ground("header-solid", !clear)
+            ground("header-clear", &s.shell.fade.scrim).child(art::scrim::header(
+                t,
+                width,
+                size::HEADER * 1.6 + top,
+            )),
+        )
+        .child(
+            ground("header-solid", &s.shell.fade.solid)
                 .size(width, band_h)
-                .fill(t.bg)
-                .child(
-                    el().absolute(0.0, band_h - 1.0)
-                        .w(width)
-                        .h(1.0)
-                        .fill(t.line),
-                ),
+                .fill(t.bg),
+        )
+        .child(
+            ground("header-line", &s.shell.fade.line)
+                .mt(band_h - 1.0)
+                .size(width, 1.0)
+                .fill(t.line),
         )
         .child(if top > 0.0 { bar.mt(top) } else { bar })
 }

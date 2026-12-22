@@ -79,7 +79,7 @@ pub fn pixels() -> &'static Pixels {
 }
 
 /// Film grain `w` by `h` points, at the kit's opacity. Lay it over a large dark scrim, never
-/// over flat UI surfaces. It ignores the pointer and is hidden from assistive technology.
+/// over flat UI surfaces or a light theme's hero, where it looks like dirt. It ignores the pointer and is hidden from assistive technology.
 pub fn grain(w: f32, h: f32) -> El {
     el().size(w, h)
         .pixels_tile(&PIXELS, [TILE, TILE])
