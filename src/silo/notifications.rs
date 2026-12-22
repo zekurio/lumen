@@ -5,6 +5,7 @@ use reqwest::Method;
 use serde::Deserialize;
 
 use super::{Client, Result};
+use crate::i18n::tr;
 use crate::model::Id;
 
 #[derive(Deserialize, Default)]
@@ -40,16 +41,16 @@ impl Notification {
 
     fn event(&self) -> String {
         match self.kind.as_str() {
-            "episode.available" => "New episode",
-            "watchlist.available" => "Available from your watchlist",
-            "request.fulfilled" => "Now available",
-            "request.approved" => "Request approved",
-            "request.declined" => "Request declined",
-            "issue.resolved" => "Issue resolved",
-            "issue.dismissed" => "Issue dismissed",
-            "issue.reply" => "New reply",
-            "webhook.auto_disabled" => "Webhook disabled",
-            "plugin_destination.auto_disabled" => "Notification destination disabled",
+            "episode.available" => tr("New episode"),
+            "watchlist.available" => tr("Available from your watchlist"),
+            "request.fulfilled" => tr("Now available"),
+            "request.approved" => tr("Request approved"),
+            "request.declined" => tr("Request declined"),
+            "issue.resolved" => tr("Issue resolved"),
+            "issue.dismissed" => tr("Issue dismissed"),
+            "issue.reply" => tr("New reply"),
+            "webhook.auto_disabled" => tr("Webhook disabled"),
+            "plugin_destination.auto_disabled" => tr("Notification destination disabled"),
             _ => return self.kind.replace(['_', '.'], " "),
         }
         .to_owned()

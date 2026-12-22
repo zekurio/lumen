@@ -5,6 +5,7 @@ use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row};
 #[cfg(any(debug_assertions, test))]
 use crate::app::Scene;
 use crate::app::{Route, SettingsPane, State};
+use crate::i18n::{later, tr};
 use crate::theme::{Theme, tok::size};
 use crate::ui::icons;
 use crate::ui::kit::Button;
@@ -49,14 +50,14 @@ const PANES: [SettingsPane; 8] = [
 ];
 
 const NAV: &[(&rune::Icon, &str)] = &[
-    (&icons::PALETTE, "Appearance"),
-    (&icons::PLAY_LINE, "Playback"),
-    (&icons::SUBTITLES, "Subtitles"),
-    (&icons::AUDIO, "Audio"),
-    (&icons::USERS, "Profiles"),
-    (&icons::SERVER, "Server"),
-    (&icons::GRID, "Shortcuts"),
-    (&icons::INFO, "About"),
+    (&icons::PALETTE, later("Appearance")),
+    (&icons::PLAY_LINE, later("Playback")),
+    (&icons::SUBTITLES, later("Subtitles")),
+    (&icons::AUDIO, later("Audio")),
+    (&icons::USERS, later("Profiles")),
+    (&icons::SERVER, later("Server")),
+    (&icons::GRID, later("Shortcuts")),
+    (&icons::INFO, later("About")),
 ];
 
 /// The menu that stands in for the side navigation in a narrow window.
@@ -100,7 +101,7 @@ fn pane_entries(current: SettingsPane) -> Vec<Entry> {
         .zip(NAV)
         .enumerate()
         .map(|(i, (pane, (glyph, label)))| {
-            Item::new(i.to_string(), *label)
+            Item::new(i.to_string(), tr(label))
                 .icon(glyph)
                 .checked(*pane == current)
                 .into()
@@ -145,7 +146,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         let entries = pane_entries(pane);
         overlays.extend(
             Menu::new(PANE_MENU, PANE_TRIGGER, &entries)
-                .label("Settings")
+                .label(tr("Settings"))
                 .width(220.0)
                 .place(Side::Bottom, Align::Start)
                 .build(
@@ -159,7 +160,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     },
                 ),
         );
-        let label = NAV[index_of(pane)].1;
+        let label = tr(NAV[index_of(pane)].1);
         let trigger = menu::trigger(
             Button::new(label)
                 .icon(NAV[index_of(pane)].0)

@@ -9,6 +9,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{Artwork, Client, Error, Result};
 use crate::backend::{Change, FAVOURITES, WATCHLIST};
+use crate::i18n::tr;
 use crate::model::{
     AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, Item, Kind, Marker,
     MediaVersion, Rating, ShowStatus, SubtitleTrack, UserData, VideoRange,
@@ -684,12 +685,12 @@ impl Client {
                 .versions
                 .iter()
                 .position(|v| v.file_id == file)
-                .ok_or_else(|| Error::Message("This version is no longer available.".into()))?;
+                .ok_or_else(|| Error::Message(tr("This version is no longer available.").into()))?;
             item.versions.swap(0, i);
         }
         if item.versions.is_empty() {
             return Err(Error::Message(
-                "Silo has no playable file for this title.".into(),
+                tr("Silo has no playable file for this title.").into(),
             ));
         }
         Ok(item)

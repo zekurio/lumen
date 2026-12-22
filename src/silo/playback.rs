@@ -6,6 +6,7 @@ mod capabilities;
 mod plan;
 
 use super::{Client, Error, Result, id};
+use crate::i18n::tr;
 use crate::model::Id;
 use plan::{Decision, Track};
 pub use plan::{Media, Plan, Quality, SubtitleSource, Timeline};
@@ -86,7 +87,7 @@ impl Session {
                 .is_some_and(|fs| fs.iter().any(|f| f == "fixed_media_file_v1"))
             {
                 return Err(Error::Message(
-                    "This Silo server cannot lock playback to a specific version.".into(),
+                    tr("This Silo server cannot lock playback to a specific version.").into(),
                 ));
             }
             request["allow_alternate_versions"] = json!(false);
@@ -129,7 +130,7 @@ impl Session {
             return self.request_plan(operation, position);
         };
         if *file != self.plan.effective_media_file_id {
-            return Err(Error::Message("The playing version changed.".into()));
+            return Err(Error::Message(tr("The playing version changed.").into()));
         }
         // A pick may be queued behind a plan change. Find the stable stored
         // id in the current inventory, never reuse the old row number.
@@ -184,7 +185,7 @@ impl Session {
                             .get(*i)
                             .filter(|s| !s.unplayable)
                             .ok_or_else(|| {
-                                Error::Message("This subtitle track is unavailable.".into())
+                                Error::Message(tr("This subtitle track is unavailable.").into())
                             })?;
                         Some(Track {
                             id: entry.track_id.clone(),
@@ -204,7 +205,7 @@ impl Session {
                         .any(|q| q.label == *label)
                 {
                     return Err(Error::Message(
-                        "This quality is no longer available.".into(),
+                        tr("This quality is no longer available.").into(),
                     ));
                 }
                 quality.clone_from(label);
@@ -213,7 +214,7 @@ impl Session {
             Replan::Failure(reason) => {
                 if self.failures >= 3 {
                     return Err(Error::Message(
-                        "Playback failed on the routes Silo offered.".into(),
+                        tr("Playback failed on the routes Silo offered.").into(),
                     ));
                 }
                 self.failures += 1;
@@ -243,7 +244,7 @@ impl Session {
         }
         if matches!(operation, Replan::Failure(_)) && self.tried.contains(&plan.plan_attempt_key) {
             return Err(Error::Message(
-                "Silo repeated a failed playback plan.".into(),
+                tr("Silo repeated a failed playback plan.").into(),
             ));
         }
         if !matches!(

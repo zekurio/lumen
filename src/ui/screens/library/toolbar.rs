@@ -6,6 +6,7 @@ use rune::{Align, Cx, El, Side, Tx, col, row, text};
 
 use super::{Kept, SCROLL, edit, here};
 use crate::app::State;
+use crate::i18n::{tr, trc, trf};
 use crate::model::{Library, LibraryKind, SortBy, SortOrder, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::Button;
@@ -42,12 +43,12 @@ fn count_style() -> rune::TextStyle {
 /// What the library's items are called, for the spoken count.
 fn nouns(kind: &LibraryKind) -> (&'static str, &'static str) {
     match kind {
-        LibraryKind::Movies => ("film", "films"),
-        LibraryKind::Series => ("series", "series"),
-        LibraryKind::Audiobooks => ("audiobook", "audiobooks"),
-        LibraryKind::Ebooks => ("book", "books"),
-        LibraryKind::Podcasts => ("podcast", "podcasts"),
-        _ => ("item", "items"),
+        LibraryKind::Movies => (tr("film"), tr("films")),
+        LibraryKind::Series => (trc("one", "series"), tr("series")),
+        LibraryKind::Audiobooks => (tr("audiobook"), tr("audiobooks")),
+        LibraryKind::Ebooks => (tr("book"), tr("books")),
+        LibraryKind::Podcasts => (tr("podcast"), tr("podcasts")),
+        _ => (tr("item"), tr("items")),
     }
 }
 
@@ -97,8 +98,8 @@ pub fn heading(t: &Theme, library_name: &str, m: f32) -> El {
 /// The label of the year chip: "Year", "2010s" or "1998 to 2004".
 fn year_label(years: Option<(u16, u16)>) -> String {
     match years {
-        None => "Year".to_owned(),
-        Some((a, b)) if a % 10 == 0 && b == a + 9 => format!("{a}s"),
+        None => tr("Year").to_owned(),
+        Some((a, b)) if a % 10 == 0 && b == a + 9 => trf!("{decade}s", decade = a),
         Some((a, b)) => format::year_range(a, Some(b)),
     }
 }
@@ -108,13 +109,13 @@ pub fn filter_names(kept: &Kept) -> Vec<String> {
     let f = &kept.query.filter;
     let mut out = Vec::new();
     if f.unwatched {
-        out.push("Unwatched".to_owned());
+        out.push(tr("Unwatched").to_owned());
     }
     if f.uhd {
         out.push("4K".to_owned());
     }
     if f.favourite {
-        out.push("Favourites".to_owned());
+        out.push(tr("Favourites").to_owned());
     }
     if let Some(g) = &f.genre {
         out.push(g.clone());
@@ -146,7 +147,7 @@ fn chips(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
                 to_top(tx);
             })
     };
-    let genre = Chip::new(f.genre.as_deref().unwrap_or("Genre"))
+    let genre = Chip::new(f.genre.as_deref().unwrap_or(tr("Genre")))
         .on(f.genre.is_some())
         .trailing(&icons::CHEVRON_DOWN)
         .build(t)
@@ -166,11 +167,11 @@ fn chips(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
             s.menus.toggle(YEAR, &entries);
         });
     vec![
-        toggle("Unwatched", "library-unwatched", f.unwatched, |k| {
+        toggle(tr("Unwatched"), "library-unwatched", f.unwatched, |k| {
             k.query.filter.unwatched ^= true
         }),
         toggle("4K", "library-4k", f.uhd, |k| k.query.filter.uhd ^= true),
-        toggle("Favourites", "library-favourites", f.favourite, |k| {
+        toggle(tr("Favourites"), "library-favourites", f.favourite, |k| {
             k.query.filter.favourite ^= true
         }),
         menu::trigger(genre, GENRE, s.menus.is(GENRE)),
@@ -198,8 +199,8 @@ fn tools(s: &State, t: &Theme, kept: &Kept) -> El {
     }
     let layout = Segmented::new(
         "library-layout",
-        "Layout",
-        &["Grid", "List"],
+        tr("Layout"),
+        &[tr("Grid"), tr("List")],
         usize::from(kept.list),
     )
     .icons(&[&icons::GRID, &icons::LIST])
@@ -240,9 +241,9 @@ fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
         .gap(space::S4)
         .group_opacity(0., 1.)
         .group_focus_within("library-page")
-        .child(hint("Enter", "Details"));
+        .child(hint("Enter", tr("Details")));
     if action == "play" {
-        hints = hints.child(hint("P", "Play").key("library-play-shortcut"));
+        hints = hints.child(hint("P", tr("Play")).key("library-play-shortcut"));
     }
     slot.child(hints)
 }
@@ -298,7 +299,7 @@ pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, cx:
 /// The sort menu's entries for what `kept` sorts by.
 pub fn sort_entries(kept: &Kept) -> Vec<Entry> {
     let q = &kept.query;
-    let mut out = vec![Entry::heading("Sort by")];
+    let mut out = vec![Entry::heading(tr("Sort by"))];
     for (i, by) in SortBy::ALL.iter().enumerate() {
         out.push(
             Item::new(format!("by-{i}"), by.label())
@@ -359,8 +360,8 @@ fn genre_entries(s: &State) -> Vec<Entry> {
     let Some(id) = here(s) else { return Vec::new() };
     let current = s.screens.library.kept(id).query.filter.genre;
     let mut out = vec![
-        Entry::heading("Genre"),
-        Item::new("any", "Any genre")
+        Entry::heading(tr("Genre")),
+        Item::new("any", tr("Any genre"))
             .checked(current.is_none())
             .into(),
     ];
@@ -385,8 +386,8 @@ fn year_entries(s: &State) -> Vec<Entry> {
     let Some(id) = here(s) else { return Vec::new() };
     let current = s.screens.library.kept(id).query.filter.years;
     let mut out = vec![
-        Entry::heading("Year"),
-        Item::new("any", "Any year")
+        Entry::heading(tr("Year")),
+        Item::new("any", tr("Any year"))
             .checked(current.is_none())
             .into(),
     ];
@@ -394,7 +395,7 @@ fn year_entries(s: &State) -> Vec<Entry> {
         let mut d = hi / 10 * 10;
         while d >= lo / 10 * 10 {
             out.push(
-                Item::new(format!("d:{d}"), format!("{d}s"))
+                Item::new(format!("d:{d}"), trf!("{decade}s", decade = d))
                     .checked(current == Some((d, d + 9)))
                     .into(),
             );
@@ -429,7 +430,7 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
         let trigger = trigger_key(SORT);
         out.extend(
             Menu::new(SORT, &trigger, &entries)
-                .label("Sort by")
+                .label(tr("Sort by"))
                 .width(208.0)
                 .place(Side::Bottom, Align::End)
                 .build(t, &s.menus, lens as Lens<Open>, pick_sort),
@@ -438,17 +439,16 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
     if s.menus.is(GENRE) {
         let entries = genre_entries(s);
         let trigger = trigger_key(GENRE);
-        out.extend(Menu::new(GENRE, &trigger, &entries).label("Genre").build(
-            t,
-            &s.menus,
-            lens as Lens<Open>,
-            pick_genre,
-        ));
+        out.extend(
+            Menu::new(GENRE, &trigger, &entries)
+                .label(tr("Genre"))
+                .build(t, &s.menus, lens as Lens<Open>, pick_genre),
+        );
     }
     if s.menus.is(YEAR) {
         let entries = year_entries(s);
         let trigger = trigger_key(YEAR);
-        out.extend(Menu::new(YEAR, &trigger, &entries).label("Year").build(
+        out.extend(Menu::new(YEAR, &trigger, &entries).label(tr("Year")).build(
             t,
             &s.menus,
             lens as Lens<Open>,

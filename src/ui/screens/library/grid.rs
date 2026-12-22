@@ -10,6 +10,7 @@ use rune::{El, Key, KeyEvent, Tx, VirtualFill, col, el, memo, text};
 use super::toolbar::filter_names;
 use super::{Kept, SCROLL, edit, open, tile_key};
 use crate::app::{Route, State};
+use crate::i18n::{tr, trf};
 use crate::model::{Id, Item, Kind, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
@@ -65,7 +66,7 @@ fn quick_play(s: &State, t: &Theme, item: &Item) -> Option<El> {
 fn selectable(card: El, item: &Item, playable: bool) -> El {
     let id = item.id.clone();
     let card = if playable {
-        card.description("Press P to play.")
+        card.description(tr("Press P to play."))
     } else {
         card
     };
@@ -206,7 +207,7 @@ pub fn grid(
         },
     )
     .key("library-grid")
-    .label("Library")
+    .label(tr("Library"))
     .gaps(ROW_GAP, COL_GAP)
     .virtual_grid_cols(n)
     .virtual_overscan(1.0, 0.5)
@@ -266,7 +267,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
         .w_full()
         .gap(space::S1)
         .role("list")
-        .label("Library")
+        .label(tr("Library"))
         .virtual_rows(
             ids.len(),
             120.0,
@@ -327,7 +328,7 @@ fn and_list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => trf!("{first} and {last}", first = rest.join(", "), last),
     }
 }
 
@@ -338,7 +339,7 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
         .library(id)
         .map_or_else(String::new, |l| l.name.clone());
     let names = filter_names(kept);
-    let clear = Button::new("Clear filters")
+    let clear = Button::new(tr("Clear filters"))
         .icon(&crate::ui::icons::X)
         .build(t)
         .key("library-clear")
@@ -349,8 +350,13 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
     message(
         t,
         "library-none",
-        format!("Nothing in {name} matches {}", and_list(&names)),
-        "Clear the filters to see everything, or change one of them in the bar above.".to_owned(),
+        trf!(
+            "Nothing in {library} matches {filters}",
+            library = name,
+            filters = and_list(&names),
+        ),
+        tr("Clear the filters to see everything, or change one of them in the bar above.")
+            .to_owned(),
         Some(clear),
     )
     .px(m)
@@ -359,14 +365,14 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
 /// A library that holds nothing yet.
 pub fn empty_library(t: &Theme, library: &crate::model::Library, m: f32) -> El {
     let help = match library.id.as_str() {
-        crate::backend::WATCHLIST => "Choose Watchlist on a film or series to save it here.",
-        crate::backend::FAVOURITES => "Use the heart on a film or series to add it here.",
-        _ => "Add files to this library on the server, then scan it to see them here.",
+        crate::backend::WATCHLIST => tr("Choose Watchlist on a film or series to save it here."),
+        crate::backend::FAVOURITES => tr("Use the heart on a film or series to add it here."),
+        _ => tr("Add files to this library on the server, then scan it to see them here."),
     };
     message(
         t,
         "library-empty",
-        format!("{} is empty", library.name),
+        trf!("{library} is empty", library = library.name),
         help.to_owned(),
         None,
     )
@@ -375,15 +381,15 @@ pub fn empty_library(t: &Theme, library: &crate::model::Library, m: f32) -> El {
 
 /// The route names a library the server does not have.
 pub fn unknown(t: &Theme, m: f32) -> El {
-    let home = Button::new("Go to Home")
+    let home = Button::new(tr("Go to Home"))
         .build(t)
         .key("library-home")
         .on_press(|s: &mut State| s.go(Route::Home));
     message(
         t,
         "library-unknown",
-        "This library is not on the server".to_owned(),
-        "It may have been removed or renamed. Pick a library from the bar at the top, or go back to Home."
+        tr("This library is not on the server").to_owned(),
+        tr("It may have been removed or renamed. Pick a library from the bar at the top, or go back to Home.")
             .to_owned(),
         Some(home),
     )

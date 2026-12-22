@@ -5,6 +5,7 @@ use rune::{Cx, El, TextStyle, Tx, col, el, icon, memo, row, text};
 
 use crate::app::{Route, State, online};
 use crate::backend::Change;
+use crate::i18n::{tr, trf};
 use crate::model::{Catalog, Item, Kind, SectionType, format};
 use crate::theme::{
     Theme,
@@ -195,9 +196,12 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
     let mut line = row().key("home-hero-facts").gap(space::S3).items_center();
     if let (Some(left), Some(p)) = (item.remaining_seconds(), item.progress()) {
         line = line
-            .child(el().key("home-hero-progress").w(m.progress_w).child(
-                kit::progress::timeline(t, p).label(format!("{}% played", (p * 100.0).round())),
-            ))
+            .child(
+                el().key("home-hero-progress").w(m.progress_w).child(
+                    kit::progress::timeline(t, p)
+                        .label(trf!("{percent}% played", percent = (p * 100.0).round())),
+                ),
+            )
             .child(
                 text(format::remaining(left))
                     .font(TextStyle {
@@ -255,9 +259,9 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
         // visible just above the timeline when continuing an episode.
         let label = if item.kind == Kind::Episode && playable.id == item.id {
             if item.is_in_progress() {
-                "Resume"
+                tr("Resume")
             } else {
-                "Play"
+                tr("Play")
             }
         } else {
             &spoken
@@ -275,8 +279,8 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
         );
     }
     let (info_label, glyph) = match info.kind {
-        Kind::Series => ("Episodes", &icons::LAYERS),
-        _ => ("More info", &icons::INFO),
+        Kind::Series => (tr("Episodes"), &icons::LAYERS),
+        _ => (tr("More info"), &icons::INFO),
     };
     let info_id = info.id.clone();
     buttons = buttons.child(
@@ -288,7 +292,7 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
             .key("home-hero-info")
             .on_press(move |s: &mut State| s.go(Route::Detail(info_id.clone()))),
     );
-    let more = IconButton::new(&icons::MORE, "More actions")
+    let more = IconButton::new(&icons::MORE, tr("More actions"))
         .tonal(true)
         .size(size)
         .on_art(true);
@@ -315,9 +319,9 @@ fn hero_entries(s: &State) -> Vec<Entry> {
         MenuItem::new(
             "watched",
             if watched {
-                "Mark as unwatched"
+                tr("Mark as unwatched")
             } else {
-                "Mark as watched"
+                tr("Mark as watched")
             },
         )
         .icon(&icons::EYE)
@@ -325,9 +329,9 @@ fn hero_entries(s: &State) -> Vec<Entry> {
         MenuItem::new(
             "watchlist",
             if listed {
-                "Remove from watchlist"
+                tr("Remove from watchlist")
             } else {
-                "Add to watchlist"
+                tr("Add to watchlist")
             },
         )
         .icon(&icons::BOOKMARK)
@@ -336,8 +340,8 @@ fn hero_entries(s: &State) -> Vec<Entry> {
     if target.id != item.id || item.kind != Kind::Series {
         out.push(Entry::Separator);
         let go = match target.kind {
-            Kind::Series => "Go to series",
-            _ => "More info",
+            Kind::Series => tr("Go to series"),
+            _ => tr("More info"),
         };
         out.push(MenuItem::new("info", go).icon(&icons::INFO).into());
     }
@@ -351,7 +355,7 @@ pub fn menu(s: &State, t: &Theme) -> Option<El> {
     }
     let entries = hero_entries(s);
     Menu::new(MORE_MENU, MORE_KEY, &entries)
-        .label("More actions")
+        .label(tr("More actions"))
         .build(t, &s.menus, menus, pick)
 }
 
@@ -373,9 +377,9 @@ fn pick(s: &mut State, id: &str, tx: &mut Tx) {
             }
             s.catalog.set_played(&[item_id], now);
             let message = if now {
-                "Marked as watched"
+                tr("Marked as watched")
             } else {
-                "Marked as unwatched"
+                tr("Marked as unwatched")
             };
             s.toasts.push(Toast::ok(message), tx);
         }
@@ -388,9 +392,9 @@ fn pick(s: &mut State, id: &str, tx: &mut Tx) {
             };
             it.user.in_watchlist = !it.user.in_watchlist;
             let message = if it.user.in_watchlist {
-                format!("Added {} to your watchlist", target.title)
+                trf!("Added {title} to your watchlist", title = target.title)
             } else {
-                format!("Removed {} from your watchlist", target.title)
+                trf!("Removed {title} from your watchlist", title = target.title,)
             };
             s.toasts.push(Toast::ok(message), tx);
         }

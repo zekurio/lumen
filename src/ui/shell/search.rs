@@ -5,6 +5,7 @@ use rune::{Align, Cx, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, tex
 
 use super::bar;
 use crate::app::{Route, State};
+use crate::i18n::{tr, trf};
 use crate::model::{Item, Kind};
 use crate::theme::{
     Theme,
@@ -136,12 +137,12 @@ pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
 /// The kind of a result in plain words.
 fn kind_word(kind: Kind) -> Option<&'static str> {
     Some(match kind {
-        Kind::Movie => "Film",
-        Kind::Series => "Series",
-        Kind::Audiobook => "Audiobook",
-        Kind::Ebook => "Book",
-        Kind::Podcast => "Podcast",
-        Kind::Manga => "Manga",
+        Kind::Movie => tr("Film"),
+        Kind::Series => tr("Series"),
+        Kind::Audiobook => tr("Audiobook"),
+        Kind::Ebook => tr("Book"),
+        Kind::Podcast => tr("Podcast"),
+        Kind::Manga => tr("Manga"),
         Kind::Season | Kind::Episode => return None,
     })
 }
@@ -165,7 +166,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let mut list = col()
         .key(JUMP)
         .role("listbox")
-        .label("Search results")
+        .label(tr("Search results"))
         .w(w)
         .padding(space::S1)
         .radius(radius::R3)
@@ -173,7 +174,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         .border(1.0, t.line_2);
     if found.is_empty() && s.online.searching {
         list = list.child(
-            text("Searching your library…")
+            text(tr("Searching your library…"))
                 .font(font::BODY)
                 .color(t.fg_2)
                 .padding(space::S3)
@@ -185,14 +186,14 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
                 .padding(space::S3)
                 .gap(space::S1)
                 .child(
-                    text(format!("Nothing matches “{typed}”"))
+                    text(trf!("Nothing matches “{text}”", text = typed))
                         .font(font::STRONG)
                         .color(t.fg)
                         .wrap()
                         .w_full(),
                 )
                 .child(
-                    text("Check the spelling, or try part of a title.")
+                    text(tr("Check the spelling, or try part of a title."))
                         .font(font::SMALL)
                         .color(t.fg_3)
                         .wrap()

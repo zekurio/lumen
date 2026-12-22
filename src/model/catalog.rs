@@ -7,6 +7,7 @@ use super::{
     Availability, Badge, Date, Id, Item, Kind, Library, LibraryQuery, MediaVersion, Profile,
     Section, SortBy, SortOrder, TimeOfDay, format,
 };
+use crate::i18n::tr;
 
 /// Everything Lumen knows about one server for one profile. Owns the data and answers what a
 /// view asks, so a view never joins ids itself.
@@ -758,7 +759,7 @@ impl Catalog {
                 }
                 let n = self.season_count(&item.id);
                 if n > 0 {
-                    out.push(format::count(n, "season", "seasons"));
+                    out.push(format::count(n, tr("season"), tr("seasons")));
                 }
             }
             Kind::Episode => {
@@ -817,14 +818,17 @@ impl Catalog {
                 .collect()
         };
         let lines = [
-            ("Created by", crew(&["Creator"])),
-            ("Directed by", crew(&["Director"])),
-            ("Starring", starring),
-            ("Read by", crew(&["Narrator"])),
-            ("Written by", crew(&["Author", "Writer", "Screenplay"])),
-            ("Music by", crew(&["Original Music Composer", "Composer"])),
-            ("Studio", primary(&item.studios)),
-            ("Network", primary(&item.networks)),
+            (tr("Created by"), crew(&["Creator"])),
+            (tr("Directed by"), crew(&["Director"])),
+            (tr("Starring"), starring),
+            (tr("Read by"), crew(&["Narrator"])),
+            (tr("Written by"), crew(&["Author", "Writer", "Screenplay"])),
+            (
+                tr("Music by"),
+                crew(&["Original Music Composer", "Composer"]),
+            ),
+            (tr("Studio"), primary(&item.studios)),
+            (tr("Network"), primary(&item.networks)),
         ];
         lines
             .into_iter()

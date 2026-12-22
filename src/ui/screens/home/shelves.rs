@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{Cx, El, Tx, VirtualFill, col, el, memo};
 
 use crate::app::{Route, State};
+use crate::i18n::tr;
 use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::tile::{self, Mark, Shape, Shelf, Tile};
@@ -256,7 +257,7 @@ fn shelf(
             .iter()
             .enumerate()
             .map(|(i, item)| tile(c, item, queue, tile_theme, m, &format!("{key}-{i}")));
-        let mut shelf = Shelf::new(&key, &section.section.title)
+        let mut shelf = Shelf::new(&key, &section.section.heading())
             .compact(m.compact)
             .paging(paging)
             .tiles(tiles);
@@ -277,7 +278,9 @@ fn tile(c: &Catalog, item: &Item, queue: bool, t: &Theme, m: &Metrics, key: &str
         let status = item
             .remaining_seconds()
             .map(format::remaining)
-            .or_else(|| (item.kind == Kind::Episode && !item.is_played()).then(|| "Next up".into()))
+            .or_else(|| {
+                (item.kind == Kind::Episode && !item.is_played()).then(|| tr("Next up").into())
+            })
             .unwrap_or_default();
         Tile::still(picture, item.heading())
             .queue(status)

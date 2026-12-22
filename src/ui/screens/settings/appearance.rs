@@ -4,6 +4,7 @@
 use rune::{Color, El, TextEdit, Tx, col, el, icon, row, text};
 
 use crate::app::{State, ThemeChoice};
+use crate::i18n::{decimal, later, tr, trf};
 use crate::theme::file as themefile;
 use crate::theme::{
     self, Accent, DEPTH_MAX, Lch, Mode, NeutralHue, Seeds, TINT_MAX, Theme, ThemeDef,
@@ -141,7 +142,7 @@ pub(super) fn parse_hex(input: &str) -> Option<Color> {
     rune::hex(&format!("#{full}"))
 }
 
-const HEX_HELP: &str = "Type a colour as # and six hex digits, such as #EF4444.";
+const HEX_HELP: &str = later("Type a colour as # and six hex digits, such as #EF4444.");
 
 fn hex_access(s: &mut State) -> &mut TextEdit {
     &mut s.screens.settings.hex
@@ -160,7 +161,7 @@ fn hex_changed(s: &mut State, _tx: &mut Tx) {
         None => {
             let digits = text.trim().trim_start_matches('#');
             let wrong = digits.len() > 6 || !digits.chars().all(|c| c.is_ascii_hexdigit());
-            s.screens.settings.hex_error = wrong.then(|| HEX_HELP.to_owned());
+            s.screens.settings.hex_error = wrong.then(|| tr(HEX_HELP).to_owned());
         }
     }
 }
@@ -172,7 +173,7 @@ fn hex_submitted(s: &mut State, _tx: &mut Tx) {
             s.screens.settings.hex_error = None;
             set_accent(s, color);
         }
-        None => s.screens.settings.hex_error = Some(HEX_HELP.to_owned()),
+        None => s.screens.settings.hex_error = Some(tr(HEX_HELP).to_owned()),
     }
 }
 
@@ -192,40 +193,47 @@ fn copy_theme(s: &mut State, tx: &mut Tx) {
 fn copy_code(s: &mut State, tx: &mut Tx, code: String) {
     tx.copy(code);
     s.toasts.push(
-        Toast::ok("Theme copied. Paste it into a .toml file in the themes folder."),
+        Toast::ok(tr(
+            "Theme copied. Paste it into a .toml file in the themes folder.",
+        )),
         tx,
     );
 }
 
 #[cfg(target_os = "windows")]
 const MISSING_CONFIG_TOAST: &str =
-    "Lumen could not find your config folder. Set APPDATA and try again.";
+    later("Lumen could not find your config folder. Set APPDATA and try again.");
 #[cfg(target_os = "macos")]
 const MISSING_CONFIG_TOAST: &str =
-    "Lumen could not find your Application Support folder. Set HOME and try again.";
+    later("Lumen could not find your Application Support folder. Set HOME and try again.");
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const MISSING_CONFIG_TOAST: &str =
-    "Lumen could not find your config folder. Set HOME and try again.";
+    later("Lumen could not find your config folder. Set HOME and try again.");
 
 #[cfg(target_os = "windows")]
-const MISSING_CONFIG_HELP: &str = "Lumen could not find your config folder, so it cannot read \
-                                   theme files. Set APPDATA and start Lumen again.";
+const MISSING_CONFIG_HELP: &str = later(
+    "Lumen could not find your config folder, so it cannot read theme files. Set APPDATA and start Lumen again.",
+);
 #[cfg(target_os = "macos")]
-const MISSING_CONFIG_HELP: &str = "Lumen could not find your Application Support folder, so it cannot read theme files. Set HOME and start Lumen again.";
+const MISSING_CONFIG_HELP: &str = later(
+    "Lumen could not find your Application Support folder, so it cannot read theme files. Set HOME and start Lumen again.",
+);
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-const MISSING_CONFIG_HELP: &str = "Lumen could not find your config folder, so it cannot read \
-                                   theme files. Set HOME and start Lumen again.";
+const MISSING_CONFIG_HELP: &str = later(
+    "Lumen could not find your config folder, so it cannot read theme files. Set HOME and start Lumen again.",
+);
 
 fn open_folder(s: &mut State, tx: &mut Tx) {
     let Some(dir) = themefile::themes_dir() else {
-        s.toasts.push(Toast::error(MISSING_CONFIG_TOAST), tx);
+        s.toasts.push(Toast::error(tr(MISSING_CONFIG_TOAST)), tx);
         return;
     };
     if let Err(error) = themefile::write_example(&dir) {
         s.toasts.push(
-            Toast::error(format!(
-                "Lumen could not create {}: {error}.",
-                dir.display()
+            Toast::error(trf!(
+                "Lumen could not create {folder}: {error}.",
+                folder = dir.display(),
+                error,
             )),
             tx,
         );
@@ -233,7 +241,11 @@ fn open_folder(s: &mut State, tx: &mut Tx) {
     }
     if let Err(error) = tx.open_path(&dir) {
         s.toasts.push(
-            Toast::error(format!("Lumen could not open {}: {error}.", dir.display())),
+            Toast::error(trf!(
+                "Lumen could not open {folder}: {error}.",
+                folder = dir.display(),
+                error,
+            )),
             tx,
         );
     }
@@ -243,10 +255,10 @@ fn open_folder(s: &mut State, tx: &mut Tx) {
 
 fn tint_text(tint: f32) -> &'static str {
     match tint / TINT_MAX {
-        v if v <= 0.0 => "None",
-        v if v < 0.4 => "Subtle",
-        v if v < 0.75 => "Tinted",
-        _ => "Strong",
+        v if v <= 0.0 => tr("None"),
+        v if v < 0.4 => tr("Subtle"),
+        v if v < 0.75 => tr("Tinted"),
+        _ => tr("Strong"),
     }
 }
 
@@ -255,7 +267,7 @@ fn hue_text(hue: f32) -> String {
 }
 
 fn depth_text(depth: f32) -> String {
-    format!("{depth:.2}")
+    decimal(format_args!("{depth:.2}"))
 }
 
 /// Windows uses `%APPDATA%` or `%USERPROFILE%`. Unix uses `~/...` for a folder under the home folder (such as `~/.config/lumen/themes` on Linux or
@@ -363,6 +375,7 @@ pub(super) fn pane(s: &State, t: &Theme, width: f32) -> El {
         .child(section(t, true, themes(s, t)))
         .child(section(t, false, colours(s, t, lw)))
         .child(section(t, false, switches(s, t)))
+        .child(section(t, false, language(s, t)))
         .child(section(t, false, files(s, t)))
 }
 
@@ -381,7 +394,7 @@ fn install(s: &mut State, tx: &mut Tx, source: Source) {
         .and_then(|(path, _, _)| path.parent())
         .map(|p| p.join("themes"))
     else {
-        s.toasts.push(Toast::error(MISSING_CONFIG_TOAST), tx);
+        s.toasts.push(Toast::error(tr(MISSING_CONFIG_TOAST)), tx);
         return;
     };
     let creating = matches!(source, Source::Current(_));
@@ -393,7 +406,7 @@ fn install(s: &mut State, tx: &mut Tx, source: Source) {
                 Source::Current(def) => def,
                 Source::File(path) => {
                     let text = std::fs::read_to_string(path)
-                        .map_err(|e| format!("Could not read the theme. {e}"))?;
+                        .map_err(|e| trf!("Could not read the theme. {error}", error = e))?;
                     themefile::parse(&text).map_err(|e| e.to_string())?
                 }
             };
@@ -411,7 +424,7 @@ fn install(s: &mut State, tx: &mut Tx, source: Source) {
                         s.appearance.variants = choices;
                         sync_hex(s);
                     }
-                    s.toasts.push(Toast::ok(format!("Added {name}.")), tx);
+                    s.toasts.push(Toast::ok(trf!("Added {name}.", name)), tx);
                 }
                 Err(error) => s.toasts.push(Toast::error(error), tx),
             }
@@ -431,13 +444,14 @@ fn create(s: &mut State, tx: &mut Tx) {
 
 fn add(_: &mut State, tx: &mut Tx) {
     tx.open_file(
-        rune::FileDialogOptions::new().filter("Lumen theme", &["toml"]),
+        rune::FileDialogOptions::new().filter(tr("Lumen theme"), &["toml"]),
         |s: &mut State, answer, tx| match answer {
             Ok(Some(path)) => install(s, tx, Source::File(path)),
             Ok(None) => (),
-            Err(e) => s
-                .toasts
-                .push(Toast::error(format!("Could not open theme. {e}")), tx),
+            Err(e) => s.toasts.push(
+                Toast::error(trf!("Could not open theme. {error}", error = e)),
+                tx,
+            ),
         },
     );
 }
@@ -454,15 +468,15 @@ fn themes(s: &State, t: &Theme) -> El {
         .items_center()
         .gap(space::S2)
         .mb(space::S3)
-        .child(heading(t, "Themes").grow(1.))
+        .child(heading(t, tr("Themes")).grow(1.))
         .child(
-            Button::new("Create theme")
+            Button::new(tr("Create theme"))
                 .sm()
                 .icon(&icons::PALETTE)
                 .disabled(screen.saving)
                 .build(t)
                 .key("settings-theme-create")
-                .help("Save the current colours and variants as a new theme")
+                .help(tr("Save the current colours and variants as a new theme"))
                 .on_press(|s: &mut State, tx: &mut Tx| {
                     s.screens.settings.theme_name = TextEdit::new("");
                     s.screens.settings.creating = true;
@@ -470,20 +484,20 @@ fn themes(s: &State, t: &Theme) -> El {
                 }),
         )
         .child(
-            Button::new("Add theme")
+            Button::new(tr("Add theme"))
                 .sm()
                 .icon(&icons::PLUS)
                 .disabled(screen.saving)
                 .build(t)
                 .key("settings-theme-add")
-                .help("Import a TOML file")
+                .help(tr("Import a TOML file"))
                 .on_press(add),
         )
         .child(
             Segmented::new(
                 "settings-mode",
-                "Dark or light",
-                &["System", "Dark", "Light"],
+                tr("Dark or light"),
+                &[tr("System"), tr("Dark"), tr("Light")],
                 mode,
             )
             .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
@@ -507,25 +521,25 @@ fn themes(s: &State, t: &Theme) -> El {
                 .child(
                     TextField::new(
                         "settings-theme-name",
-                        "New theme name",
+                        tr("New theme name"),
                         &screen.theme_name,
                         |s| &mut s.screens.settings.theme_name,
                     )
-                    .placeholder("Name this copy of the current theme")
+                    .placeholder(tr("Name this copy of the current theme"))
                     .on_submit(create)
                     .build(t)
                     .grow(1.)
                     .min_w(0.),
                 )
                 .child(
-                    Button::new("Cancel")
+                    Button::new(tr("Cancel"))
                         .quiet()
                         .sm()
                         .build(t)
                         .on_press(|s: &mut State| s.screens.settings.creating = false),
                 )
                 .child(
-                    Button::new("Save theme")
+                    Button::new(tr("Save theme"))
                         .sm()
                         .disabled(screen.saving || screen.theme_name.text.trim().is_empty())
                         .build(t)
@@ -623,8 +637,8 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
             let index = 4 * r + j;
             let name = id.to_owned();
             let preview = theme::resolve(v, v.dark(), server_accent(s));
-            let mode = if v.dark() { "Dark" } else { "Light" };
-            let label = if v.name == mode {
+            let mode = if v.dark() { tr("Dark") } else { tr("Light") };
+            let label = if matches!(v.name.as_str(), "Dark" | "Light") {
                 format!("{name} · {mode}")
             } else {
                 format!("{name} · {} ({mode})", v.name)
@@ -669,7 +683,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
                     .help_when_truncated(def.name.clone()),
             )
             .child(
-                IconButton::new(&icons::COPY, "Copy theme code")
+                IconButton::new(&icons::COPY, tr("Copy theme code"))
                     .sm()
                     .build(t)
                     .key(format!("{key}-copy"))
@@ -710,7 +724,10 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         .child(
             heading(
                 t,
-                &format!("Your colours · {}", s.appearance.variant(t.dark).name),
+                &trf!(
+                    "Your colours · {variant}",
+                    variant = tr(&s.appearance.variant(t.dark).name),
+                ),
             )
             .min_w(0.)
             .shrink()
@@ -719,7 +736,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
     if listed(s).is_none() {
         let target = reset_target(s);
         head = head.child(
-            Button::new(&format!("Reset to {target}"))
+            Button::new(&trf!("Reset to {theme}", theme = target))
                 .quiet()
                 .sm()
                 .icon(&icons::REFRESH)
@@ -731,24 +748,24 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
 
     let (source, accent_help) = match (seeds.accent, &s.server) {
         (Accent::Fixed(_), _) if listed(s).is_some() => (
-            format!("From {}", s.active_choice().theme.name),
-            "Set by this theme. Pick a colour to change it.",
+            trf!("From {source}", source = s.active_choice().theme.name),
+            tr("Set by this theme. Pick a colour to change it."),
         ),
-        (Accent::Fixed(_), _) => ("Your own".to_owned(), "A colour you picked."),
+        (Accent::Fixed(_), _) => (tr("Your own").to_owned(), tr("A colour you picked.")),
         (Accent::Server, Some(server)) if server.accent.is_some() => (
-            format!("From {}", server.name),
-            "Taken from your server. Pick a colour to override it.",
+            trf!("From {source}", source = server.name),
+            tr("Taken from your server. Pick a colour to override it."),
         ),
         (Accent::Server, Some(_)) => (
-            "Wheat".to_owned(),
-            "Your server names no colour, so Lumen uses wheat. Pick one to override it.",
+            tr("Wheat").to_owned(),
+            tr("Your server names no colour, so Lumen uses wheat. Pick one to override it."),
         ),
         (Accent::Server, None) => (
-            "Wheat".to_owned(),
-            "Wheat until you connect a server. Pick a colour to override it.",
+            tr("Wheat").to_owned(),
+            tr("Wheat until you connect a server. Pick a colour to override it."),
         ),
     };
-    let well_label = format!("Accent, {}. Pick a colour", hex_of(accent));
+    let well_label = trf!("Accent, {hex}. Pick a colour", hex = hex_of(accent));
     let well = Well::new(accent, &well_label)
         .build(t)
         .key(WELL)
@@ -783,7 +800,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         .child(
             TextField::new(
                 "settings-hex",
-                "Accent colour as hex",
+                tr("Accent colour as hex"),
                 field_edit,
                 hex_access,
             )
@@ -794,7 +811,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
             .build(t),
         );
     let mut accent_row = col().w_full().min_h(74.).child(
-        SettingRow::new("Accent")
+        SettingRow::new(tr("Accent"))
             .help(accent_help)
             .label_width(Some(lw))
             .first()
@@ -825,7 +842,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
     let follows = seeds.hue == NeutralHue::Accent;
     let mut hue_ctl = row().grow(1.0).shrink().gap(12.0).items_center().child(
         row().grow(1.0).shrink().min_w(0.0).child(
-            Slider::new("settings-hue", "Neutral hue", hue / 360.0)
+            Slider::new("settings-hue", tr("Neutral hue"), hue / 360.0)
                 .track(Track::Hue)
                 .step(1.0 / 72.0)
                 .value_text(hue_text(hue))
@@ -837,7 +854,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
     );
     if !follows {
         hue_ctl = hue_ctl.child(
-            Button::new("Follow accent")
+            Button::new(tr("Follow accent"))
                 .quiet()
                 .sm()
                 .build(t)
@@ -855,7 +872,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         .shrink()
         .min_w(0.0)
         .child(
-            Slider::new("settings-depth", "Depth", depth / DEPTH_MAX)
+            Slider::new("settings-depth", tr("Depth"), depth / DEPTH_MAX)
                 .track(Track::Depth)
                 .step(0.01 / DEPTH_MAX)
                 .value_text(depth_text(depth))
@@ -871,8 +888,8 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
                 .absolute(0.0, 22.0)
                 .w_full()
                 .justify_between()
-                .child(text("Black").font(ui(12.0, 400.0)).color(t.fg_3))
-                .child(text("Dim").font(ui(12.0, 400.0)).color(t.fg_3))
+                .child(text(tr("Black")).font(ui(12.0, 400.0)).color(t.fg_3))
+                .child(text(tr("Dim")).font(ui(12.0, 400.0)).color(t.fg_3))
                 .a11y_hidden(),
         );
 
@@ -881,23 +898,23 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         .child(head)
         .child(accent_row)
         .child(
-            SettingRow::new("Neutral hue")
+            SettingRow::new(tr("Neutral hue"))
                 .help(if follows {
-                    "The colour the greys lean towards. Follows the accent."
+                    tr("The colour the greys lean towards. Follows the accent.")
                 } else {
-                    "The colour the greys lean towards."
+                    tr("The colour the greys lean towards.")
                 })
                 .label_width(Some(lw))
                 .build(t, hue_ctl),
         )
         .child(
-            SettingRow::new("Tint")
-                .help("How much of that hue the greys carry.")
+            SettingRow::new(tr("Tint"))
+                .help(tr("How much of that hue the greys carry."))
                 .label_width(Some(lw))
                 .build(
                     t,
                     slider_ctl(
-                        Slider::new("settings-tint", "Tint", tint / TINT_MAX)
+                        Slider::new("settings-tint", tr("Tint"), tint / TINT_MAX)
                             .track(Track::Tint)
                             .step(0.001 / TINT_MAX)
                             .value_text(tint_text(tint))
@@ -912,8 +929,8 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
                 ),
         )
         .children(t.dark.then(|| {
-            SettingRow::new("Depth")
-                .help("How dark the window background is.")
+            SettingRow::new(tr("Depth"))
+                .help(tr("How dark the window background is."))
                 .label_width(Some(lw))
                 .build(
                     t,
@@ -923,18 +940,18 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
 }
 
 fn switches(s: &State, t: &Theme) -> El {
-    const ARTWORK: &str = "Tint pages with their artwork";
-    const GRAIN: &str = "Film grain on backdrops";
+    const ARTWORK: &str = later("Tint pages with their artwork");
+    const GRAIN: &str = later("Film grain on backdrops");
     col()
         .w_full()
         .child(
-            SettingRow::new(ARTWORK)
-                .help("Detail pages borrow a colour from the poster.")
+            SettingRow::new(tr(ARTWORK))
+                .help(tr("Detail pages borrow a colour from the poster."))
                 .label_width(None)
                 .first()
                 .build(
                     t,
-                    Switch::new(s.appearance.tint_with_artwork, ARTWORK)
+                    Switch::new(s.appearance.tint_with_artwork, tr(ARTWORK))
                         .build(t)
                         .key("settings-switch-artwork")
                         .on_press(|s: &mut State| {
@@ -943,12 +960,14 @@ fn switches(s: &State, t: &Theme) -> El {
                 ),
         )
         .child(
-            SettingRow::new(GRAIN)
-                .help("Fine noise over dark scrims. It hides banding in gradients.")
+            SettingRow::new(tr(GRAIN))
+                .help(tr(
+                    "Fine noise over dark scrims. It hides banding in gradients.",
+                ))
                 .label_width(None)
                 .build(
                     t,
-                    Switch::new(s.appearance.grain, GRAIN)
+                    Switch::new(s.appearance.grain, tr(GRAIN))
                         .build(t)
                         .key("settings-switch-grain")
                         .on_press(|s: &mut State| s.appearance.grain = !s.appearance.grain),
@@ -956,13 +975,37 @@ fn switches(s: &State, t: &Theme) -> El {
         )
 }
 
+fn language(s: &State, t: &Theme) -> El {
+    let (codes, names): (Vec<_>, Vec<_>) = std::iter::once(("", tr("System")))
+        .chain(crate::i18n::languages())
+        .unzip();
+    let selected = codes
+        .iter()
+        .position(|code| *code == s.connection.language)
+        .unwrap_or(0);
+    SettingRow::new(tr("Language"))
+        .help(tr("The language of Lumen’s menus and buttons."))
+        .label_width(None)
+        .first()
+        .build(
+            t,
+            Segmented::new("settings-language", tr("Language"), &names, selected)
+                .on_select(move |s: &mut State, i: usize, _tx: &mut Tx| {
+                    s.connection.set_language(codes[i]);
+                    // Pages keep some names they loaded, such as Watchlist.
+                    s.online.refresh();
+                })
+                .build(t),
+        )
+}
+
 fn files(s: &State, t: &Theme) -> El {
     let where_ = match themefile::themes_dir() {
-        Some(dir) => format!(
-            "Themes are small text files in {}. Changes apply as you save.",
-            display_dir(&dir)
+        Some(dir) => trf!(
+            "Themes are small text files in {folder}. Changes apply as you save.",
+            folder = display_dir(&dir),
         ),
-        None => MISSING_CONFIG_HELP.to_owned(),
+        None => tr(MISSING_CONFIG_HELP).to_owned(),
     };
     let mut buttons = row()
         .w_full()
@@ -970,7 +1013,7 @@ fn files(s: &State, t: &Theme) -> El {
         .gap(space::S2)
         .mt(space::S3)
         .child(
-            Button::new("Copy theme code")
+            Button::new(tr("Copy theme code"))
                 .sm()
                 .icon(&icons::COPY)
                 .build(t)
@@ -978,7 +1021,7 @@ fn files(s: &State, t: &Theme) -> El {
                 .on_press(copy_theme),
         )
         .child(
-            Button::new("Open themes folder")
+            Button::new(tr("Open themes folder"))
                 .sm()
                 .build(t)
                 .key("settings-open-folder")
@@ -987,9 +1030,9 @@ fn files(s: &State, t: &Theme) -> El {
     if matches!(seeds(s).accent, Accent::Fixed(_)) {
         buttons = buttons.child(el().grow(1.0)).child(
             Button::new(if s.server.is_some() {
-                "Follow the server again"
+                tr("Follow the server again")
             } else {
-                "Use the default accent"
+                tr("Use the default accent")
             })
             .quiet()
             .sm()
@@ -1004,7 +1047,7 @@ fn files(s: &State, t: &Theme) -> El {
     }
     let mut body = col()
         .w_full()
-        .child(heading(t, "Theme file").mb(space::S3))
+        .child(heading(t, tr("Theme file")).mb(space::S3))
         .child(text(where_).font(font::SMALL).color(t.fg_3).wrap().w_full())
         .child(buttons);
     if !s.theme_problems.is_empty() {
@@ -1016,9 +1059,9 @@ fn files(s: &State, t: &Theme) -> El {
 fn problems(s: &State, t: &Theme) -> El {
     let count = s.theme_problems.len();
     let title = if count == 1 {
-        "One theme file could not be read".to_owned()
+        tr("One theme file could not be read").to_owned()
     } else {
-        format!("{count} theme files could not be read")
+        trf!("{count} theme files could not be read", count)
     };
     let mut list = col()
         .key("settings-problems")
@@ -1090,7 +1133,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         .flex_wrap()
         .gap(10.0)
         .role("group")
-        .label("Accents of the themes");
+        .label(tr("Accents of the themes"));
     for (i, (name, color)) in choices.into_iter().enumerate() {
         let label = format!("{name}, {}", hex_of(color));
         let on = color.hex() == accent.hex();
@@ -1117,7 +1160,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         wells = wells.child(well);
     }
     let lch = Lch::of(accent);
-    let hue_slider = Slider::new("settings-picker-hue", "Accent hue", lch.h / 360.0)
+    let hue_slider = Slider::new("settings-picker-hue", tr("Accent hue"), lch.h / 360.0)
         .track(Track::Hue)
         .step(1.0 / 72.0)
         .value_text(hue_text(lch.h))
@@ -1138,7 +1181,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
     let content = col()
         .w(232.0)
         .gap(space::S3)
-        .child(text("Accent").font(ui(13.0, 650.0)).color(t.fg))
+        .child(text(tr("Accent")).font(ui(13.0, 650.0)).color(t.fg))
         .child(wells)
         .child(
             row()
@@ -1152,7 +1195,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         t,
         PICKER,
         WELL,
-        "Accent colour",
+        tr("Accent colour"),
         content,
         |s: &mut State| s.screens.settings.picker = false,
     ))

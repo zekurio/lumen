@@ -3,6 +3,7 @@
 
 use super::{Artwork, Client, Error, Info, Input, Item, Prepared, Request, Result, Work};
 use crate::backend::playback::{Replan, Session, Start};
+use crate::i18n::tr;
 use crate::model::format::language;
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -207,7 +208,7 @@ pub(super) fn run(
                     misses += 1;
                     if misses == 1 {
                         let _ = tx.send(Input::Warning(
-                            "Silo did not confirm playback progress. Retrying…".into(),
+                            tr("Silo did not confirm playback progress. Retrying…").into(),
                         ));
                     }
                     // A control-plane outage alone need not interrupt a
@@ -245,7 +246,7 @@ pub(super) fn run(
                             .is_none_or(|i| Some(i) != session.plan.subtitle_index()))
                 {
                     let _ = tx.send(Input::Warning(
-                        "That subtitle is unavailable on the current version.".into(),
+                        tr("That subtitle is unavailable on the current version.").into(),
                     ));
                 }
                 (result, position)

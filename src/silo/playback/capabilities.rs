@@ -2,6 +2,7 @@
 //! BGRA. Do not promise hardware decode, HDR output or audio passthrough.
 
 use super::{Client, Error, Result};
+use crate::i18n::tr;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -86,7 +87,7 @@ pub(super) fn negotiate(client: &Client) -> Result<Value> {
     let caps: Capabilities = client.get(&["playback", "capabilities"], &[])?;
     if caps.state != "available" || caps.allowed == Some(false) {
         return Err(Error::Message(
-            "Playback is unavailable for this profile on this server.".into(),
+            tr("Playback is unavailable for this profile on this server.").into(),
         ));
     }
     let features: Vec<_> = FEATURES
@@ -99,7 +100,7 @@ pub(super) fn negotiate(client: &Client) -> Result<Value> {
         || !features.contains(&"playback_plan_v3")
     {
         return Err(Error::Message(
-            "This server does not offer Silo playback protocol v3.".into(),
+            tr("This server does not offer Silo playback protocol v3.").into(),
         ));
     }
     let embedded = features.contains(&"embedded_subtitles_v1");

@@ -6,6 +6,7 @@ use rune::{El, col, el, icon, row, text};
 
 use super::artwork::on_hover;
 use super::mark::{Mark, seen};
+use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
     tok::{motion, radius, space},
@@ -156,7 +157,7 @@ impl ListRow {
     fn spoken(&self) -> String {
         let mut parts = Vec::new();
         if let Some(n) = &self.number {
-            parts.push(format!("Episode {n}"));
+            parts.push(trf!("Episode {number}", number = n));
         }
         parts.push(self.title.clone());
         parts.extend(self.meta.clone());
@@ -166,7 +167,7 @@ impl ListRow {
             parts.extend(self.end.first().cloned());
         }
         if matches!(self.lead, Lead::Upcoming) {
-            parts.push("not aired yet".to_owned());
+            parts.push(tr("not aired yet").to_owned());
         }
         parts.join(", ")
     }

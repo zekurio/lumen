@@ -4,6 +4,7 @@ use rune::{Color, Drag, El, Icon, Key, KeyEvent, Phase, Tx, el, icon, row, text}
 
 use super::{Action, Chrome, OnAction, Panel, Playback, clock_time, format_time};
 use crate::app::State;
+use crate::i18n::{decimal, tr, trf};
 use crate::theme::{
     Theme,
     tok::{motion, radius},
@@ -89,9 +90,9 @@ fn press(el: El, on: &OnAction, action: Action) -> El {
 /// either side. Play is the largest, as the board draws it.
 pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
     let (glyph, label) = if p.paused {
-        (&icons::PLAY, "Play")
+        (&icons::PLAY, tr("Play"))
     } else {
-        (&icons::PAUSE, "Pause")
+        (&icons::PAUSE, tr("Pause"))
     };
     let mut el = row().gap(2.0).items_center().children([
         press(
@@ -108,7 +109,7 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
                 } else {
                     &icons::REWIND
                 },
-                &format!("Back {} seconds", p.skip_back),
+                &trf!("Back {seconds} seconds", seconds = p.skip_back),
                 false,
             ),
             on,
@@ -123,7 +124,7 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
                 } else {
                     &icons::FORWARD
                 },
-                &format!("Forward {} seconds", p.skip_forward),
+                &trf!("Forward {seconds} seconds", seconds = p.skip_forward),
                 false,
             ),
             on,
@@ -134,7 +135,7 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
     if p.has_previous {
         el = el.child(
             press(
-                button(t, &icons::SKIP_BACK, "Previous episode", false),
+                button(t, &icons::SKIP_BACK, tr("Previous episode"), false),
                 on,
                 Action::Previous,
             )
@@ -144,7 +145,7 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
     if p.has_next {
         el = el.child(
             press(
-                button(t, &icons::SKIP_FORWARD, "Next episode", false),
+                button(t, &icons::SKIP_FORWARD, tr("Next episode"), false),
                 on,
                 Action::Next,
             )
@@ -168,9 +169,9 @@ pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnActio
         ..font::STRONG
     });
     let label = if c.remaining {
-        "Show total time"
+        tr("Show total time")
     } else {
-        "Show remaining time"
+        tr("Show remaining time")
     };
     let times = row()
         .key("time")
@@ -200,7 +201,7 @@ pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnActio
     if ends && let Some(clock) = p.clock {
         let left = (p.duration - shown).max(0.0) / f64::from(p.speed.max(0.01));
         el = el.child(
-            text(format!("Ends at {}", clock_time(clock + left)))
+            text(trf!("Ends at {time}", time = clock_time(clock + left)))
                 .key("ends")
                 .font(font::num(rune::TextStyle {
                     size: 13.0,
@@ -217,7 +218,7 @@ pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnActio
 /// hover or focus, so moving to mute never puts the rail under the pointer.
 pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
     let level = p.audible();
-    let label = if p.muted { "Unmute" } else { "Mute" };
+    let label = if p.muted { tr("Unmute") } else { tr("Mute") };
     let focus = on.clone();
     let mute = press(
         button(t, volume_icon(p.volume, p.muted), label, false),
@@ -249,7 +250,7 @@ fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
         .key("volume-slider")
         .size(VOL_W + 2.0 * INSET, SIDE)
         .role("slider")
-        .label("Volume")
+        .label(tr("Volume"))
         .range_value(f64::from(level), 0.0, 1.0)
         .range_step(f64::from(VOL_STEP))
         .a11y_value(format!("{}%", (level * 100.0).round()))
@@ -310,7 +311,7 @@ fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
 pub(super) fn speed_label(speed: f32) -> String {
     let s = format!("{speed:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
-    format!("{s}×")
+    format!("{}×", decimal(s))
 }
 
 fn panel_button(
@@ -339,9 +340,9 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
             .px(8.0)
             .center()
             .role("button")
-            .label("Playback speed")
+            .label(tr("Playback speed"))
             .a11y_value(speed_label(p.speed))
-            .help("Playback speed")
+            .help(tr("Playback speed"))
             .child(
                 text(speed_label(p.speed))
                     .font(font::num(rune::TextStyle {
@@ -357,33 +358,48 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
         .expanded(speed_open)
         .has_popup(rune::HasPopup::Menu);
     let (full_icon, full_label) = if p.fullscreen {
-        (&icons::EXIT_FULLSCREEN, "Leave fullscreen")
+        (&icons::EXIT_FULLSCREEN, tr("Leave fullscreen"))
     } else {
-        (&icons::FULLSCREEN, "Fullscreen")
+        (&icons::FULLSCREEN, tr("Fullscreen"))
     };
     let mut el = row()
         .gap(2.0)
         .items_center()
         .child(
-            panel_button(t, c, &icons::SUBTITLES, "Subtitles", Panel::Subtitles, on)
-                .key("subtitles"),
+            panel_button(
+                t,
+                c,
+                &icons::SUBTITLES,
+                tr("Subtitles"),
+                Panel::Subtitles,
+                on,
+            )
+            .key("subtitles"),
         )
-        .child(panel_button(t, c, &icons::AUDIO, "Audio", Panel::Audio, on).key("audio"))
+        .child(panel_button(t, c, &icons::AUDIO, tr("Audio"), Panel::Audio, on).key("audio"))
         .child(speed);
     if !p.chapters.is_empty() {
         el = el.child(
-            panel_button(t, c, &icons::CHAPTERS, "Chapters", Panel::Chapters, on).key("chapters"),
+            panel_button(t, c, &icons::CHAPTERS, tr("Chapters"), Panel::Chapters, on)
+                .key("chapters"),
         );
     }
     if p.plan.is_some() {
         el = el.child(
-            panel_button(t, c, &icons::SETTINGS, "Video quality", Panel::Quality, on)
-                .key("quality"),
+            panel_button(
+                t,
+                c,
+                &icons::SETTINGS,
+                tr("Video quality"),
+                Panel::Quality,
+                on,
+            )
+            .key("quality"),
         );
     } else {
         el = el.child(
             press(
-                button(t, &icons::PIP, "Picture in picture", false),
+                button(t, &icons::PIP, tr("Picture in picture"), false),
                 on,
                 Action::PictureInPicture,
             )
@@ -402,5 +418,5 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
 
 /// The cluster folded into one button, for a narrow window. It opens [`Panel::More`].
 pub fn more_button(t: &Theme, c: &Chrome, on: &OnAction) -> El {
-    panel_button(t, c, &icons::MORE, "More controls", Panel::More, on).key("more")
+    panel_button(t, c, &icons::MORE, tr("More controls"), Panel::More, on).key("more")
 }

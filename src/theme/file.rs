@@ -34,6 +34,7 @@ use super::{
     Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef, Variant,
 };
 use crate::app::{Appearance, ThemeChoice};
+use crate::i18n::{tr, trf};
 
 /// Why a theme file was not read. The message is one sentence a user can act on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -833,9 +834,9 @@ pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
         || super::presets().iter().any(used)
         || load_dir(dir).themes.iter().any(used)
     {
-        return Err(Error::new(
+        return Err(Error::new(tr(
             "Choose a unique theme name. That name is already in use.",
-        ));
+        )));
     }
     let save = || -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
@@ -870,7 +871,7 @@ pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
         }
         unreachable!()
     };
-    save().map_err(|e| Error::new(format!("Could not save theme. {e}")))
+    save().map_err(|e| Error::new(trf!("Could not save theme. {error}", error = e)))
 }
 
 /// Creates `dir` and writes a commented `example.toml` into it, unless it already holds a theme

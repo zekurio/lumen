@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::auth::Credentials;
+use crate::i18n::{tr, trf};
 
 // Different logins for the same address have different Login locks. Keep
 // compare-and-replace atomic even when a previous sign-out is still running.
@@ -58,15 +59,15 @@ impl KeyringError {
 
     pub fn toast_message(self) -> &'static str {
         match self {
-            Self::TooLong => {
-                "Session token is too large for the system credential store. Sign in again next time."
-            }
+            Self::TooLong => tr(
+                "Session token is too large for the system credential store. Sign in again next time.",
+            ),
             Self::Denied if cfg!(target_os = "macos") => {
-                "Keychain access was denied. Sign in again next time."
+                tr("Keychain access was denied. Sign in again next time.")
             }
-            Self::Denied => "Keyring access was denied. Sign in again next time.",
-            _ if cfg!(target_os = "macos") => "Keychain unavailable. Sign in again next time.",
-            _ => "Keyring unavailable. Sign in again next time.",
+            Self::Denied => tr("Keyring access was denied. Sign in again next time."),
+            _ if cfg!(target_os = "macos") => tr("Keychain unavailable. Sign in again next time."),
+            _ => tr("Keyring unavailable. Sign in again next time."),
         }
     }
 }
@@ -183,30 +184,35 @@ pub enum Error {
 impl Error {
     pub fn message(&self) -> String {
         match self {
-            Self::Address => {
-                "Enter an HTTP or HTTPS server address without credentials, a query or a fragment."
-            }
+            Self::Address => tr(
+                "Enter an HTTP or HTTPS server address without credentials, a query or a fragment.",
+            ),
             Self::Connection => {
-                "Could not connect. Check the address, your network and the server certificate."
+                tr("Could not connect. Check the address, your network and the server certificate.")
             }
-            Self::Timeout => "The server took too long to respond. Try again.",
+            Self::Timeout => tr("The server took too long to respond. Try again."),
             Self::Response => {
-                "The response did not match Silo’s API. Check the server address and version."
+                tr("The response did not match Silo’s API. Check the server address and version.")
             }
-            Self::Expired => "Your session has expired. Sign in again.",
-            Self::Locked => "This profile needs to be unlocked. Enter its PIN again.",
-            Self::InstallationChanged => "The Silo installation changed. Start playback again.",
-            Self::PausedTimeout => "Silo stopped playback because it was paused too long.",
-            Self::Status(401, _) => "Sign-in failed. Check your username and password.",
-            Self::Status(403, _) => "This account or profile does not have permission.",
-            Self::Status(404, _) => "The server could not find this item or operation.",
-            Self::Status(410, _) => "The server ended this playback session.",
+            Self::Expired => tr("Your session has expired. Sign in again."),
+            Self::Locked => tr("This profile needs to be unlocked. Enter its PIN again."),
+            Self::InstallationChanged => tr("The Silo installation changed. Start playback again."),
+            Self::PausedTimeout => tr("Silo stopped playback because it was paused too long."),
+            Self::Status(401, _) => tr("Sign-in failed. Check your username and password."),
+            Self::Status(403, _) => tr("This account or profile does not have permission."),
+            Self::Status(404, _) => tr("The server could not find this item or operation."),
+            Self::Status(410, _) => tr("The server ended this playback session."),
             Self::Status(429, Some(seconds)) => {
-                return format!("Too many requests. Try again in {seconds} seconds.");
+                return trf!(
+                    "Too many requests. Try again in {seconds} seconds.",
+                    seconds
+                );
             }
-            Self::Status(429, _) => "Too many requests. Wait a moment and try again.",
-            Self::Status(500.., _) => "Silo is unavailable right now. Try again shortly.",
-            Self::Status(code, _) => return format!("Silo declined this request (HTTP {code})."),
+            Self::Status(429, _) => tr("Too many requests. Wait a moment and try again."),
+            Self::Status(500.., _) => tr("Silo is unavailable right now. Try again shortly."),
+            Self::Status(code, _) => {
+                return trf!("Silo declined this request (HTTP {code}).", code);
+            }
             Self::Terminal(message) | Self::Message(message) => return message.clone(),
         }
         .into()
@@ -639,19 +645,20 @@ impl Client {
             let renewed = self.bearer(token.as_deref())?;
             if url.path().ends_with("/verify-pin") {
                 return Err(Error::Message(
-                    "Session refreshed. Enter the profile PIN again.".into(),
+                    tr("Session refreshed. Enter the profile PIN again.").into(),
                 ));
             }
             if url.path().ends_with("/subtitles/download") {
                 // This contacts a provider on every call, even if the same
                 // subtitle is already stored. Its contract forbids replay.
                 return Err(Error::Message(
-                    "Session refreshed. Check the subtitle list before downloading again.".into(),
+                    tr("Session refreshed. Check the subtitle list before downloading again.")
+                        .into(),
                 ));
             }
             return match send(renewed.as_deref()) {
                 Err(Error::Status(401, _)) => Err(Error::Message(
-                    "Silo refused this request after refreshing your session.".into(),
+                    tr("Silo refused this request after refreshing your session.").into(),
                 )),
                 result => result,
             };

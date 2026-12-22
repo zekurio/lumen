@@ -5,6 +5,7 @@ use rune::{El, TextStyle, Tx, col, memo, row, text};
 
 use super::{Kept, tile_key};
 use crate::app::State;
+use crate::i18n::{tr, trf};
 use crate::model::{Id, SortBy};
 use crate::theme::{Theme, tok::radius};
 use crate::ui::{font, kit};
@@ -46,7 +47,7 @@ pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> 
             .justify_between()
             .items_center()
             .role("group")
-            .label("Jump to a letter");
+            .label(tr("Jump to a letter"));
         for (idx, letter) in LETTERS.chars().enumerate() {
             let first = targets[idx].clone();
             let cell = row().w(WIDTH).h(13.0).center().radius(radius::R1);
@@ -54,7 +55,7 @@ pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> 
                 Some(id) => kit::focus_ring(
                     cell.key(letter_key(letter))
                         .role("button")
-                        .label(format!("Jump to {letter}"))
+                        .label(trf!("Jump to {letter}", letter))
                         .focusable(true)
                         .hover_group()
                         .hover_fill(t.surface_2)

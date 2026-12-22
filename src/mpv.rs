@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 
 use crate::backend::playback::{Media, SubtitleSource};
+use crate::i18n::tr;
 use rune::NativeSurface;
 use rune::native_surface::{ByteFrame, Format};
 
@@ -384,7 +385,7 @@ impl Mpv {
 
     pub fn select_output(&self, device: &str) -> Result<(), String> {
         if !self.outputs().iter().any(|(id, _)| id == device) {
-            return Err("Audio output disconnected.".into());
+            return Err(tr("Audio output disconnected.").into());
         }
         self.set(c"audio-device", device)
     }
@@ -443,7 +444,7 @@ impl Mpv {
             let event = unsafe { &*mpv_wait_event(self.core.as_ptr(), 0.) };
             match event.id {
                 0 => return None,
-                1 => return Some(Event::Failed("The playback engine stopped.".into())),
+                1 => return Some(Event::Failed(tr("The playback engine stopped.").into())),
                 7 if !event.data.is_null() => {
                     // SAFETY: MPV_EVENT_END_FILE data begins with the repr(C)
                     // reason and error fields. Its lifetime is that of event.
@@ -454,7 +455,7 @@ impl Mpv {
                             return Some(Event::Failed(
                                 check(end.error)
                                     .err()
-                                    .unwrap_or_else(|| "File could not be played.".into()),
+                                    .unwrap_or_else(|| tr("File could not be played.").into()),
                             ));
                         }
                         _ => {}

@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::app::{Pairing, Server};
 use crate::backend::SignIn;
+use crate::i18n::tr;
 use crate::model::Profile;
 
 use super::{Client, Error, Result};
@@ -219,10 +220,10 @@ impl Client {
                 })
             }
             "denied" => Err(Error::Message(
-                "Sign-in was declined. Request another code to try again.".into(),
+                tr("Sign-in was declined. Request another code to try again.").into(),
             )),
             "consumed" | "canceled" | "expired" => Err(Error::Message(
-                "This code is no longer active. Request another code.".into(),
+                tr("This code is no longer active. Request another code.").into(),
             )),
             _ => Err(Error::Response),
         }
@@ -258,7 +259,7 @@ impl Client {
             .account()
             .post(&["profiles", profile, "verify-pin"], json!({"pin":pin}))?;
         if !response.valid {
-            return Err(Error::Message("Incorrect PIN. Try again.".into()));
+            return Err(Error::Message(tr("Incorrect PIN. Try again.").into()));
         }
         let proof = response
             .profile_token

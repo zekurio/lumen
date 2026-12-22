@@ -10,6 +10,7 @@ use rune::{
 
 use super::signin;
 use crate::app::State;
+use crate::i18n::{tr, trf};
 use crate::theme::{
     self, Theme,
     tok::{radius, size, space},
@@ -167,7 +168,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     });
     if let Err(why) = &s.engine {
         group = group.child(
-            text(format!("Player core unavailable. {why}"))
+            text(trf!("Player core unavailable. {why}", why))
                 .key("engine")
                 .font(font::BODY)
                 .color(t.danger)
@@ -236,7 +237,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
     let page = &s.screens.signin;
     let busy = page.busy;
     let error = if page.missing.address {
-        Some("Enter your server address.")
+        Some(tr("Enter your server address."))
     } else {
         page.problem.as_deref()
     };
@@ -247,7 +248,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
     let action_size = if small { Size::Lg } else { Size::Xl };
     let mut editor = text_input(&page.address, style)
         .key(INPUT)
-        .label("Server address")
+        .label(tr("Server address"))
         .single_line()
         .h(field_h)
         .align_y(rune::Align::Center)
@@ -286,14 +287,14 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
         t.on_ink.alpha(0.35)
     };
     let action = if busy {
-        Button::new("Cancel")
+        Button::new(tr("Cancel"))
             .size(action_size)
             .on_art(true)
             .build(t)
             .key("signin-back")
             .on_press(signin::cancel_connect)
     } else {
-        Button::new("Connect")
+        Button::new(tr("Connect"))
             .size(action_size)
             .primary()
             .build(t)
@@ -324,7 +325,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
         .w_full()
         .key("signin-address-form")
         .child(
-            text("Connect to your library")
+            text(tr("Connect to your library"))
                 .key("signin-address-heading")
                 .font(heading_style(cx))
                 .wrap()
@@ -344,14 +345,14 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
                     .role("status")
                     .child(brand::loader(t, cx, 18.).a11y_hidden())
                     .child(
-                        text("Connecting to your server…")
+                        text(tr("Connecting to your server…"))
                             .font(style)
                             .color(t.on_ink),
                     )
             } else {
-                text(format!(
-                    "Enter the address of your {} server.",
-                    s.connection.backend.name()
+                text(trf!(
+                    "Enter the address of your {backend} server.",
+                    backend = s.connection.backend.name(),
                 ))
                 .font(style)
                 .color(t.on_ink.alpha(0.86))

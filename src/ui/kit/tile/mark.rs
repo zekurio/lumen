@@ -2,6 +2,7 @@
 
 use rune::{El, icon, row, text};
 
+use crate::i18n::{tr, trf};
 use crate::theme::{Theme, tok::radius};
 use crate::ui::{font, icons};
 
@@ -26,9 +27,9 @@ impl Mark {
     /// What a screen reader says for the mark.
     pub fn spoken(&self) -> String {
         match self {
-            Mark::Watched => "watched".to_owned(),
-            Mark::Unplayed(1) => "1 unplayed episode".to_owned(),
-            Mark::Unplayed(n) => format!("{n} unplayed episodes"),
+            Mark::Watched => tr("watched").to_owned(),
+            Mark::Unplayed(1) => tr("1 unplayed episode").to_owned(),
+            Mark::Unplayed(n) => trf!("{count} unplayed episodes", count = n),
             Mark::Label(word) => word.clone(),
         }
     }

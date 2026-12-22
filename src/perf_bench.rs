@@ -314,6 +314,7 @@ fn large_catalog() -> Catalog {
         id: "sec-continue".into(),
         section_type: SectionType::ContinueWatching,
         title: "Continue watching".into(),
+        title_key: None,
         library_id: None,
         has_more: false,
         item_ids: std::iter::once("series-000-s01-e05".to_string())
@@ -335,6 +336,7 @@ fn large_catalog() -> Catalog {
             id: format!("sec-row-{row}"),
             section_type: SectionType::RecentlyAdded,
             title: format!("Shelf {}", row + 1),
+            title_key: None,
             library_id: Some(if row % 2 == 0 {
                 "lib-movies".into()
             } else {

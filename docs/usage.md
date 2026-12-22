@@ -40,7 +40,7 @@ Home follows the section order configured for your profile. Scroll vertically an
 
 ## Settings
 
-- **Appearance** applies changes immediately. Click a card to set both palettes or a circle to change only its light or dark palette. Neither changes the mode. **System** follows your desktop using the selected light and dark variants. The colour controls edit only the current variant. **Create theme** saves all variants in a named copy. **Add theme** imports a TOML file.
+- **Appearance** applies changes immediately. Click a card to set both palettes or a circle to change only its light or dark palette. Neither changes the mode. **System** follows your desktop using the selected light and dark variants. The colour controls edit only the current variant. **Create theme** saves all variants in a named copy. **Add theme** imports a TOML file. **Language** switches between English and German, or follows your desktop with **System**.
 - **Playback** lets you set the default resolution and bitrate tier, or leave quality on Auto. Silo chooses the stream for each title. The skip buttons and skip shortcuts share the same intervals. Set each direction independently from 5 to 60 seconds.
 - **Server** shows film, series, file and storage totals, a 24-hour breakdown of playback methods, and up to five playing or paused titles with the total session count. Silo controls which sections the primary profile can see. They refresh every 30 seconds while the pane is open.
 - **About** shows the Lumen version, platform, player engine and connected server. **Copy info** copies the local version, platform and player details without the server address or profile name.
@@ -100,7 +100,7 @@ The configuration folder contains the following files.
 
 | Path | Contents |
 | --- | --- |
-| `connection.toml` | Server type, server address, stable device ID, sign-out flag, playback preferences, shortcut bindings, and locally dismissed notification IDs per server and profile. |
+| `connection.toml` | Server type, server address, stable device ID, sign-out flag, playback preferences, shortcut bindings, language, and locally dismissed notification IDs per server and profile. |
 | `appearance.toml` | Selected theme, preferred light and dark variants, colour mode and any adjustments made in **Settings → Appearance**. |
 | `themes/*.toml` | Custom user themes. See [Themes](themes.md). |
 
