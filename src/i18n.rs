@@ -1,8 +1,8 @@
-//! The window's language. English is the source: views wrap their text in [`tr`], or in
-//! [`trf!`] when it has values to fill in, and a table in `assets/lang` holds the other
-//! languages, keyed by the English. Text without a translation shows in English.
+//! The window's language. Each language has a list of texts in `assets/lang`, with the same keys
+//! in each. Views name a text by its key: `tr("player.skip_intro")`, or [`trf!`] when it has
+//! values to fill in. A text missing from a list shows in English.
 //!
-//! To add a language, add its table to `assets/lang` and one line to [`LANGUAGES`].
+//! To add a language, add its list to `assets/lang` and one entry to [`LANGUAGES`].
 
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -13,23 +13,24 @@ struct Language {
     code: &'static str,
     /// Its name in the language itself.
     name: &'static str,
-    /// The source of its table. English needs none.
-    table: &'static str,
+    /// Its list of texts, as TOML.
+    texts: &'static str,
     /// 7,8 rather than 7.8.
     decimal_comma: bool,
 }
 
+/// English comes first. The others fall back to it.
 static LANGUAGES: [Language; 2] = [
     Language {
         code: "en",
         name: "English",
-        table: "",
+        texts: include_str!("../assets/lang/en.toml"),
         decimal_comma: false,
     },
     Language {
         code: "de",
         name: "Deutsch",
-        table: include_str!("../assets/lang/de.toml"),
+        texts: include_str!("../assets/lang/de.toml"),
         decimal_comma: true,
     },
 ];
@@ -100,50 +101,53 @@ fn primary(locale: &str) -> &str {
     locale.split(['-', '_', '.']).next().unwrap_or(locale)
 }
 
+/// The texts of a list by `section.key`.
 fn parse(source: &str) -> Table {
-    #[derive(serde::Deserialize)]
-    struct File {
-        ui: Table,
-        server: Table,
-    }
-    let file: File = toml::from_str(source).expect("bundled translations are valid");
-    let mut table = file.ui;
-    table.extend(file.server);
-    table
+    let sections: HashMap<String, Table> =
+        toml::from_str(source).expect("bundled translations are valid");
+    sections
+        .into_iter()
+        .flat_map(|(section, texts)| {
+            texts
+                .into_iter()
+                .map(move |(key, text)| (format!("{section}.{key}"), text))
+        })
+        .collect()
 }
 
-fn lookup(text: &str) -> Option<&'static str> {
-    let index = current::get();
-    let source = LANGUAGES[index].table;
-    if source.is_empty() {
-        return None;
-    }
-    TABLES[index]
-        .get_or_init(|| parse(source))
-        .get(text)
+fn lookup(language: usize, key: &str) -> Option<&'static str> {
+    TABLES[language]
+        .get_or_init(|| parse(LANGUAGES[language].texts))
+        .get(key)
         .map(String::as_str)
 }
 
-/// The text in the language in use.
-pub fn tr(text: &str) -> &str {
-    lookup(text).unwrap_or(text)
+/// The text with this key in the language in use, else in English.
+pub fn tr(key: &'static str) -> &'static str {
+    lookup(current::get(), key)
+        .or_else(|| lookup(0, key))
+        .unwrap_or(key)
 }
 
-/// [`tr`] for a word whose translation depends on where it stands. The table's key puts the
-/// context first: `"many|Series"`.
-pub fn trc<'a>(context: &str, text: &'a str) -> &'a str {
-    lookup(&format!("{context}|{text}")).unwrap_or(text)
+/// Marks a key in a constant, which goes through [`tr`] where its text is shown.
+pub const fn later(key: &'static str) -> &'static str {
+    key
 }
 
-/// Marks text in a constant, which goes through [`tr`] where it is shown.
-pub const fn later(text: &'static str) -> &'static str {
-    text
+/// What a language makes of the server's English, from the `[silo]` section of its list.
+fn silo(text: &str) -> Option<&'static str> {
+    lookup(current::get(), &format!("silo.{text}"))
+}
+
+/// A crew job, such as "Director". One without a translation shows as the server sent it.
+pub fn job(name: &str) -> &str {
+    silo(name).unwrap_or(name)
 }
 
 /// The text of a key from Silo's own catalogue, such as `home.section.nextUp`. `None` when the
 /// language in use has none, or when the text needs a value the server did not send.
 pub fn keyed(key: &str, args: &HashMap<String, String>) -> Option<String> {
-    let template = lookup(key)?;
+    let template = silo(key)?;
     let args: Vec<_> = args
         .iter()
         .map(|(name, value)| (name.as_str(), value as &dyn Display))
@@ -183,14 +187,14 @@ fn placeholders(template: &str) -> Vec<&str> {
         .collect()
 }
 
-/// [`tr`] for text with values: `trf!("Added {title} to your watchlist", title = item.title)`.
+/// [`tr`] for text with values: `trf!("home.watchlist_added", title = item.title)`.
 /// Without a value, `name` takes the variable of that name.
 macro_rules! trf {
     (@value $name:ident = $value:expr) => { $value };
     (@value $name:ident) => { $name };
-    ($text:literal, $($name:ident $(= $value:expr)?),+ $(,)?) => {
+    ($key:literal, $($name:ident $(= $value:expr)?),+ $(,)?) => {
         $crate::i18n::fill(
-            $crate::i18n::tr($text),
+            $crate::i18n::tr($key),
             &[$((
                 stringify!($name),
                 &$crate::i18n::trf!(@value $name $(= $value)?) as &dyn ::std::fmt::Display,
@@ -221,6 +225,7 @@ pub fn mid_sentence(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::path::{Path, PathBuf};
 
     use super::*;
@@ -236,49 +241,21 @@ mod tests {
         }
     }
 
-    /// The string literals inside each `tr(…)` or `later(…)`, the first one of each `trf!(…)`,
-    /// and both of each `trc(…)` as one key.
+    /// The keys in `tr("…")`, `trf!("…", …)` and `later("…")`.
     fn marked(source: &str) -> Vec<String> {
         let mut found = Vec::new();
-        for (call, only_first) in [
-            ("tr(", false),
-            ("later(", false),
-            ("trc(", false),
-            ("trf!(", true),
-        ] {
+        for call in ["tr(", "trf!(", "later("] {
             for (at, _) in source.match_indices(call) {
                 let before = source[..at].chars().next_back();
                 if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
                     continue;
                 }
-                let mut rest = &source[at + call.len()..];
-                let mut depth = 1;
-                let start = found.len();
-                while depth > 0 {
-                    let next = rest.find(['(', ')', '"']).expect("a closed call");
-                    let c = rest.as_bytes()[next];
-                    rest = &rest[next + 1..];
-                    match c {
-                        b'(' => depth += 1,
-                        b')' => depth -= 1,
-                        _ => {
-                            let mut end = 0;
-                            while rest.as_bytes()[end] != b'"' {
-                                end += if rest.as_bytes()[end] == b'\\' { 2 } else { 1 };
-                            }
-                            let literal = format!("text = \"{}\"", &rest[..end]);
-                            let literal: Table = toml::from_str(&literal).unwrap();
-                            found.push(literal["text"].clone());
-                            rest = &rest[end + 1..];
-                            if only_first {
-                                break;
-                            }
-                        }
-                    }
-                }
-                if call == "trc(" {
-                    let key = found.split_off(start).join("|");
-                    found.push(key);
+                let argument = source[at + call.len()..].trim_start();
+                if let Some((key, _)) = argument
+                    .strip_prefix('"')
+                    .and_then(|rest| rest.split_once('"'))
+                {
+                    found.push(key.to_owned());
                 }
             }
         }
@@ -286,32 +263,39 @@ mod tests {
     }
 
     #[test]
-    fn every_language_covers_the_text_views_mark() {
+    fn the_code_and_the_english_list_name_the_same_texts() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut paths = Vec::new();
         sources(&root, &mut paths);
-        let mut used: Vec<String> = Vec::new();
-        for path in paths {
-            if path.ends_with("i18n.rs") {
-                continue;
-            }
-            used.extend(marked(&std::fs::read_to_string(path).unwrap()));
-        }
-        assert!(used.len() > 300, "the scan found {}", used.len());
-        for language in LANGUAGES.iter().filter(|l| !l.table.is_empty()) {
-            let file: HashMap<String, Table> = toml::from_str(language.table).unwrap();
-            let table = &file["ui"];
-            let missing: Vec<_> = used.iter().filter(|t| !table.contains_key(*t)).collect();
+        let used: HashSet<String> = paths
+            .iter()
+            .filter(|path| !path.ends_with("i18n.rs"))
+            .flat_map(|path| marked(&std::fs::read_to_string(path).unwrap()))
+            .collect();
+        let english: HashSet<String> = parse(LANGUAGES[0].texts).into_keys().collect();
+        let missing: Vec<_> = used.difference(&english).collect();
+        assert!(missing.is_empty(), "en.toml lacks {missing:#?}");
+        let unused: Vec<_> = english.difference(&used).collect();
+        assert!(unused.is_empty(), "nothing shows {unused:#?}");
+    }
+
+    #[test]
+    fn every_list_has_the_same_keys_and_values() {
+        let english = parse(LANGUAGES[0].texts);
+        for language in &LANGUAGES[1..] {
+            let mut texts = parse(language.texts);
+            texts.retain(|key, _| !key.starts_with("silo."));
+            let missing: Vec<_> = english.keys().filter(|k| !texts.contains_key(*k)).collect();
             assert!(missing.is_empty(), "{} lacks {missing:#?}", language.code);
-            let stale: Vec<_> = table.keys().filter(|t| !used.contains(t)).collect();
-            assert!(stale.is_empty(), "{} keeps {stale:#?}", language.code);
-            for (english, text) in table {
+            let extra: Vec<_> = texts.keys().filter(|k| !english.contains_key(*k)).collect();
+            assert!(extra.is_empty(), "only {} has {extra:#?}", language.code);
+            for (key, text) in &texts {
                 let sorted = |text| {
                     let mut names = placeholders(text);
                     names.sort_unstable();
                     names
                 };
-                assert_eq!(sorted(english), sorted(text), "{english}");
+                assert_eq!(sorted(&english[key]), sorted(text), "{key}");
             }
         }
     }
@@ -319,13 +303,18 @@ mod tests {
     #[test]
     fn values_fill_by_name_and_are_not_read_again() {
         let title = "{count}";
-        assert_eq!(trf!("{count} of {title}", count = 2, title), "2 of {count}");
+        assert_eq!(
+            fill("{count} of {title}", &[("count", &2), ("title", &title)]),
+            "2 of {count}"
+        );
         assert_eq!(fill("{open", &[]), "{open");
         assert_eq!(fill("{who} left", &[]), "{who} left");
+        assert_eq!(tr("common.play"), "Play");
         set("de");
-        assert_eq!(tr("Play"), "Abspielen");
-        assert_eq!(trf!("Season {number}", number = 2), "Staffel 2");
-        assert_eq!(tr("Tidewater"), "Tidewater");
+        assert_eq!(tr("common.play"), "Abspielen");
+        assert_eq!(trf!("item.season", number = 2), "Staffel 2");
+        assert_eq!(job("Director"), "Regie");
+        assert_eq!(job("Best boy"), "Best boy");
         assert_eq!(decimal(7.8), "7,8");
     }
 

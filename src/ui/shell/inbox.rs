@@ -165,7 +165,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         .w_full()
         .px(space::S2)
         .child(
-            text(tr("Notifications"))
+            text(tr("common.notifications"))
                 .font(font::HEAD_S)
                 .color(t.fg)
                 .role("heading")
@@ -182,7 +182,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         && (n.unread > 0 || entries.iter().any(|e| e.read_at.is_none()))
     {
         header = header.child(
-            Button::new(tr("Mark all read"))
+            Button::new(tr("inbox.mark_all_read"))
                 .quiet()
                 .disabled(n.loading)
                 .build(t)
@@ -191,11 +191,11 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         );
     } else if entries.iter().any(|entry| entry.read_at.is_some()) {
         header = header.child(
-            Button::new(tr("Dismiss read"))
+            Button::new(tr("inbox.dismiss_read"))
                 .quiet()
                 .disabled(n.loading)
                 .build(t)
-                .help(tr("Hide read notifications on this device"))
+                .help(tr("inbox.dismiss_read_help"))
                 .key("inbox-dismiss-read")
                 .on_press(|s: &mut State| {
                     let ids = s
@@ -225,7 +225,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     };
     if let Some(message) = &n.error {
         return body.child(note(message)).child(
-            Button::new(tr("Try again"))
+            Button::new(tr("common.try_again"))
                 .build(t)
                 .key("inbox-retry")
                 .on_press(load),
@@ -233,9 +233,9 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     }
     if entries.is_empty() {
         return body.child(note(if n.loading {
-            tr("Checking for updates…")
+            tr("inbox.checking")
         } else {
-            tr("No notifications to show.")
+            tr("inbox.empty")
         }));
     }
     let mut list = col()
@@ -284,7 +284,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         if unread {
             let read = id.clone();
             item = item.child(
-                IconButton::new(&icons::CHECK, tr("Mark as read"))
+                IconButton::new(&icons::CHECK, tr("inbox.mark_read"))
                     .sm()
                     .tonal(true)
                     .disabled(n.loading)
@@ -298,9 +298,9 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                 IconButton::new(
                     &icons::X,
                     if unread {
-                        tr("Mark as read and dismiss on this device")
+                        tr("inbox.mark_read_dismiss")
                     } else {
-                        tr("Dismiss on this device")
+                        tr("inbox.dismiss")
                     },
                 )
                 .sm()

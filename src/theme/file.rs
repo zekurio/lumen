@@ -834,9 +834,7 @@ pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
         || super::presets().iter().any(used)
         || load_dir(dir).themes.iter().any(used)
     {
-        return Err(Error::new(tr(
-            "Choose a unique theme name. That name is already in use.",
-        )));
+        return Err(Error::new(tr("themes.name_taken")));
     }
     let save = || -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
@@ -871,7 +869,7 @@ pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
         }
         unreachable!()
     };
-    save().map_err(|e| Error::new(trf!("Could not save theme. {error}", error = e)))
+    save().map_err(|e| Error::new(trf!("themes.save_failed", error = e)))
 }
 
 /// Creates `dir` and writes a commented `example.toml` into it, unless it already holds a theme

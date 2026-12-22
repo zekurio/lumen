@@ -50,14 +50,14 @@ const PANES: [SettingsPane; 8] = [
 ];
 
 const NAV: &[(&rune::Icon, &str)] = &[
-    (&icons::PALETTE, later("Appearance")),
-    (&icons::PLAY_LINE, later("Playback")),
-    (&icons::SUBTITLES, later("Subtitles")),
-    (&icons::AUDIO, later("Audio")),
-    (&icons::USERS, later("Profiles")),
-    (&icons::SERVER, later("Server")),
-    (&icons::GRID, later("Shortcuts")),
-    (&icons::INFO, later("About")),
+    (&icons::PALETTE, later("common.appearance")),
+    (&icons::PLAY_LINE, later("common.playback")),
+    (&icons::SUBTITLES, later("common.subtitles")),
+    (&icons::AUDIO, later("common.audio")),
+    (&icons::USERS, later("settings.profiles")),
+    (&icons::SERVER, later("common.server")),
+    (&icons::GRID, later("settings.shortcuts")),
+    (&icons::INFO, later("settings.about")),
 ];
 
 /// The menu that stands in for the side navigation in a narrow window.
@@ -146,7 +146,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         let entries = pane_entries(pane);
         overlays.extend(
             Menu::new(PANE_MENU, PANE_TRIGGER, &entries)
-                .label(tr("Settings"))
+                .label(tr("common.settings"))
                 .width(220.0)
                 .place(Side::Bottom, Align::Start)
                 .build(
@@ -183,6 +183,8 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .child(column(row().child(trigger)))
             .child(scroll.w_full())
     } else {
+        let entries = NAV.iter().map(|&(glyph, label)| (glyph, tr(label)));
+        let entries: Vec<_> = entries.collect();
         let nav = col()
             .w(200.0)
             .h_full()
@@ -190,7 +192,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .pl(m - 12.0)
             .pr(12.0)
             .child(
-                SideNav::new("settings-nav", NAV, index_of(pane))
+                SideNav::new("settings-nav", &entries, index_of(pane))
                     .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
                         if let Some(pane) = PANES.get(i) {
                             open_pane(s, *pane);

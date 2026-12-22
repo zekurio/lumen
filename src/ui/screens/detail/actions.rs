@@ -34,8 +34,8 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     let play_id = s.catalog.play_id(item);
     let play_label = match play_id.as_deref().and_then(|id| s.catalog.item(id)) {
         Some(p) if !pinned => p.play_label(),
-        Some(p) if p.is_in_progress() => tr("Resume").into(),
-        _ => tr("Play").into(),
+        Some(p) if p.is_in_progress() => tr("common.resume").into(),
+        _ => tr("common.play").into(),
     };
     let mut play = Button::new(&play_label)
         .primary()
@@ -50,9 +50,9 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
 
     let listed = item.user.in_watchlist;
     let watchlist_label = if listed {
-        tr("In watchlist")
+        tr("detail.in_watchlist")
     } else {
-        tr("Watchlist")
+        tr("common.watchlist")
     };
     let glyph = if listed {
         &icons::CHECK
@@ -84,7 +84,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
         } else {
             &icons::HEART
         },
-        tr("Favourite"),
+        tr("detail.favourite"),
     )
     .size(size)
     .tonal(!pinned)
@@ -110,9 +110,9 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     let mark = IconButton::new(
         &icons::CHECK,
         if watched {
-            tr("Mark as unwatched")
+            tr("actions.mark_unwatched")
         } else {
-            tr("Mark as watched")
+            tr("actions.mark_watched")
         },
     )
     .lg()
@@ -126,7 +126,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
 
     let open = s.menus.is(MORE_MENU);
     let more = menu::trigger(
-        IconButton::new(&icons::MORE, tr("More"))
+        IconButton::new(&icons::MORE, tr("common.more"))
             .lg()
             .tonal(true)
             .on_art(true)
@@ -152,7 +152,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     let playable = s.catalog.play_id(item);
     out.push(
-        MenuItem::new("restart", tr("Play from the beginning"))
+        MenuItem::new("restart", tr("detail.play_from_start"))
             .icon(&icons::SKIP_BACK)
             .disabled(playable.is_none())
             .into(),
@@ -167,9 +167,9 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
         let (total, watched) = s.catalog.season_tally(&season.id);
         let all = total > 0 && watched >= total;
         let label = if all {
-            trf!("Mark {name} as unwatched", name)
+            trf!("detail.mark_unwatched", name)
         } else {
-            trf!("Mark {name} as watched", name)
+            trf!("detail.mark_watched", name)
         };
         out.push(
             MenuItem::new("season-watched", label)
@@ -180,7 +180,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     }
     out.push(Entry::Separator);
     out.push(
-        MenuItem::new("copy-link", tr("Copy link"))
+        MenuItem::new("copy-link", tr("detail.copy_link"))
             .icon(&icons::COPY)
             .into(),
     );
@@ -188,9 +188,9 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
         MenuItem::new(
             "refresh",
             if s.is_demo() {
-                tr("Refresh metadata")
+                tr("detail.refresh_metadata")
             } else {
-                tr("Refresh details")
+                tr("detail.refresh")
             },
         )
         .icon(&icons::REFRESH)
@@ -198,7 +198,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     );
     if s.is_demo() {
         out.push(
-            MenuItem::new("download", tr("Download"))
+            MenuItem::new("download", tr("detail.download"))
                 .icon(&icons::DOWNLOAD)
                 .into(),
         );
@@ -206,7 +206,7 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     if item.kind != Kind::Series && item.is_in_progress() {
         out.push(Entry::Separator);
         out.push(
-            MenuItem::new("forget", tr("Clear progress"))
+            MenuItem::new("forget", tr("detail.clear_progress"))
                 .icon(&icons::X)
                 .danger()
                 .into(),
@@ -220,7 +220,7 @@ fn version_entries(s: &State, target: &Target) -> Vec<Entry> {
     let Some(p) = s.catalog.playable(target.item) else {
         return Vec::new();
     };
-    let mut out = vec![Entry::heading(tr("Version"))];
+    let mut out = vec![Entry::heading(tr("detail.version"))];
     out.extend(p.versions.iter().enumerate().map(|(i, v)| {
         MenuItem::new(i.to_string(), v.label())
             .checked(i == 0)
@@ -245,7 +245,7 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
         let entries = more_entries(s, target);
         out.extend(
             Menu::new(MORE_MENU, "detail-more-trigger", &entries)
-                .label(tr("More"))
+                .label(tr("common.more"))
                 .width(264.0)
                 .place(Side::Bottom, Align::Start)
                 .build(t, &s.menus, |s| &mut s.menus, pick_more),
@@ -255,7 +255,7 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
         let entries = version_entries(s, target);
         out.extend(
             Menu::new(VERSION_MENU, "detail-version-change", &entries)
-                .label(tr("Version"))
+                .label(tr("detail.version"))
                 .place(Side::Bottom, Align::End)
                 .build(t, &s.menus, |s| &mut s.menus, pick_version),
         );
@@ -273,13 +273,13 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
                 && let Ok(url) = client.item_link(&id)
             {
                 tx.copy(url);
-                s.toasts.push(Toast::ok(tr("Link copied")), tx);
+                s.toasts.push(Toast::ok(tr("detail.link_copied")), tx);
             }
         }
         "refresh" if !s.is_demo() => s.online.refresh(),
-        "copy-link" => toast(s, tx, tr("Sign in to your server to share a link.")),
-        "refresh" => toast(s, tx, tr("Sign in to your server to refresh metadata.")),
-        "download" => toast(s, tx, tr("Sign in to your server to download.")),
+        "copy-link" => toast(s, tx, tr("detail.link_needs_server")),
+        "refresh" => toast(s, tx, tr("detail.refresh_needs_server")),
+        "download" => toast(s, tx, tr("detail.download_needs_server")),
         "forget" => forget(s, tx),
         _ => {}
     }
@@ -294,14 +294,10 @@ fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
         {
             s.online.versions.insert(item_id, version.file_id.clone());
             item.versions.swap(0, index);
-            s.toasts.push(Toast::ok(tr("Version selected")), tx);
+            s.toasts.push(Toast::ok(tr("detail.version_selected")), tx);
         }
     } else if id != "0" {
-        toast(
-            s,
-            tx,
-            tr("Choosing a version needs a server. The first version plays for now."),
-        );
+        toast(s, tx, tr("detail.version_needs_server"));
     }
 }
 
@@ -326,9 +322,9 @@ fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
     }
     item.user.in_watchlist = !item.user.in_watchlist;
     let message = if item.user.in_watchlist {
-        tr("Added to your watchlist")
+        tr("actions.watchlist_added")
     } else {
-        tr("Removed from your watchlist")
+        tr("actions.watchlist_removed")
     };
     s.toasts.push(Toast::ok(message), tx);
 }
@@ -345,9 +341,9 @@ fn toggle_favourite(s: &mut State, tx: &mut Tx) {
     }
     item.user.is_favorite = !item.user.is_favorite;
     let message = if item.user.is_favorite {
-        tr("Added to favourites")
+        tr("actions.favourite_added")
     } else {
-        tr("Removed from favourites")
+        tr("actions.favourite_removed")
     };
     s.toasts.push(Toast::ok(message), tx);
 }
@@ -394,10 +390,10 @@ fn toggle_watched(s: &mut State, tx: &mut Tx) {
     let series = item.kind == Kind::Series;
     set_played(s, &ids, !watched);
     let message = match (watched, series) {
-        (false, true) => tr("Marked every episode as watched"),
-        (false, false) => tr("Marked as watched"),
-        (true, true) => tr("Marked every episode as unwatched"),
-        (true, false) => tr("Marked as unwatched"),
+        (false, true) => tr("detail.all_watched"),
+        (false, false) => tr("actions.marked_watched"),
+        (true, true) => tr("detail.all_unwatched"),
+        (true, false) => tr("actions.marked_unwatched"),
     };
     s.toasts.push(Toast::ok(message), tx);
 }
@@ -417,9 +413,9 @@ pub fn toggle_episode(s: &mut State, id: &str, tx: &mut Tx) {
         .and_then(|e| e.episode_code())
         .unwrap_or_default();
     let message = if played {
-        trf!("Marked {name} as unwatched", name = code)
+        trf!("detail.marked_unwatched", name = code)
     } else {
-        trf!("Marked {name} as watched", name = code)
+        trf!("detail.marked_watched", name = code)
     };
     s.toasts.push(Toast::ok(message.replace("  ", " ")), tx);
 }
@@ -447,9 +443,9 @@ fn toggle_season(s: &mut State, tx: &mut Tx) {
         .collect();
     set_played(s, &ids, played);
     let message = if played {
-        trf!("Marked {name} as watched", name)
+        trf!("detail.marked_watched", name)
     } else {
-        trf!("Marked {name} as unwatched", name)
+        trf!("detail.marked_unwatched", name)
     };
     s.toasts.push(Toast::ok(message), tx);
 }
@@ -476,5 +472,5 @@ fn forget(s: &mut State, tx: &mut Tx) {
     if let Some(item) = s.catalog.item_mut(&id) {
         item.user.position_seconds = None;
     }
-    s.toasts.push(Toast::ok(tr("Progress cleared")), tx);
+    s.toasts.push(Toast::ok(tr("actions.progress_cleared")), tx);
 }

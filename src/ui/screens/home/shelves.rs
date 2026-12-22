@@ -279,7 +279,8 @@ fn tile(c: &Catalog, item: &Item, queue: bool, t: &Theme, m: &Metrics, key: &str
             .remaining_seconds()
             .map(format::remaining)
             .or_else(|| {
-                (item.kind == Kind::Episode && !item.is_played()).then(|| tr("Next up").into())
+                (item.kind == Kind::Episode && !item.is_played())
+                    .then(|| tr("common.next_up").into())
             })
             .unwrap_or_default();
         Tile::still(picture, item.heading())

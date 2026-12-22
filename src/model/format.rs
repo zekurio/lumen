@@ -5,32 +5,32 @@ use super::{Date, TimeOfDay};
 use crate::i18n::{code, later, tr, trf};
 
 const MONTHS_SHORT: [&str; 12] = [
-    later("Jan"),
-    later("Feb"),
-    later("Mar"),
-    later("Apr"),
-    later("May"),
-    later("Jun"),
-    later("Jul"),
-    later("Aug"),
-    later("Sep"),
-    later("Oct"),
-    later("Nov"),
-    later("Dec"),
+    later("months.jan"),
+    later("months.feb"),
+    later("months.mar"),
+    later("months.apr"),
+    later("months.may"),
+    later("months.jun"),
+    later("months.jul"),
+    later("months.aug"),
+    later("months.sep"),
+    later("months.oct"),
+    later("months.nov"),
+    later("months.dec"),
 ];
 const MONTHS_LONG: [&str; 12] = [
-    later("January"),
-    later("February"),
-    later("March"),
-    later("April"),
-    later("May"),
-    later("June"),
-    later("July"),
-    later("August"),
-    later("September"),
-    later("October"),
-    later("November"),
-    later("December"),
+    later("months.january"),
+    later("months.february"),
+    later("months.march"),
+    later("months.april"),
+    later("months.may"),
+    later("months.june"),
+    later("months.july"),
+    later("months.august"),
+    later("months.september"),
+    later("months.october"),
+    later("months.november"),
+    later("months.december"),
 ];
 
 /// Whole minutes, rounded to the nearest, and never zero for a length above zero.
@@ -54,7 +54,7 @@ pub fn runtime(seconds: u32) -> String {
 
 /// Time still to play: "18 min left" or "1 h 12 min left".
 pub fn remaining(seconds: u32) -> String {
-    trf!("{time} left", time = hours_minutes(minutes(seconds)))
+    trf!("time.left", time = hours_minutes(minutes(seconds)))
 }
 
 /// A playhead or a total, as the player writes it: "29:44", "47:56" or "1:02:03".
@@ -74,7 +74,7 @@ pub fn ends_at(now: TimeOfDay, remaining_seconds: u32) -> String {
     let start = u32::from(now.hour) * 3600 + u32::from(now.minute) * 60;
     let end = (start + remaining_seconds) % 86_400;
     let time = format!("{}:{:02}", end / 3600, end / 60 % 60);
-    trf!("Ends at {time}", time)
+    trf!("time.ends_at", time)
 }
 
 /// An episode, short: "S2 E7".
@@ -84,15 +84,15 @@ pub fn episode_code(season: u32, episode: u32) -> String {
 
 /// An episode, spelled out as the home hero writes it: "Season 2, episode 7".
 pub fn episode_long(season: u32, episode: u32) -> String {
-    trf!("Season {season}, episode {episode}", season, episode)
+    trf!("item.season_episode", season, episode)
 }
 
 /// The name of a season tab: "Season 2", or "Specials" for season 0.
 pub fn season_name(number: u32) -> String {
     if number == 0 {
-        tr("Specials").to_owned()
+        tr("item.specials").to_owned()
     } else {
-        trf!("Season {number}", number)
+        trf!("item.season", number)
     }
 }
 
@@ -100,9 +100,9 @@ pub fn season_name(number: u32) -> String {
 /// it runs with no last year known.
 pub fn year_range(start: u16, end: Option<u16>) -> String {
     match end {
-        Some(end) if end != start => trf!("{start} to {end}", start, end),
+        Some(end) if end != start => trf!("item.years", start, end),
         Some(_) => start.to_string(),
-        None => trf!("Since {year}", year = start),
+        None => trf!("item.since", year = start),
     }
 }
 
@@ -127,31 +127,26 @@ pub fn count(n: u32, one: &str, many: &str) -> String {
 /// The line beside the season tabs: "8 episodes, 6 watched". Leaves out the second part when
 /// nothing is watched.
 pub fn season_progress(episodes: u32, watched: u32) -> String {
-    let base = count(episodes, tr("episode"), tr("episodes"));
+    let base = count(episodes, tr("units.episode"), tr("units.episodes"));
     if watched == 0 {
         base
     } else if watched >= episodes {
-        trf!("{episodes}, all watched", episodes = base)
+        trf!("item.all_watched", episodes = base)
     } else {
-        trf!("{episodes}, {watched} watched", episodes = base, watched)
+        trf!("item.some_watched", episodes = base, watched)
     }
 }
 
 /// A past date as an episode row writes it: "21 Feb 2023".
 pub fn date(d: Date) -> String {
     let month = MONTHS_SHORT[usize::from(d.month.clamp(1, 12)) - 1];
-    trf!(
-        "{day} {month} {year}",
-        day = d.day,
-        month = tr(month),
-        year = d.year,
-    )
+    trf!("time.date", day = d.day, month = tr(month), year = d.year,)
 }
 
 /// A future air date: "Airs 14 March". The month is spelled out and the year left off.
 pub fn airs(d: Date) -> String {
     let month = MONTHS_LONG[usize::from(d.month.clamp(1, 12)) - 1];
-    trf!("Airs {day} {month}", day = d.day, month = tr(month))
+    trf!("time.airs", day = d.day, month = tr(month))
 }
 
 /// The language name a menu shows for an ISO 639 code, in that language. Unknown codes come
@@ -176,7 +171,7 @@ pub fn language(code: &str) -> &str {
         "rus" | "ru" => "Русский",
         "tur" | "tr" => "Türkçe",
         "ara" | "ar" => "العربية",
-        "und" | "" => tr("Unknown"),
+        "und" | "" => tr("item.unknown"),
         other => other,
     }
 }

@@ -168,7 +168,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     });
     if let Err(why) = &s.engine {
         group = group.child(
-            text(trf!("Player core unavailable. {why}", why))
+            text(trf!("start.no_player", why))
                 .key("engine")
                 .font(font::BODY)
                 .color(t.danger)
@@ -237,7 +237,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
     let page = &s.screens.signin;
     let busy = page.busy;
     let error = if page.missing.address {
-        Some(tr("Enter your server address."))
+        Some(tr("start.address_missing"))
     } else {
         page.problem.as_deref()
     };
@@ -248,7 +248,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
     let action_size = if small { Size::Lg } else { Size::Xl };
     let mut editor = text_input(&page.address, style)
         .key(INPUT)
-        .label(tr("Server address"))
+        .label(tr("start.address"))
         .single_line()
         .h(field_h)
         .align_y(rune::Align::Center)
@@ -287,14 +287,14 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
         t.on_ink.alpha(0.35)
     };
     let action = if busy {
-        Button::new(tr("Cancel"))
+        Button::new(tr("common.cancel"))
             .size(action_size)
             .on_art(true)
             .build(t)
             .key("signin-back")
             .on_press(signin::cancel_connect)
     } else {
-        Button::new(tr("Connect"))
+        Button::new(tr("start.connect"))
             .size(action_size)
             .primary()
             .build(t)
@@ -325,7 +325,7 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
         .w_full()
         .key("signin-address-form")
         .child(
-            text(tr("Connect to your library"))
+            text(tr("start.title"))
                 .key("signin-address-heading")
                 .font(heading_style(cx))
                 .wrap()
@@ -344,19 +344,12 @@ fn address(s: &State, t: &Theme, small: bool, cx: &mut Cx<State>) -> El {
                     .items_center()
                     .role("status")
                     .child(brand::loader(t, cx, 18.).a11y_hidden())
-                    .child(
-                        text(tr("Connecting to your server…"))
-                            .font(style)
-                            .color(t.on_ink),
-                    )
+                    .child(text(tr("start.connecting")).font(style).color(t.on_ink))
             } else {
-                text(trf!(
-                    "Enter the address of your {backend} server.",
-                    backend = s.connection.backend.name(),
-                ))
-                .font(style)
-                .color(t.on_ink.alpha(0.86))
-                .wrap()
+                text(trf!("start.help", backend = s.connection.backend.name(),))
+                    .font(style)
+                    .color(t.on_ink.alpha(0.86))
+                    .wrap()
             };
             hint.mt(space::S2)
                 .mb(if small { space::S4 } else { space::S5 })

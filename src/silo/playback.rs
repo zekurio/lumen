@@ -86,9 +86,7 @@ impl Session {
                 .as_array()
                 .is_some_and(|fs| fs.iter().any(|f| f == "fixed_media_file_v1"))
             {
-                return Err(Error::Message(
-                    tr("This Silo server cannot lock playback to a specific version.").into(),
-                ));
+                return Err(Error::Message(tr("player_error.version_lock").into()));
             }
             request["allow_alternate_versions"] = json!(false);
         }
@@ -130,7 +128,7 @@ impl Session {
             return self.request_plan(operation, position);
         };
         if *file != self.plan.effective_media_file_id {
-            return Err(Error::Message(tr("The playing version changed.").into()));
+            return Err(Error::Message(tr("player_error.version_changed").into()));
         }
         // A pick may be queued behind a plan change. Find the stable stored
         // id in the current inventory, never reuse the old row number.
@@ -185,7 +183,7 @@ impl Session {
                             .get(*i)
                             .filter(|s| !s.unplayable)
                             .ok_or_else(|| {
-                                Error::Message(tr("This subtitle track is unavailable.").into())
+                                Error::Message(tr("player_error.subtitle_track").into())
                             })?;
                         Some(Track {
                             id: entry.track_id.clone(),
@@ -204,18 +202,14 @@ impl Session {
                         .iter()
                         .any(|q| q.label == *label)
                 {
-                    return Err(Error::Message(
-                        tr("This quality is no longer available.").into(),
-                    ));
+                    return Err(Error::Message(tr("player_error.quality").into()));
                 }
                 quality.clone_from(label);
                 "quality_change"
             }
             Replan::Failure(reason) => {
                 if self.failures >= 3 {
-                    return Err(Error::Message(
-                        tr("Playback failed on the routes Silo offered.").into(),
-                    ));
+                    return Err(Error::Message(tr("player_error.routes_failed").into()));
                 }
                 self.failures += 1;
                 request["failure"] = json!({"classification":reason});
@@ -243,9 +237,7 @@ impl Session {
             return Err(Error::Response);
         }
         if matches!(operation, Replan::Failure(_)) && self.tried.contains(&plan.plan_attempt_key) {
-            return Err(Error::Message(
-                tr("Silo repeated a failed playback plan.").into(),
-            ));
+            return Err(Error::Message(tr("player_error.plan_repeated").into()));
         }
         if !matches!(
             operation,

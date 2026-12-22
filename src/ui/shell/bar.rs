@@ -197,15 +197,17 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
         if opened_from_a_page(&s.route) {
             bar = bar.child(
-                icon_button(t, look, &icons::ARROW_LEFT, tr("Back"), BACK).on_press(|s: &mut State| {
-                    s.shell.close_search(true);
-                    s.back_or_home();
-                }),
+                icon_button(t, look, &icons::ARROW_LEFT, tr("common.back"), BACK).on_press(
+                    |s: &mut State| {
+                        s.shell.close_search(true);
+                        s.back_or_home();
+                    },
+                ),
             );
         }
         bar = if compact {
             bar.child(
-                icon_button(t, look, &icons::SEARCH, tr("Search"), SEARCH_OPEN)
+                icon_button(t, look, &icons::SEARCH, tr("common.search"), SEARCH_OPEN)
                     .help_keys(crate::ui::kit::controls::kbd::SEARCH_SHORTCUT_KEYS)
                     .on_press(|s: &mut State, tx: &mut Tx| search::focus(s, tx)),
             )
@@ -266,7 +268,7 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
     };
     let top = insets.top;
     let band_h = size::HEADER + top;
-    let back = kit::Button::new(tr("Back"))
+    let back = kit::Button::new(tr("common.back"))
         .quiet()
         .sm()
         .icon(&icons::ARROW_LEFT)
@@ -351,8 +353,8 @@ fn mark(t: &Theme, look: Look) -> El {
             .center()
             .radius(radius::FULL)
             .role("link")
-            .label(tr("Home"))
-            .help(tr("Home"))
+            .label(tr("common.home"))
+            .help(tr("common.home"))
             .focusable(true)
             .no_window_drag()
             .hover_fill(look.wash)
@@ -407,18 +409,16 @@ pub(super) fn icon_button(
 }
 
 fn bell(s: &State, t: &Theme, look: Look) -> El {
-    let mut button = icon_button(t, look, &icons::BELL, tr("Notifications"), BELL);
+    let mut button = icon_button(t, look, &icons::BELL, tr("common.notifications"), BELL);
     let count = s.online.notifications.unread;
     if count > 0 {
-        button = button
-            .label(trf!("Notifications, {count} unread", count))
-            .child(
-                el().size(7., 7.)
-                    .absolute(23., 5.)
-                    .radius(radius::FULL)
-                    .fill(t.accent)
-                    .a11y_hidden(),
-            );
+        button = button.label(trf!("header.unread", count)).child(
+            el().size(7., 7.)
+                .absolute(23., 5.)
+                .radius(radius::FULL)
+                .fill(t.accent)
+                .a11y_hidden(),
+        );
     }
     menu::trigger(button, BELL_MENU, s.menus.is(BELL_MENU))
         .has_popup(HasPopup::Dialog)
@@ -433,13 +433,13 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
     };
     let Some(profile) = s.catalog.profile() else {
         return menu::trigger(
-            icon_button(t, look, &icons::USER, tr("Profile"), AVATAR),
+            icon_button(t, look, &icons::USER, tr("common.profile"), AVATAR),
             PROFILE_MENU,
             open,
         )
         .on_press(toggle);
     };
-    let label = trf!("Profile: {name}", name = profile.name);
+    let label = trf!("header.profile", name = profile.name);
     let circle = Avatar::profile(profile, s.artwork.as_ref())
         .look(if look.clear {
             AvatarLook::OnArt
@@ -457,7 +457,7 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
         .radius(radius::FULL)
         .role("button")
         .label(label)
-        .help(tr("Profile and settings"))
+        .help(tr("header.account"))
         .focusable(true)
         .no_window_drag()
         .press_scale(0.96)
@@ -470,14 +470,14 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
 /// Keep even a large household one action away from the profile chooser.
 pub(super) fn profile_entries() -> Vec<Entry> {
     vec![
-        Item::new("switch", tr("Switch profile"))
+        Item::new("switch", tr("common.switch_profile"))
             .icon(&icons::USERS)
             .into(),
-        Item::new("settings", tr("Settings"))
+        Item::new("settings", tr("common.settings"))
             .icon(&icons::SETTINGS)
             .into(),
         Entry::Separator,
-        Item::new("sign-out", tr("Sign out"))
+        Item::new("sign-out", tr("common.sign_out"))
             .icon(&icons::SIGN_OUT)
             .danger()
             .into(),
@@ -492,8 +492,7 @@ pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
     if s.catalog.set_profile(id) {
         let name = s.catalog.profile().map(|p| p.name.clone());
         if let Some(name) = name {
-            s.toasts
-                .push(Toast::new(trf!("Switched to {name}", name)), tx);
+            s.toasts.push(Toast::new(trf!("header.switched", name)), tx);
         }
     }
 }
@@ -518,7 +517,7 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
         let entries = profile_entries();
         layer.extend(
             Menu::new(PROFILE_MENU, AVATAR, &entries)
-                .label(tr("Profile"))
+                .label(tr("common.profile"))
                 .width(240.0)
                 .place(rune::Side::Bottom, rune::Align::End)
                 .build(t, &s.menus, |s| &mut s.menus, pick_profile),
@@ -530,7 +529,7 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
                 t,
                 "header-bell-popover",
                 BELL,
-                tr("Notifications"),
+                tr("common.notifications"),
                 super::inbox::view(s, t, cx.window_height()),
                 |s: &mut State| s.menus.close(),
             )
@@ -592,15 +591,15 @@ pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool)
     }
     if actions.minimize != Some(false) {
         group = group.child(
-            button(&icons::MINIMIZE, tr("Minimise"), "window-minimize")
+            button(&icons::MINIMIZE, tr("header.minimise"), "window-minimize")
                 .on_press(|_: &mut State, tx: &mut Tx| tx.minimize()),
         );
     }
     if actions.maximize != Some(false) {
         let (glyph, label) = if maximized {
-            (&icons::RESTORE, tr("Restore"))
+            (&icons::RESTORE, tr("header.restore"))
         } else {
-            (&icons::MAXIMIZE, tr("Maximise"))
+            (&icons::MAXIMIZE, tr("header.maximise"))
         };
         group = group.child(
             button(glyph, label, "window-maximize")
@@ -609,7 +608,7 @@ pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool)
     }
     if actions.close != Some(false) {
         group = group.child(
-            button(&icons::X, tr("Close"), "window-close")
+            button(&icons::X, tr("common.close"), "window-close")
                 .on_press(|_: &mut State, tx: &mut Tx| tx.close_window()),
         );
     }

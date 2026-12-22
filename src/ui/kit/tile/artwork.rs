@@ -193,7 +193,7 @@ impl Tile {
         parts.extend(self.mark.as_ref().map(Mark::spoken));
         if let Some(p) = self.progress {
             parts.push(trf!(
-                "{percent}% played",
+                "tile.played",
                 percent = (p.clamp(0.0, 1.0) * 100.0).round(),
             ));
         }

@@ -51,7 +51,7 @@ pub fn info(
         }
         if let Some(original) = &item.original_title {
             synopsis = synopsis.child(
-                text(trf!("Original title  ·  {title}", title = original))
+                text(trf!("detail.original_title", title = original))
                     .font(font::BODY)
                     .color(t.fg_3)
                     .wrap(),
@@ -134,7 +134,7 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
     let playable = s.catalog.playable(target.item)?;
     let version = playable.versions.first()?;
     let mut head = row().w_full().items_center().child(
-        text(tr("Media details"))
+        text(tr("detail.media"))
             .key("detail-version-title")
             .font(font::HEAD_M)
             .color(t.fg)
@@ -143,7 +143,7 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
     if playable.versions.len() > 1 {
         let open = s.menus.is(VERSION_MENU);
         let change = menu::trigger(
-            Button::new(tr("Change version"))
+            Button::new(tr("detail.change_version"))
                 .sm()
                 .trailing(if open {
                     &icons::CHEVRON_UP

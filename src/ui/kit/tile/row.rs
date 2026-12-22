@@ -157,7 +157,7 @@ impl ListRow {
     fn spoken(&self) -> String {
         let mut parts = Vec::new();
         if let Some(n) = &self.number {
-            parts.push(trf!("Episode {number}", number = n));
+            parts.push(trf!("tile.episode", number = n));
         }
         parts.push(self.title.clone());
         parts.extend(self.meta.clone());
@@ -167,7 +167,7 @@ impl ListRow {
             parts.extend(self.end.first().cloned());
         }
         if matches!(self.lead, Lead::Upcoming) {
-            parts.push(tr("not aired yet").to_owned());
+            parts.push(tr("tile.not_aired").to_owned());
         }
         parts.join(", ")
     }

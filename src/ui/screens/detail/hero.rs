@@ -252,8 +252,8 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
         .gap(space::S3)
         .key("detail-pinned-top")
         .role("button")
-        .label(trf!("Back to {title}", title = item.title))
-        .help(tr("Back to top"))
+        .label(trf!("detail.back_to", title = item.title))
+        .help(tr("detail.back_to_top"))
         .focusable(true)
         .grow(1.)
         .shrink()
@@ -308,7 +308,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
                 .items_center()
                 .gap(2.)
                 .role("text")
-                .label(trf!("Rated {score} out of 10", score))
+                .label(trf!("detail.rated", score))
                 // Sofia Sans figures sit just above the middle of the line box.
                 .child(
                     icon(&icons::STAR_FILL, 16.)

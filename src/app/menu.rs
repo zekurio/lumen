@@ -112,7 +112,7 @@ impl Snapshot {
                 .libraries()
                 .iter()
                 .map(|lib| {
-                    let name = non_empty(&lib.name, tr("Library"));
+                    let name = non_empty(&lib.name, tr("common.library"));
                     (lib.id.clone(), name)
                 })
                 .collect()
@@ -125,7 +125,7 @@ impl Snapshot {
                 .profiles()
                 .iter()
                 .map(|p| {
-                    let name = non_empty(&p.name, tr("Profile"));
+                    let name = non_empty(&p.name, tr("common.profile"));
                     (p.id.clone(), name, Some(p.id.as_str()) == active_profile)
                 })
                 .collect()
@@ -135,7 +135,7 @@ impl Snapshot {
         let themes = s
             .themes
             .iter()
-            .map(|t| non_empty(&t.name, tr("Theme")))
+            .map(|t| non_empty(&t.name, tr("menu.theme")))
             .collect();
         Self {
             language: crate::i18n::code(),
@@ -185,7 +185,7 @@ fn speed_hundredths(speed: f32) -> u16 {
 
 fn speed_label(speed: f32) -> String {
     if (speed - 1.0).abs() < 0.01 {
-        tr("Normal (1×)").to_owned()
+        tr("menu.speed_normal").to_owned()
     } else {
         format!("{}×", crate::i18n::decimal(speed))
     }
@@ -209,9 +209,7 @@ fn open_settings(s: &mut State, pane: SettingsPane, tx: &mut Tx) {
 
 fn open_about(s: &mut State, tx: &mut Tx) {
     if cfg!(target_os = "macos") {
-        let mut credits = String::from(tr(
-            "Browse and play films and series from your media server.\nBuilt with Rune and libmpv.",
-        ));
+        let mut credits = String::from(tr("menu.about_text"));
         if let Ok(engine) = &s.engine {
             credits.push('\n');
             credits.push_str(engine);
@@ -288,10 +286,10 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
     let mut items = Vec::new();
 
     // Application menu (macOS leftmost Lumen menu).
-    items.push(MenuItem::about(tr("About Lumen"), open_about).id("app-about"));
+    items.push(MenuItem::about(tr("menu.about"), open_about).id("app-about"));
     items.push(MenuItem::separator());
     items.push(
-        MenuItem::new(tr("Settings…"), |s, tx| {
+        MenuItem::new(tr("menu.settings"), |s, tx| {
             open_settings(s, SettingsPane::Appearance, tx)
         })
         .id("app-settings")
@@ -316,15 +314,17 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
             .collect();
         profile_items.push(MenuItem::separator());
         profile_items.push(
-            MenuItem::new(tr("Manage Profiles…"), |s, tx| {
+            MenuItem::new(tr("menu.manage_profiles"), |s, tx| {
                 open_settings(s, SettingsPane::Profiles, tx)
             })
             .id("app-manage-profiles"),
         );
-        items.push(MenuItem::submenu(tr("Switch Profile"), profile_items).id("app-switch-profile"));
+        items.push(
+            MenuItem::submenu(tr("menu.switch_profile"), profile_items).id("app-switch-profile"),
+        );
     } else {
         items.push(
-            MenuItem::new(tr("Switch Profile…"), |s, tx| {
+            MenuItem::new(tr("menu.switch_profile_open"), |s, tx| {
                 open_settings(s, SettingsPane::Profiles, tx)
             })
             .id("app-switch-profile")
@@ -332,7 +332,7 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         );
     }
     items.push(
-        MenuItem::new(tr("Sign Out"), sign_out)
+        MenuItem::new(tr("menu.sign_out"), sign_out)
             .id("app-sign-out")
             .enabled(snap.signed_in),
     );
@@ -340,21 +340,21 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
     // View menu.
     items.push(
         MenuItem::submenu(
-            tr("Appearance"),
+            tr("common.appearance"),
             [
-                MenuItem::new(tr("System"), |s, _| set_mode(s, Mode::System))
+                MenuItem::new(tr("common.system"), |s, _| set_mode(s, Mode::System))
                     .id("view-mode-system")
                     .checked(snap.mode == Mode::System),
-                MenuItem::new(tr("Dark"), |s, _| set_mode(s, Mode::Dark))
+                MenuItem::new(tr("common.dark"), |s, _| set_mode(s, Mode::Dark))
                     .id("view-mode-dark")
                     .checked(snap.mode == Mode::Dark),
-                MenuItem::new(tr("Light"), |s, _| set_mode(s, Mode::Light))
+                MenuItem::new(tr("common.light"), |s, _| set_mode(s, Mode::Light))
                     .id("view-mode-light")
                     .checked(snap.mode == Mode::Light),
             ],
         )
         .id("view-appearance")
-        .menu(tr("View")),
+        .menu(tr("menu.view")),
     );
     if !snap.themes.is_empty() {
         let theme_items: Vec<MenuItem<State>> = snap
@@ -371,41 +371,41 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
             })
             .collect();
         items.push(
-            MenuItem::submenu(tr("Theme"), theme_items)
+            MenuItem::submenu(tr("menu.theme"), theme_items)
                 .id("view-theme")
-                .menu(tr("View")),
+                .menu(tr("menu.view")),
         );
     }
-    items.push(MenuItem::separator().menu(tr("View")));
+    items.push(MenuItem::separator().menu(tr("menu.view")));
     items.push(
         MenuItem::new(
             if snap.fullscreen {
-                tr("Exit Full Screen")
+                tr("menu.exit_fullscreen")
             } else {
-                tr("Enter Full Screen")
+                tr("menu.enter_fullscreen")
             },
             toggle_fullscreen,
         )
         .id("view-fullscreen")
-        .menu(tr("View"))
+        .menu(tr("menu.view"))
         .key_equivalent(fullscreen_shortcut())
         .keys_first(),
     );
 
     // Go menu.
     items.push(
-        MenuItem::new(tr("Back"), go_back)
+        MenuItem::new(tr("common.back"), go_back)
             .id("go-back")
-            .menu(tr("Go"))
+            .menu(tr("menu.go"))
             .key_equivalent(shortcut("mod+bracketleft"))
             .keys_first()
             .enabled(snap.can_back),
     );
-    items.push(MenuItem::separator().menu(tr("Go")));
+    items.push(MenuItem::separator().menu(tr("menu.go")));
     items.push(
-        MenuItem::new(tr("Home"), go_home)
+        MenuItem::new(tr("common.home"), go_home)
             .id("go-home")
-            .menu(tr("Go"))
+            .menu(tr("menu.go"))
             .key_equivalent(shortcut("mod+1"))
             .keys_first()
             .enabled(snap.signed_in)
@@ -417,7 +417,7 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
             go_library(s, &target, tx);
         })
         .id(format!("go-library-{index}"))
-        .menu(tr("Go"))
+        .menu(tr("menu.go"))
         .enabled(snap.signed_in)
         .checked(snap.active_place.as_deref() == Some(id.as_str()));
         if index < 8 {
@@ -427,11 +427,11 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         }
         items.push(item);
     }
-    items.push(MenuItem::separator().menu(tr("Go")));
+    items.push(MenuItem::separator().menu(tr("menu.go")));
     items.push(
-        MenuItem::new(tr("Search…"), focus_search)
+        MenuItem::new(tr("menu.search"), focus_search)
             .id("go-search")
-            .menu(tr("Go"))
+            .menu(tr("menu.go"))
             .key_equivalent(shortcut("mod+k"))
             .keys_first()
             .enabled(snap.signed_in),
@@ -443,68 +443,68 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
     items.push(
         MenuItem::new(
             if playing.is_some_and(|p| p.paused) {
-                tr("Play")
+                tr("common.play")
             } else {
-                tr("Pause")
+                tr("common.pause")
             },
             |s, tx| watch::perform(s, Action::TogglePlay, tx),
         )
         .id("playback-toggle")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(active),
     );
     items.push(
-        MenuItem::new(tr("Skip Backward"), |s, tx| watch::skip(s, false, tx))
+        MenuItem::new(tr("menu.skip_back"), |s, tx| watch::skip(s, false, tx))
             .id("playback-skip-back")
-            .menu(tr("Playback"))
+            .menu(tr("common.playback"))
             .enabled(active),
     );
     items.push(
-        MenuItem::new(tr("Skip Forward"), |s, tx| watch::skip(s, true, tx))
+        MenuItem::new(tr("menu.skip_forward"), |s, tx| watch::skip(s, true, tx))
             .id("playback-skip-forward")
-            .menu(tr("Playback"))
+            .menu(tr("common.playback"))
             .enabled(active),
     );
-    items.push(MenuItem::separator().menu(tr("Playback")));
+    items.push(MenuItem::separator().menu(tr("common.playback")));
     items.push(
-        MenuItem::new(tr("Previous Episode"), |s, tx| {
+        MenuItem::new(tr("menu.previous_episode"), |s, tx| {
             watch::perform(s, Action::Previous, tx)
         })
         .id("playback-prev")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(playing.is_some_and(|p| p.has_previous)),
     );
     items.push(
-        MenuItem::new(tr("Next Episode"), |s, tx| {
+        MenuItem::new(tr("menu.next_episode"), |s, tx| {
             watch::perform(s, Action::Next, tx)
         })
         .id("playback-next")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(playing.is_some_and(|p| p.has_next)),
     );
-    items.push(MenuItem::separator().menu(tr("Playback")));
+    items.push(MenuItem::separator().menu(tr("common.playback")));
     items.push(
-        MenuItem::new(tr("Increase Volume"), |s, tx| {
+        MenuItem::new(tr("menu.volume_up"), |s, tx| {
             watch::step_volume(s, true, tx)
         })
         .id("playback-vol-up")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(active),
     );
     items.push(
-        MenuItem::new(tr("Decrease Volume"), |s, tx| {
+        MenuItem::new(tr("menu.volume_down"), |s, tx| {
             watch::step_volume(s, false, tx)
         })
         .id("playback-vol-down")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(active),
     );
     items.push(
-        MenuItem::new(tr("Mute"), |s, tx| {
+        MenuItem::new(tr("common.mute"), |s, tx| {
             watch::perform(s, Action::ToggleMute, tx)
         })
         .id("playback-mute")
-        .menu(tr("Playback"))
+        .menu(tr("common.playback"))
         .enabled(active)
         .checked(playing.is_some_and(|p| p.muted)),
     );
@@ -521,12 +521,12 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         })
         .collect();
     items.push(
-        MenuItem::submenu(tr("Playback Speed"), speed_items)
+        MenuItem::submenu(tr("menu.speed"), speed_items)
             .id("playback-speed")
-            .menu(tr("Playback"))
+            .menu(tr("common.playback"))
             .enabled(active),
     );
-    items.push(MenuItem::separator().menu(tr("Playback")));
+    items.push(MenuItem::separator().menu(tr("common.playback")));
     let audio_items: Vec<MenuItem<State>> = match playing {
         Some(info) if !info.audio.is_empty() => info
             .audio
@@ -541,19 +541,19 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
             })
             .collect(),
         _ => vec![
-            MenuItem::new(tr("None Available"), |_, _| {})
+            MenuItem::new(tr("menu.no_tracks"), |_, _| {})
                 .id("playback-audio-empty")
                 .enabled(false),
         ],
     };
     items.push(
-        MenuItem::submenu(tr("Audio Track"), audio_items)
+        MenuItem::submenu(tr("menu.audio_track"), audio_items)
             .id("playback-audio")
-            .menu(tr("Playback"))
+            .menu(tr("common.playback"))
             .enabled(playing.is_some_and(|p| !p.audio.is_empty())),
     );
     let mut subtitle_items = vec![
-        MenuItem::new(tr("Off"), |s, tx| {
+        MenuItem::new(tr("common.off"), |s, tx| {
             watch::perform(s, Action::PickSubtitle(None), tx)
         })
         .id("playback-subtitle-off")
@@ -573,26 +573,26 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         }
     }
     items.push(
-        MenuItem::submenu(tr("Subtitles"), subtitle_items)
+        MenuItem::submenu(tr("common.subtitles"), subtitle_items)
             .id("playback-subtitles")
-            .menu(tr("Playback"))
+            .menu(tr("common.playback"))
             .enabled(active),
     );
 
     // Help menu.
     items.push(
-        MenuItem::new(tr("Keyboard Shortcuts"), |s, tx| {
+        MenuItem::new(tr("menu.shortcuts"), |s, tx| {
             open_settings(s, SettingsPane::Shortcuts, tx)
         })
         .id("help-shortcuts")
-        .menu(tr("Help")),
+        .menu(tr("menu.help")),
     );
     items.push(
-        MenuItem::new(tr("Server & Connection"), |s, tx| {
+        MenuItem::new(tr("menu.server"), |s, tx| {
             open_settings(s, SettingsPane::Server, tx)
         })
         .id("help-server")
-        .menu(tr("Help")),
+        .menu(tr("menu.help")),
     );
 
     items

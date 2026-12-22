@@ -685,13 +685,11 @@ impl Client {
                 .versions
                 .iter()
                 .position(|v| v.file_id == file)
-                .ok_or_else(|| Error::Message(tr("This version is no longer available.").into()))?;
+                .ok_or_else(|| Error::Message(tr("server_error.version_gone").into()))?;
             item.versions.swap(0, i);
         }
         if item.versions.is_empty() {
-            return Err(Error::Message(
-                tr("Silo has no playable file for this title.").into(),
-            ));
+            return Err(Error::Message(tr("server_error.no_file").into()));
         }
         Ok(item)
     }

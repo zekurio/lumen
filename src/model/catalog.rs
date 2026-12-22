@@ -759,7 +759,7 @@ impl Catalog {
                 }
                 let n = self.season_count(&item.id);
                 if n > 0 {
-                    out.push(format::count(n, tr("season"), tr("seasons")));
+                    out.push(format::count(n, tr("units.season"), tr("units.seasons")));
                 }
             }
             Kind::Episode => {
@@ -818,17 +818,20 @@ impl Catalog {
                 .collect()
         };
         let lines = [
-            (tr("Created by"), crew(&["Creator"])),
-            (tr("Directed by"), crew(&["Director"])),
-            (tr("Starring"), starring),
-            (tr("Read by"), crew(&["Narrator"])),
-            (tr("Written by"), crew(&["Author", "Writer", "Screenplay"])),
+            (tr("credits.created_by"), crew(&["Creator"])),
+            (tr("credits.directed_by"), crew(&["Director"])),
+            (tr("credits.starring"), starring),
+            (tr("credits.read_by"), crew(&["Narrator"])),
             (
-                tr("Music by"),
+                tr("credits.written_by"),
+                crew(&["Author", "Writer", "Screenplay"]),
+            ),
+            (
+                tr("credits.music_by"),
                 crew(&["Original Music Composer", "Composer"]),
             ),
-            (tr("Studio"), primary(&item.studios)),
-            (tr("Network"), primary(&item.networks)),
+            (tr("credits.studio"), primary(&item.studios)),
+            (tr("credits.network"), primary(&item.networks)),
         ];
         lines
             .into_iter()

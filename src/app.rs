@@ -629,12 +629,8 @@ impl State {
                     move || client.logout(),
                     |s, result, tx| {
                         if result.is_err() {
-                            s.toasts.push(
-                                overlay::Toast::error(tr(
-                                    "Signed out here. Silo could not confirm sign-out.",
-                                )),
-                                tx,
-                            );
+                            s.toasts
+                                .push(overlay::Toast::error(tr("app.sign_out_unconfirmed")), tx);
                         }
                     },
                 );

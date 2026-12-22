@@ -57,7 +57,7 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
     let select = choice.clone();
     let more = more_button(t)
         .key(format!("{key}-more"))
-        .help(tr("More actions"))
+        .help(tr("actions.more"))
         .focusable(false)
         .on_press(move |s: &mut State| select.show(s, None));
     let context = choice.clone();
@@ -72,9 +72,9 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
             if target.is_some() { "play" } else { "details" },
         )
         .description(if target.is_some() {
-            trf!("P to play. {keys} for more actions.", keys = menu_hint)
+            trf!("actions.play_hint", keys = menu_hint)
         } else {
-            trf!("{keys} for more actions.", keys = menu_hint)
+            trf!("actions.more_hint", keys = menu_hint)
         })
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             context.show(s, Some([at.x, at.y]))
@@ -120,16 +120,16 @@ impl Selection {
 
 fn entries(item: &Item) -> Vec<Entry> {
     vec![
-        MenuItem::new("info", tr("View details"))
+        MenuItem::new("info", tr("actions.details"))
             .icon(&icons::INFO)
             .into(),
         Entry::Separator,
         MenuItem::new(
             "watchlist",
             if item.user.in_watchlist {
-                tr("Remove from watchlist")
+                tr("actions.watchlist_remove")
             } else {
-                tr("Add to watchlist")
+                tr("actions.watchlist_add")
             },
         )
         .icon(&icons::BOOKMARK)
@@ -137,9 +137,9 @@ fn entries(item: &Item) -> Vec<Entry> {
         MenuItem::new(
             "favourite",
             if item.user.is_favorite {
-                tr("Remove from favourites")
+                tr("actions.favourite_remove")
             } else {
-                tr("Add to favourites")
+                tr("actions.favourite_add")
             },
         )
         .icon(&icons::HEART)
@@ -147,9 +147,9 @@ fn entries(item: &Item) -> Vec<Entry> {
         MenuItem::new(
             "watched",
             if item.is_played() {
-                tr("Mark as unwatched")
+                tr("actions.mark_unwatched")
             } else {
-                tr("Mark as watched")
+                tr("actions.mark_watched")
             },
         )
         .icon(&icons::CHECK)
@@ -174,7 +174,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     };
     Menu::new(ACTIONS, &anchor, &entries(item))
         .width(menu_width)
-        .label(tr("Title actions"))
+        .label(tr("actions.title"))
         .place(side, Align::End)
         .build(
             t,

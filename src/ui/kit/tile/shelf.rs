@@ -135,7 +135,7 @@ impl Shelf {
             head = head.child(
                 see_all(t)
                     .key(format!("{}-see-all", self.key))
-                    .label(trf!("See all {title}", title = mid_sentence(&self.title)))
+                    .label(trf!("tile.see_all_of", title = mid_sentence(&self.title)))
                     .on_press(move |s: &mut State, tx: &mut Tx| action(s, tx)),
             );
         }
@@ -202,7 +202,7 @@ fn see_all(t: &Theme) -> El {
         .press_fill(t.line_2)
         .hover_motion(motion::SNAP, motion::SNAP)
         .child(
-            text(tr("See all"))
+            text(tr("tile.see_all"))
                 .font(style)
                 .color(t.fg_3)
                 .group_color(t.fg)
@@ -214,9 +214,9 @@ fn see_all(t: &Theme) -> El {
 /// A page spans the visible cards plus the gap to the first card on the next page.
 fn arrow(t: &Theme, shelf: &str, row_key: &str, dir: i8, gap: f32, enabled: bool) -> El {
     let (glyph, name, label) = if dir < 0 {
-        (&icons::CHEVRON_LEFT, "prev", tr("Scroll back"))
+        (&icons::CHEVRON_LEFT, "prev", tr("tile.scroll_back"))
     } else {
-        (&icons::CHEVRON_RIGHT, "next", tr("Scroll on"))
+        (&icons::CHEVRON_RIGHT, "next", tr("tile.scroll_on"))
     };
     let row_key = row_key.to_owned();
     let button = kit::IconButton::new(glyph, label)

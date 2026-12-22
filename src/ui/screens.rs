@@ -68,7 +68,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                         .font(font::BODY),
                 )
                 .child(
-                    kit::Button::new(tr("Try again"))
+                    kit::Button::new(tr("common.try_again"))
                         .primary()
                         .build(t)
                         .key("page-retry")

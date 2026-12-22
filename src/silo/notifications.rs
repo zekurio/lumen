@@ -41,16 +41,16 @@ impl Notification {
 
     fn event(&self) -> String {
         match self.kind.as_str() {
-            "episode.available" => tr("New episode"),
-            "watchlist.available" => tr("Available from your watchlist"),
-            "request.fulfilled" => tr("Now available"),
-            "request.approved" => tr("Request approved"),
-            "request.declined" => tr("Request declined"),
-            "issue.resolved" => tr("Issue resolved"),
-            "issue.dismissed" => tr("Issue dismissed"),
-            "issue.reply" => tr("New reply"),
-            "webhook.auto_disabled" => tr("Webhook disabled"),
-            "plugin_destination.auto_disabled" => tr("Notification destination disabled"),
+            "episode.available" => tr("inbox.new_episode"),
+            "watchlist.available" => tr("inbox.from_watchlist"),
+            "request.fulfilled" => tr("inbox.now_available"),
+            "request.approved" => tr("inbox.request_approved"),
+            "request.declined" => tr("inbox.request_declined"),
+            "issue.resolved" => tr("inbox.issue_resolved"),
+            "issue.dismissed" => tr("inbox.issue_dismissed"),
+            "issue.reply" => tr("inbox.new_reply"),
+            "webhook.auto_disabled" => tr("inbox.webhook_disabled"),
+            "plugin_destination.auto_disabled" => tr("inbox.destination_disabled"),
             _ => return self.kind.replace(['_', '.'], " "),
         }
         .to_owned()

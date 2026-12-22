@@ -126,7 +126,7 @@ impl Decoder {
                     Duration::from_secs(1)
                 } else if now.duration_since(outage.started) >= MAX_OUTAGE {
                     self.ui.push(Update::Problem(Error::Message(
-                        tr("Lost the connection to Silo. Check the network and try again.").into(),
+                        tr("player_error.connection").into(),
                     )));
                     break;
                 } else if now >= due {
@@ -231,14 +231,12 @@ impl Decoder {
             Ok(core) => {
                 if !self.audio_device.is_empty() && core.select_output(&self.audio_device).is_err()
                 {
-                    self.ui.push(Update::Warning(
-                        tr("Audio device unavailable. Using the system output.").into(),
-                    ));
+                    self.ui
+                        .push(Update::Warning(tr("player_error.audio_device").into()));
                 }
                 if core.subtitle_style(&self.style).is_err() {
-                    self.ui.push(Update::Warning(
-                        tr("Some subtitle settings could not be applied.").into(),
-                    ));
+                    self.ui
+                        .push(Update::Warning(tr("player_error.subtitle_settings").into()));
                 }
                 self.core = Some(core);
                 self.pending = Some(media);
@@ -266,10 +264,8 @@ impl Decoder {
     fn recover(&mut self, class: &'static str, reason: String) {
         #[cfg(test)]
         eprintln!("Decoder recovery {class}, {reason}");
-        self.ui.push(Update::Warning(trf!(
-            "Playback interrupted. {reason} Asking Silo for another route…",
-            reason
-        )));
+        self.ui
+            .push(Update::Warning(trf!("player_error.rerouting", reason)));
         self.core.take();
         self.pending.take();
         self.change(Replan::Failure(class), self.position);
@@ -284,9 +280,8 @@ impl Decoder {
         self.ui.push(Update::Loading);
         let now = Instant::now();
         if self.outage.is_none() {
-            self.ui.push(Update::Warning(
-                tr("Connection lost. Reconnecting to Silo…").into(),
-            ));
+            self.ui
+                .push(Update::Warning(tr("player_error.reconnecting").into()));
         }
         self.outage
             .get_or_insert_with(|| Outage::new(now))
@@ -306,7 +301,7 @@ impl Decoder {
         {
             self.recover(
                 "progressive_drop_repeated",
-                tr("The stream stopped twice at the same point.").into(),
+                tr("player_error.stream_stopped").into(),
             );
         } else {
             self.disconnected(position);
@@ -439,7 +434,7 @@ impl Decoder {
                 Event::Restart => restarted = true,
                 Event::End => {
                     if !self.started {
-                        self.recover("decoder_failure", tr("No video frames arrived.").into());
+                        self.recover("decoder_failure", tr("player_error.no_frames").into());
                         return false;
                     }
                     if self.duration > 0.
@@ -470,10 +465,7 @@ impl Decoder {
             || ((!self.started || self.seeking.is_some())
                 && self.opened.elapsed() > Duration::from_secs(45))
         {
-            self.recover(
-                "decoder_failure",
-                tr("The decoder stopped responding.").into(),
-            );
+            self.recover("decoder_failure", tr("player_error.decoder_stopped").into());
             return false;
         }
         if self.pending.is_some()

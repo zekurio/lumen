@@ -234,9 +234,10 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
                     }
                     match result {
                         Ok(mut home) => {
-                            for (id, name) in
-                                [(WATCHLIST, tr("Watchlist")), (FAVOURITES, tr("Favourites"))]
-                            {
+                            for (id, name) in [
+                                (WATCHLIST, tr("common.watchlist")),
+                                (FAVOURITES, tr("common.favourites")),
+                            ] {
                                 home.libraries.push(Library {
                                     id: id.into(),
                                     name: name.into(),
@@ -642,9 +643,9 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                     s.online.invalidate(&Resource::Library(WATCHLIST.into()));
                     if value {
-                        tr("Added to your watchlist")
+                        tr("actions.watchlist_added")
                     } else {
-                        tr("Removed from your watchlist")
+                        tr("actions.watchlist_removed")
                     }
                 }
                 Change::Favourite(value) => {
@@ -653,24 +654,24 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                     s.online.invalidate(&Resource::Library(FAVOURITES.into()));
                     if value {
-                        tr("Added to favourites")
+                        tr("actions.favourite_added")
                     } else {
-                        tr("Removed from favourites")
+                        tr("actions.favourite_removed")
                     }
                 }
                 Change::Watched(value) => {
                     s.catalog.mark_group(&id, value);
                     if value {
-                        tr("Marked as watched")
+                        tr("actions.marked_watched")
                     } else {
-                        tr("Marked as unwatched")
+                        tr("actions.marked_unwatched")
                     }
                 }
                 Change::ClearProgress => {
                     if let Some(item) = s.catalog.item_mut(&id) {
                         item.user.position_seconds = None;
                     }
-                    tr("Progress cleared")
+                    tr("actions.progress_cleared")
                 }
             };
             if matches!(change, Change::Watched(_) | Change::ClearProgress) {

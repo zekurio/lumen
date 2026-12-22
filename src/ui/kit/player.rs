@@ -382,13 +382,13 @@ pub fn spoken_time(secs: f64) -> String {
     let unit = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let mut parts = Vec::new();
     if h > 0 {
-        parts.push(unit(h, tr("hour"), tr("hours")));
+        parts.push(unit(h, tr("units.hour"), tr("units.hours")));
     }
     if m > 0 {
-        parts.push(unit(m, tr("minute"), tr("minutes")));
+        parts.push(unit(m, tr("units.minute"), tr("units.minutes")));
     }
     if s > 0 || parts.is_empty() {
-        parts.push(unit(s, tr("second"), tr("seconds")));
+        parts.push(unit(s, tr("units.second"), tr("units.seconds")));
     }
     parts.join(" ")
 }

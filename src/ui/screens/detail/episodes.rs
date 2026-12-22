@@ -83,11 +83,9 @@ pub fn section(
                     .mt(space::S5)
                     .px(m)
                     .child(
-                        text(tr(
-                            "No episodes yet. They show here once the server has them.",
-                        ))
-                        .font(font::BODY)
-                        .color(t.fg_3),
+                        text(tr("detail.no_episodes"))
+                            .font(font::BODY)
+                            .color(t.fg_3),
                     )
             },
         );
@@ -137,7 +135,7 @@ pub fn section(
         let ids: Vec<String> = seasons.iter().map(|x| x.id.clone()).collect();
         let series_id = series.id.clone();
         let route_id = target.route_id.to_owned();
-        let picker = Segmented::new("detail-seasons", tr("Season"), &labels, selected)
+        let picker = Segmented::new("detail-seasons", tr("detail.season"), &labels, selected)
             .on_select(move |s: &mut State, i, _tx: &mut Tx| {
                 if let Some(id) = ids.get(i) {
                     s.screens.detail.pick_season(&series_id, &route_id, id);
@@ -147,7 +145,7 @@ pub fn section(
 
         let (total, watched) = s.catalog.season_tally(&season.id);
         let tally = match load {
-            Some(Ok(())) => tr("Loading episodes…").to_owned(),
+            Some(Ok(())) => tr("detail.loading_episodes").to_owned(),
             Some(Err(_)) => String::new(),
             None => format::season_progress(total, watched),
         };
@@ -173,7 +171,7 @@ pub fn section(
                     .shrink(),
             );
         }
-        let mut shelf = Shelf::new("detail-episode-list", tr("Episodes"))
+        let mut shelf = Shelf::new("detail-episode-list", tr("common.episodes"))
             .compact(compact)
             .controls(controls);
         if let Some(state) = load {
@@ -215,7 +213,7 @@ pub fn section(
                                 .color(t.fg_2),
                         )
                         .child(
-                            Button::new(tr("Try again"))
+                            Button::new(tr("common.try_again"))
                                 .build(t)
                                 .key("episodes-retry")
                                 .on_press(online::retry_season),
@@ -226,7 +224,7 @@ pub fn section(
 
         if episodes.is_empty() {
             return out.child(shelf.build(t)).child(
-                text(tr("No episodes in this season yet."))
+                text(tr("detail.season_empty"))
                     .font(font::BODY)
                     .color(t.fg_3)
                     .ml(m),
@@ -280,9 +278,9 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
         let played = ep.is_played();
         let id = ep.id.clone();
         let label = if played {
-            tr("Mark as unwatched")
+            tr("actions.mark_unwatched")
         } else {
-            tr("Mark as watched")
+            tr("actions.mark_watched")
         };
         let status = row()
             .key(format!("detail-ep-watched-{id}"))
@@ -312,9 +310,9 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
             .child(kit::focus_ring(status, t));
         if current && !played {
             let label = if ep.is_in_progress() {
-                tr("Continue")
+                tr("detail.continue")
             } else {
-                tr("Next up")
+                tr("common.next_up")
             };
             image = image.child(
                 row()
@@ -379,12 +377,9 @@ fn episode(t: &Theme, ep: &Item, current: bool, w: f32) -> El {
         card.on_press(move |s: &mut State| s.go(Route::Player(id.clone())))
     } else {
         let message = if ep.availability == Availability::Upcoming {
-            trf!(
-                "This episode is not out yet. {when}.",
-                when = ep.row_length(),
-            )
+            trf!("detail.not_out", when = ep.row_length(),)
         } else {
-            tr("This episode is missing from the library.").to_owned()
+            tr("detail.episode_missing").to_owned()
         };
         card.on_press(move |s: &mut State, tx: &mut Tx| {
             s.toasts.push(Toast::new(message.clone()), tx)

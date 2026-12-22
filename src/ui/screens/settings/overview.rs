@@ -3,7 +3,7 @@ use rune::{El, Icon, SurfaceFit, Tx, col, el, icon, row, text};
 
 use crate::app::{Route, SettingsPane, State};
 use crate::backend::dashboard::{Activity, Sessions, Stats};
-use crate::i18n::{decimal, tr, trc, trf};
+use crate::i18n::{decimal, tr, trf};
 use crate::theme::{
     Theme,
     tok::{radius, space},
@@ -44,7 +44,7 @@ fn copy_info(s: &mut State, tx: &mut Tx) {
         env!("CARGO_PKG_VERSION"),
         platform()
     ));
-    s.toasts.push(Toast::ok(tr("System info copied.")), tx);
+    s.toasts.push(Toast::ok(tr("about.copied")), tx);
 }
 
 pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
@@ -70,14 +70,11 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                 .gap(space::S3)
                 .child(brand::lockup_on_art(t, 48.))
                 .child(
-                    text(trf!(
-                        "Version {version}",
-                        version = env!("CARGO_PKG_VERSION")
-                    ))
-                    .key("settings-about-version")
-                    .pl(space::S1)
-                    .font(font::num(font::BODY))
-                    .color(t.on_ink_2),
+                    text(trf!("about.version", version = env!("CARGO_PKG_VERSION")))
+                        .key("settings-about-version")
+                        .pl(space::S1)
+                        .font(font::num(font::BODY))
+                        .color(t.on_ink_2),
                 ),
         );
 
@@ -99,11 +96,7 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
     let value = |words: String| text(words).font(font::BODY).color(t.fg_2).wrap();
     let engine = match &s.engine {
         Ok(engine) => value(engine.clone()),
-        Err(error) => value(trf!(
-            "Playback unavailable. Install mpv and restart Lumen. {error}",
-            error
-        ))
-        .color(t.danger),
+        Err(error) => value(trf!("about.no_player", error)).color(t.danger),
     };
     let mut body = col()
         .key("settings-about")
@@ -116,9 +109,9 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                 .mb(space::S2)
                 .items_center()
                 .justify_between()
-                .child(heading(t, tr("System info")))
+                .child(heading(t, tr("about.system")))
                 .child(
-                    Button::new(tr("Copy info"))
+                    Button::new(tr("about.copy"))
                         .sm()
                         .icon(&icons::COPY)
                         .build(t)
@@ -126,21 +119,21 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                         .on_press(copy_info),
                 ),
         )
-        .child(info(&icons::GRID, tr("Platform"), value(platform())))
+        .child(info(&icons::GRID, tr("about.platform"), value(platform())))
         .child(rule(t))
         .child(info(
             &icons::PLAY_LINE,
-            tr("Player engine"),
+            tr("about.player"),
             engine.key("settings-about-engine"),
         ))
         .child(rule(t));
     let server = match &s.server {
         Some(server) => trf!(
-            "{server} on {host}",
+            "about.server_on",
             server = server.name,
             host = server.host(),
         ),
-        None => tr("No server connected").into(),
+        None => tr("about.no_server").into(),
     };
     body = body.child(
         row()
@@ -150,13 +143,13 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
             .child(
                 info(
                     &icons::SERVER,
-                    tr("Server"),
+                    tr("common.server"),
                     value(server).key("settings-about-server"),
                 )
                 .shrink(),
             )
             .child(
-                Button::new(tr("Server settings"))
+                Button::new(tr("common.server_settings"))
                     .sm()
                     .quiet()
                     .build(t)
@@ -166,7 +159,7 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
     );
     if s.is_demo() {
         body = body.child(
-            text(tr("This window uses sample data."))
+            text(tr("about.sample"))
                 .key("settings-about-demo")
                 .font(font::SMALL)
                 .color(t.fg_3),
@@ -178,8 +171,7 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
             .build(t)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if tx.open_url(url).is_err() {
-                    s.toasts
-                        .push(Toast::error(tr("Could not open your browser.")), tx);
+                    s.toasts.push(Toast::error(tr("about.browser_failed")), tx);
                 }
             })
     };
@@ -190,16 +182,16 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
             .w_full()
             .gap(space::S2)
             .child(
-                text(tr("Built with Rune and libmpv"))
+                text(tr("about.built_with"))
                     .font(font::SMALL)
                     .color(t.fg_3)
                     .grow(1.),
             )
             .child(link(
-                tr("Release notes"),
+                tr("about.release_notes"),
                 "https://github.com/zekurio/lumen/releases",
             ))
-            .child(link(tr("Source code"), "https://github.com/zekurio/lumen")),
+            .child(link(tr("about.source"), "https://github.com/zekurio/lumen")),
     )
 }
 
@@ -251,32 +243,36 @@ fn metrics(t: &Theme, stats: &Stats) -> El {
         .fill(t.surface_1)
         .child(stat(
             &icons::FILM,
-            tr("Films"),
+            tr("server.films"),
             stats.total_movies.to_string(),
         ))
         .child(sep())
         .child(stat(
             &icons::TV,
-            trc("many", "Series"),
+            tr("server.series"),
             stats.total_shows.to_string(),
         ))
         .child(sep())
         .child(stat(
             &icons::LAYERS,
-            tr("Files"),
+            tr("server.files"),
             stats.total_files.to_string(),
         ))
         .child(sep())
         .child(stat(
             &icons::SERVER,
-            tr("Storage"),
+            tr("server.storage"),
             storage(stats.total_storage_bytes),
         ))
 }
 
 fn playback(t: &Theme, activity: &Activity) -> El {
     let colours = [t.info, t.ok, t.warn];
-    let methods = [tr("Direct play"), tr("Remux"), tr("Transcode")];
+    let methods = [
+        tr("method.direct_play"),
+        tr("server.remux"),
+        tr("method.transcode"),
+    ];
     let mut totals = [0u64; 3];
     let mut peak = 1;
     let buckets = &activity.buckets;
@@ -300,15 +296,12 @@ fn playback(t: &Theme, activity: &Activity) -> El {
                 .w_full()
                 .items_center()
                 .justify_between()
-                .child(heading(t, tr("Playback over 24 hours")))
+                .child(heading(t, tr("server.chart")))
                 .child(
                     text(if activity.profiles_active_24h == 1 {
-                        tr("1 active profile").to_owned()
+                        tr("server.active_one").to_owned()
                     } else {
-                        trf!(
-                            "{count} active profiles",
-                            count = activity.profiles_active_24h,
-                        )
+                        trf!("server.active", count = activity.profiles_active_24h,)
                     })
                     .font(font::SMALL)
                     .color(t.fg_2),
@@ -316,7 +309,7 @@ fn playback(t: &Theme, activity: &Activity) -> El {
         );
     if plays == 0 {
         return panel.child(
-            text(tr("No playback in the last 24 hours."))
+            text(tr("server.no_playback"))
                 .mt(space::S3)
                 .font(font::BODY)
                 .color(t.fg_3),
@@ -345,7 +338,7 @@ fn playback(t: &Theme, activity: &Activity) -> El {
             .h_full()
             .justify_end()
             .help(trf!(
-                "{time} UTC  ·  {direct} direct, {remux} remux, {transcode} transcode",
+                "server.chart_hour",
                 time,
                 direct = b.direct,
                 remux = b.remux,
@@ -368,7 +361,13 @@ fn playback(t: &Theme, activity: &Activity) -> El {
         chart = chart.child(bar.child(el().h(2.).w_full().fill(t.line_2)));
     }
     let mut axis = row().w_full().justify_between().mt(space::S1);
-    for label in [tr("24h ago"), tr("18h"), tr("12h"), tr("6h"), tr("Now")] {
+    for label in [
+        tr("server.hours_24"),
+        tr("server.hours_18"),
+        tr("server.hours_12"),
+        tr("server.hours_6"),
+        tr("server.now"),
+    ] {
         axis = axis.child(text(label).font(font::CAPTION).color(t.fg_3));
     }
     panel.child(legend).child(chart).child(axis)
@@ -380,7 +379,7 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
             .w_full()
             .items_center()
             .gap(space::S2)
-            .child(heading(t, tr("Live sessions")))
+            .child(heading(t, tr("server.sessions")))
             .child(
                 text(live.count.to_string())
                     .key("settings-live-sessions")
@@ -388,15 +387,11 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
                     .color(t.accent_text),
             )
             .child(el().grow(1.))
-            .child(
-                text(tr("Updates every 30 seconds"))
-                    .font(font::SMALL)
-                    .color(t.fg_3),
-            ),
+            .child(text(tr("server.updates")).font(font::SMALL).color(t.fg_3)),
     );
     if live.count == 0 {
         return body.child(
-            text(tr("Nothing is playing right now."))
+            text(tr("server.idle"))
                 .mt(space::S2)
                 .font(font::BODY)
                 .color(t.fg_3),
@@ -404,9 +399,9 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
     }
     for item in &live.items {
         let (glyph, status, colour) = if item.is_paused {
-            (&icons::PAUSE, tr("Paused"), t.fg_3)
+            (&icons::PAUSE, tr("server.paused"), t.fg_3)
         } else {
-            (&icons::PLAY, tr("Playing"), t.accent_text)
+            (&icons::PLAY, tr("server.playing"), t.accent_text)
         };
         let mut name = item
             .series_title
@@ -418,7 +413,7 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
             name.push_str(&format!("   S{season:02} E{episode:02}"));
         }
         if name.trim().is_empty() {
-            name = tr("Unknown title").into();
+            name = tr("server.unknown_title").into();
         }
         body = body.child(
             row()
@@ -446,7 +441,7 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
         .filter(|n| *n > 0)
     {
         body = body.child(
-            text(trf!("And {count} more", count = extra))
+            text(trf!("server.and_more", count = extra))
                 .mt(space::S2)
                 .font(font::SMALL)
                 .color(t.fg_3),
@@ -458,9 +453,9 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
 pub(super) fn server(s: &State, t: &Theme) -> El {
     let mut body = col().key("settings-pane-server").w_full().gap(space::S5);
     let Some(server) = &s.server else {
-        return body.child(heading(t, tr("Server"))).child(
+        return body.child(heading(t, tr("common.server"))).child(
             row().child(
-                Button::new(tr("Connect to a server"))
+                Button::new(tr("server.connect"))
                     .primary()
                     .build(t)
                     .key("settings-connect")
@@ -472,7 +467,7 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
     let profile = s.catalog.profile();
     let primary = profile.is_some_and(|p| p.is_primary && !p.is_child);
     let address = if s.is_demo() {
-        tr("Sample data")
+        tr("server.sample")
     } else {
         &server.url
     };
@@ -517,9 +512,9 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
             || s.online.refreshing_dashboard)
     {
         let label = if s.online.refreshing_dashboard {
-            tr("Refreshing…")
+            tr("server.refreshing")
         } else {
-            tr("Refresh")
+            tr("server.refresh")
         };
         header = header.child(
             Button::new(label)
@@ -534,7 +529,7 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
     }
     body = body.child(
         header.child(
-            Button::new(tr("Change server"))
+            Button::new(tr("common.change_server"))
                 .build(t)
                 .key("settings-change-server")
                 .on_press(|s: &mut State| {
@@ -555,12 +550,10 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
         }
         if data.incomplete {
             body = body.child(
-                text(tr(
-                    "Some server activity could not be loaded. Try refreshing.",
-                ))
-                .font(font::SMALL)
-                .color(t.warn)
-                .wrap(),
+                text(tr("server.partial"))
+                    .font(font::SMALL)
+                    .color(t.warn)
+                    .wrap(),
             );
         }
     }
@@ -583,13 +576,13 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
                                 .truncate(),
                         )
                         .child(
-                            text(tr("Sign out on this device."))
+                            text(tr("server.sign_out_help"))
                                 .font(font::SMALL)
                                 .color(t.fg_3),
                         ),
                 )
                 .child(
-                    Button::new(tr("Sign out"))
+                    Button::new(tr("common.sign_out"))
                         .danger()
                         .icon(&icons::SIGN_OUT)
                         .build(t)

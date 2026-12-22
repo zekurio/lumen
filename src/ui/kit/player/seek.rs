@@ -107,11 +107,11 @@ pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> E
         .key("seek")
         .size(w, HEIGHT)
         .role("slider")
-        .label(tr("Seek"))
+        .label(tr("player.seek"))
         .range_value(shown, 0.0, duration.max(1e-6))
         .range_step(STEP)
         .a11y_value(trf!(
-            "{position} of {total}",
+            "player.position",
             position = spoken_time(shown),
             total = spoken_time(duration),
         ))

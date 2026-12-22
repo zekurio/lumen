@@ -31,34 +31,32 @@ pub fn empty(t: &Theme, margin: f32, height: f32) -> El {
                 .child(icon(&icons::FILM, 28.0).color(t.fg_3)),
         )
         .child(
-            text(tr("Nothing to watch yet"))
+            text(tr("home.empty"))
                 .font(font::HEAD_L)
                 .color(t.fg)
                 .role("heading"),
         )
         .child(
-            text(
-tr("The server has no films or series for this profile. Add media to a library on the server, or switch to a profile that has some."),
-            )
-            .font(font::BODY)
-            .color(t.fg_2)
-            .wrap()
-            .max_w(420.0)
-            .align(rune::Align::Center),
+            text(tr("home.empty_help"))
+                .font(font::BODY)
+                .color(t.fg_2)
+                .wrap()
+                .max_w(420.0)
+                .align(rune::Align::Center),
         )
         .child(
             row()
                 .gap(space::S2)
                 .mt(space::S2)
                 .child(
-                    Button::new(tr("Switch profile"))
+                    Button::new(tr("common.switch_profile"))
                         .primary()
                         .build(t)
                         .key("home-empty-profiles")
                         .on_press(|s: &mut State| s.go(Route::Settings(SettingsPane::Profiles))),
                 )
                 .child(
-                    Button::new(tr("Server settings"))
+                    Button::new(tr("common.server_settings"))
                         .ghost()
                         .build(t)
                         .key("home-empty-server")

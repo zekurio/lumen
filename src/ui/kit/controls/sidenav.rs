@@ -48,12 +48,11 @@ impl<'a> SideNav<'a> {
             .key(self.key)
             .gap(2.0)
             .role("navigation")
-            .label(tr("Settings"))
+            .label(tr("common.settings"))
             .focus_group()
             .focus_follows();
         for (i, (glyph, label)) in self.items.iter().enumerate() {
             let on = i == self.current;
-            let label = tr(label);
             let mut entry = row()
                 .key(format!("{}-{i}", self.key))
                 .h(32.0)
@@ -62,7 +61,7 @@ impl<'a> SideNav<'a> {
                 .items_center()
                 .radius(radius::FULL)
                 .role("link")
-                .label(label)
+                .label(*label)
                 .focusable(true)
                 .child(
                     icon(glyph, 16.0)
@@ -70,7 +69,7 @@ impl<'a> SideNav<'a> {
                         .a11y_hidden(),
                 )
                 .child(
-                    text(label)
+                    text(*label)
                         .font(ui(14.0, if on { 650.0 } else { 500.0 }))
                         .color(if on { t.fg } else { t.fg_2 })
                         .group_color(t.fg)

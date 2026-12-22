@@ -65,7 +65,7 @@ pub fn top_bar_with_insets(
     };
     let pad_top = 16.0 + insets.top;
     let back = press(
-        controls::sized(t, &icons::ARROW_LEFT, tr("Back"), 40.0, 24.0, false),
+        controls::sized(t, &icons::ARROW_LEFT, tr("common.back"), 40.0, 24.0, false),
         on,
         Action::Back,
     )
@@ -165,8 +165,8 @@ pub fn bottom_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, narrow: bool, on:
 pub fn skip_intro(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> Option<El> {
     let at = c.shown(p);
     let (kind, label) = [
-        (MarkerKind::Intro, tr("Skip intro")),
-        (MarkerKind::Credits, tr("Skip credits")),
+        (MarkerKind::Intro, tr("player.skip_intro")),
+        (MarkerKind::Credits, tr("player.skip_credits")),
     ]
     .into_iter()
     .find(|(kind, _)| p.marker_at(*kind, at).is_some())?;

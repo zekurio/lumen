@@ -127,15 +127,17 @@ pub fn track_list(
 ) -> El {
     let mut el = list(title).child(heading(t, title));
     if subtitles.is_some() {
-        el = el.child(choice(t, tr("Off"), "", current.is_none(), on, pick(None)).key("track-off"));
+        el = el.child(
+            choice(t, tr("common.off"), "", current.is_none(), on, pick(None)).key("track-off"),
+        );
     }
     for (i, track) in tracks.iter().enumerate() {
         if track.unavailable {
             el = el.child(
-                item(t, None, &track.label, tr("Unavailable"), false)
+                item(t, None, &track.label, tr("common.unavailable"), false)
                     .key(format!("track-{i}"))
                     .role("menuitem")
-                    .label(trf!("{track}, unavailable", track = track.label))
+                    .label(trf!("player.track_unavailable", track = track.label))
                     .disabled(true)
                     .opacity(0.6),
             );
@@ -160,7 +162,7 @@ pub fn track_list(
                 command(
                     t,
                     &icons::SEARCH,
-                    tr("Search for subtitles"),
+                    tr("player.search_subtitles"),
                     "",
                     on,
                     Action::SubtitleSearch,
@@ -171,7 +173,7 @@ pub fn track_list(
         el = el.child(command(
             t,
             &icons::SLIDERS,
-            tr("Subtitle settings"),
+            tr("player.subtitle_settings"),
             "",
             on,
             Action::SubtitleSettings,
@@ -184,7 +186,7 @@ pub fn track_list(
 pub(super) fn subtitle_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
     track_list(
         t,
-        tr("Subtitles"),
+        tr("common.subtitles"),
         &p.subtitles,
         p.subtitle,
         Some(p.plan.as_ref().is_none_or(|p| p.subtitle_search)),
@@ -197,7 +199,7 @@ pub(super) fn subtitle_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
 pub(super) fn audio_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
     track_list(
         t,
-        tr("Audio"),
+        tr("common.audio"),
         &p.audio,
         Some(p.audio_track),
         None,
@@ -208,9 +210,13 @@ pub(super) fn audio_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
 
 /// The speeds, the current one checked.
 pub fn speed_list(t: &Theme, speed: f32, on: &OnAction) -> El {
-    let mut el = list(tr("Playback speed")).child(heading(t, tr("Playback speed")));
+    let mut el = list(tr("player.speed")).child(heading(t, tr("player.speed")));
     for s in SPEEDS {
-        let end = if s == 1.0 { tr("Normal") } else { "" };
+        let end = if s == 1.0 {
+            tr("player.speed_normal")
+        } else {
+            ""
+        };
         el = el.child(
             choice(
                 t,
@@ -229,7 +235,7 @@ pub fn speed_list(t: &Theme, speed: f32, on: &OnAction) -> El {
 /// The chapters with their start times, the one playing checked.
 pub fn chapter_list(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
     let now = p.chapter_at(c.shown(p));
-    let mut el = list(tr("Chapters")).child(heading(t, tr("Chapters")));
+    let mut el = list(tr("player.chapters")).child(heading(t, tr("player.chapters")));
     for (i, ch) in p.chapters.iter().enumerate() {
         el = el.child(
             choice(
@@ -251,17 +257,17 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
     let sub = p
         .subtitle
         .and_then(|i| p.subtitles.get(i))
-        .map_or(tr("Off").to_owned(), |tr| tr.label.clone());
+        .map_or(tr("common.off").to_owned(), |tr| tr.label.clone());
     let audio = p
         .audio
         .get(p.audio_track)
         .map_or(String::new(), |tr| tr.label.clone());
-    let mut el = list(tr("More controls"))
+    let mut el = list(tr("player.more"))
         .child(
             command(
                 t,
                 &icons::SUBTITLES,
-                tr("Subtitles"),
+                tr("common.subtitles"),
                 &sub,
                 on,
                 Action::Open(Some(Panel::Subtitles)),
@@ -272,7 +278,7 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
             command(
                 t,
                 &icons::AUDIO,
-                tr("Audio"),
+                tr("common.audio"),
                 &audio,
                 on,
                 Action::Open(Some(Panel::Audio)),
@@ -283,7 +289,7 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
             command(
                 t,
                 &icons::SPEED,
-                tr("Playback speed"),
+                tr("player.speed"),
                 &speed_label(p.speed),
                 on,
                 Action::Open(Some(Panel::Speed)),
@@ -295,7 +301,7 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
             command(
                 t,
                 &icons::CHAPTERS,
-                tr("Chapters"),
+                tr("player.chapters"),
                 "",
                 on,
                 Action::Open(Some(Panel::Chapters)),
@@ -304,9 +310,9 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
         );
     }
     let full = if p.fullscreen {
-        tr("Leave fullscreen")
+        tr("player.leave_fullscreen")
     } else {
-        tr("Fullscreen")
+        tr("common.fullscreen")
     };
     el = el.child(separator(t));
     if p.plan.is_some() {
@@ -314,7 +320,7 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
             command(
                 t,
                 &icons::SETTINGS,
-                tr("Video quality"),
+                tr("common.video_quality"),
                 "",
                 on,
                 Action::Open(Some(Panel::Quality)),
@@ -325,7 +331,7 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
         el = el.child(command(
             t,
             &icons::PIP,
-            tr("Picture in picture"),
+            tr("player.picture_in_picture"),
             "",
             on,
             Action::PictureInPicture,
@@ -350,7 +356,8 @@ pub fn panel_content(t: &Theme, p: &Playback, c: &Chrome, panel: Panel, on: &OnA
         Panel::Chapters => chapter_list(t, p, c, on),
         Panel::More => more_list(t, p, on),
         Panel::Quality => {
-            let mut rows = list(tr("Video quality")).child(heading(t, tr("Video quality")));
+            let mut rows =
+                list(tr("common.video_quality")).child(heading(t, tr("common.video_quality")));
             if let Some(plan) = &p.plan {
                 rows = rows
                     .child(
@@ -373,7 +380,8 @@ pub fn panel_content(t: &Theme, p: &Playback, c: &Chrome, panel: Panel, on: &OnA
             rows
         }
         Panel::SubtitleSize => {
-            let mut rows = list(tr("Subtitle size")).child(heading(t, tr("Subtitle size")));
+            let mut rows =
+                list(tr("common.subtitle_size")).child(heading(t, tr("common.subtitle_size")));
             for scale in [0.75, 1., 1.25, 1.5, 2.] {
                 let active = p.plan.as_ref().is_some_and(|p| p.subtitle_scale == scale);
                 rows = rows.child(choice(

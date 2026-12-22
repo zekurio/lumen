@@ -8,14 +8,14 @@ use serde::{Deserialize, Serialize};
 use crate::i18n::later;
 
 pub const SHORTCUTS: &[(&str, &str)] = &[
-    (later("Play or pause"), "k"),
-    (later("Skip back"), "j"),
-    (later("Skip forward"), "l"),
-    (later("Mute"), "m"),
-    (later("Fullscreen"), "f"),
-    (later("Audio tracks"), "a"),
-    (later("Subtitles"), "c"),
-    (later("Skip intro or credits"), "s"),
+    (later("shortcuts.play_pause"), "k"),
+    (later("shortcuts.skip_back"), "j"),
+    (later("shortcuts.skip_forward"), "l"),
+    (later("common.mute"), "m"),
+    (later("common.fullscreen"), "f"),
+    (later("shortcuts.audio_tracks"), "a"),
+    (later("common.subtitles"), "c"),
+    (later("shortcuts.skip_segment"), "s"),
 ];
 
 #[derive(Serialize, Deserialize)]

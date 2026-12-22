@@ -47,7 +47,7 @@ pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> 
             .justify_between()
             .items_center()
             .role("group")
-            .label(tr("Jump to a letter"));
+            .label(tr("library.jump"));
         for (idx, letter) in LETTERS.chars().enumerate() {
             let first = targets[idx].clone();
             let cell = row().w(WIDTH).h(13.0).center().radius(radius::R1);
@@ -55,7 +55,7 @@ pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> 
                 Some(id) => kit::focus_ring(
                     cell.key(letter_key(letter))
                         .role("button")
-                        .label(trf!("Jump to {letter}", letter))
+                        .label(trf!("library.jump_to", letter))
                         .focusable(true)
                         .hover_group()
                         .hover_fill(t.surface_2)

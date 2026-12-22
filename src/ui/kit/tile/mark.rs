@@ -27,9 +27,9 @@ impl Mark {
     /// What a screen reader says for the mark.
     pub fn spoken(&self) -> String {
         match self {
-            Mark::Watched => tr("watched").to_owned(),
-            Mark::Unplayed(1) => tr("1 unplayed episode").to_owned(),
-            Mark::Unplayed(n) => trf!("{count} unplayed episodes", count = n),
+            Mark::Watched => tr("tile.watched").to_owned(),
+            Mark::Unplayed(1) => tr("tile.unplayed_one").to_owned(),
+            Mark::Unplayed(n) => trf!("tile.unplayed", count = n),
             Mark::Label(word) => word.clone(),
         }
     }

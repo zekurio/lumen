@@ -51,10 +51,7 @@ impl Decision {
                 } else {
                     terminal.message
                 };
-                Err(Error::Terminal(trf!(
-                    "Silo could not play this title. {reason}",
-                    reason
-                )))
+                Err(Error::Terminal(trf!("player_error.refused", reason)))
             }
             _ => Err(Error::Response),
         }
@@ -214,9 +211,7 @@ impl Plan {
                 Ok(PlayMethod::DirectStream)
             }
             ("server_transcode_hls", "hls") => Ok(PlayMethod::Transcode),
-            _ => Err(Error::Message(
-                tr("Silo selected an unsupported stream format.").into(),
-            )),
+            _ => Err(Error::Message(tr("player_error.stream_format").into())),
         }
     }
 
@@ -242,9 +237,7 @@ impl Plan {
     pub fn media(&self, client: &Client) -> Result<Media> {
         let original = self.method()? == PlayMethod::DirectPlay;
         if !self.stream.headers.is_empty() || self.stream.header_refresh != "none" {
-            return Err(Error::Message(
-                tr("Silo requested an unsupported stream authentication method.").into(),
-            ));
+            return Err(Error::Message(tr("player_error.stream_auth").into()));
         }
         let url = client.resolve(&self.stream.url)?;
         let subtitle = match self.subtitle.mode.as_str() {
@@ -258,9 +251,7 @@ impl Plan {
                     artifact.format.as_str(),
                     "vtt" | "srt" | "ass" | "ssa" | "webvtt" | "subrip"
                 ) {
-                    return Err(Error::Message(
-                        tr("Silo sent a subtitle format Lumen cannot display.").into(),
-                    ));
+                    return Err(Error::Message(tr("player_error.subtitle_format").into()));
                 }
                 let bytes = client.bytes(client.resolve(&artifact.url)?, 16 * 1024 * 1024)?;
                 let content = String::from_utf8(bytes).map_err(|_| Error::Response)?;

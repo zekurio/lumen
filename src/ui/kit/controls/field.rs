@@ -77,11 +77,11 @@ impl<'a> TextField<'a> {
     pub fn search(key: &'a str, edit: &'a rune::TextEdit, access: EditAccess) -> Self {
         TextField {
             kind: Kind::Search,
-            placeholder: tr("Search"),
+            placeholder: tr("common.search"),
             shortcut: Some(super::kbd::SEARCH_SHORTCUT),
             width: Some(264.0),
             height: 36.0,
-            ..TextField::new(key, tr("Search"), edit, access)
+            ..TextField::new(key, tr("common.search"), edit, access)
         }
     }
 

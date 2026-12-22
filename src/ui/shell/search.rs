@@ -137,12 +137,12 @@ pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
 /// The kind of a result in plain words.
 fn kind_word(kind: Kind) -> Option<&'static str> {
     Some(match kind {
-        Kind::Movie => tr("Film"),
-        Kind::Series => tr("Series"),
-        Kind::Audiobook => tr("Audiobook"),
-        Kind::Ebook => tr("Book"),
-        Kind::Podcast => tr("Podcast"),
-        Kind::Manga => tr("Manga"),
+        Kind::Movie => tr("search.film"),
+        Kind::Series => tr("search.series"),
+        Kind::Audiobook => tr("search.audiobook"),
+        Kind::Ebook => tr("search.book"),
+        Kind::Podcast => tr("search.podcast"),
+        Kind::Manga => tr("search.manga"),
         Kind::Season | Kind::Episode => return None,
     })
 }
@@ -166,7 +166,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let mut list = col()
         .key(JUMP)
         .role("listbox")
-        .label(tr("Search results"))
+        .label(tr("search.results"))
         .w(w)
         .padding(space::S1)
         .radius(radius::R3)
@@ -174,7 +174,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         .border(1.0, t.line_2);
     if found.is_empty() && s.online.searching {
         list = list.child(
-            text(tr("Searching your library…"))
+            text(tr("search.busy"))
                 .font(font::BODY)
                 .color(t.fg_2)
                 .padding(space::S3)
@@ -186,14 +186,14 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
                 .padding(space::S3)
                 .gap(space::S1)
                 .child(
-                    text(trf!("Nothing matches “{text}”", text = typed))
+                    text(trf!("search.no_match", text = typed))
                         .font(font::STRONG)
                         .color(t.fg)
                         .wrap()
                         .w_full(),
                 )
                 .child(
-                    text(tr("Check the spelling, or try part of a title."))
+                    text(tr("search.no_match_help"))
                         .font(font::SMALL)
                         .color(t.fg_3)
                         .wrap()
