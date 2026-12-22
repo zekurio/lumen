@@ -10,7 +10,6 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::auth::Credentials;
-use crate::i18n::{tr, trf};
 
 // Different logins for the same address have different Login locks. Keep
 // compare-and-replace atomic even when a previous sign-out is still running.
@@ -54,16 +53,6 @@ impl KeyringError {
             Self::Denied => "access denied or cancelled",
             Self::Unavailable => "secure storage unavailable",
             Self::Other => "unexpected storage error",
-        }
-    }
-
-    pub fn toast_message(self) -> &'static str {
-        match self {
-            Self::TooLong => tr("server_error.token_too_large"),
-            Self::Denied if cfg!(target_os = "macos") => tr("server_error.keychain_denied"),
-            Self::Denied => tr("server_error.keyring_denied"),
-            _ if cfg!(target_os = "macos") => tr("server_error.keychain_unavailable"),
-            _ => tr("server_error.keyring_unavailable"),
         }
     }
 }
@@ -174,36 +163,7 @@ pub enum Error {
     InstallationChanged,
     PausedTimeout,
     Terminal(String),
-    Message(String),
-}
-
-impl Error {
-    pub fn message(&self) -> String {
-        match self {
-            Self::Address => tr("server_error.address"),
-            Self::Connection => tr("server_error.connect"),
-            Self::Timeout => tr("server_error.timeout"),
-            Self::Response => tr("server_error.response"),
-            Self::Expired => tr("server_error.session_expired"),
-            Self::Locked => tr("server_error.profile_locked"),
-            Self::InstallationChanged => tr("server_error.installation_changed"),
-            Self::PausedTimeout => tr("server_error.paused_too_long"),
-            Self::Status(401, _) => tr("server_error.sign_in_failed"),
-            Self::Status(403, _) => tr("server_error.forbidden"),
-            Self::Status(404, _) => tr("server_error.not_found"),
-            Self::Status(410, _) => tr("server_error.playback_ended"),
-            Self::Status(429, Some(seconds)) => {
-                return trf!("server_error.too_many_seconds", seconds);
-            }
-            Self::Status(429, _) => tr("server_error.too_many"),
-            Self::Status(500.., _) => tr("server_error.unavailable"),
-            Self::Status(code, _) => {
-                return trf!("server_error.declined", code);
-            }
-            Self::Terminal(message) | Self::Message(message) => return message.clone(),
-        }
-        .into()
-    }
+    Rejected(Rejection),
 }
 
 impl From<reqwest::Error> for Error {
@@ -217,6 +177,7 @@ impl From<reqwest::Error> for Error {
 }
 
 struct Site {
+    application: crate::Application,
     http: Http,
     base: Url,
     device: String,
@@ -322,18 +283,36 @@ fn read_saved(current: &keyring::Entry, previous: Option<&keyring::Entry>) -> Op
 }
 
 impl Client {
-    pub fn new(input: &str, device: String) -> Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn for_test(input: &str, device: String) -> Result<Self> {
+        Self::new(
+            input,
+            device,
+            crate::Application {
+                name: "Lumen",
+                version: "0.1.0",
+                id: "dev.zekurio.Lumen.Test",
+            },
+        )
+    }
+
+    pub(crate) fn application(&self) -> crate::Application {
+        self.site.application
+    }
+
+    pub fn new(input: &str, device: String, application: crate::Application) -> Result<Self> {
         let base = address(input)?;
         let http = Http::builder()
             .redirect(redirect::Policy::none())
             .retry(reqwest::retry::never())
-            .user_agent(format!("{}/{}", crate::NAME, env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("{}/{}", application.name, application.version))
             .connect_timeout(Duration::from_secs(8))
             .timeout(Duration::from_secs(20))
             .pool_idle_timeout(Duration::from_secs(60))
             .build()?;
         Ok(Self {
             site: Arc::new(Site {
+                application,
                 http,
                 base,
                 device,
@@ -405,8 +384,11 @@ impl Client {
     }
 
     fn entry(&self) -> std::result::Result<keyring::Entry, KeyringError> {
-        keyring::Entry::new(&format!("{}.silo", crate::ID), &self.credential_account())
-            .map_err(|error| KeyringError::from_keyring(&error))
+        keyring::Entry::new(
+            &format!("{}.silo", self.application().id),
+            &self.credential_account(),
+        )
+        .map_err(|error| KeyringError::from_keyring(&error))
     }
 
     fn saved_secret(&self) -> Option<String> {
@@ -548,7 +530,7 @@ impl Client {
 
     /// Add each opaque Silo id as one path segment, even when it contains a
     /// slash, query delimiter or percent escape.
-    pub fn endpoint(&self, path: &[&str]) -> Result<Url> {
+    pub(crate) fn endpoint(&self, path: &[&str]) -> Result<Url> {
         let mut url = self.site.base.clone();
         if path.iter().any(|s| matches!(*s, "" | "." | "..")) {
             return Err(Error::Address);
@@ -563,7 +545,7 @@ impl Client {
 
     /// Server-provided paths may already include the proxy prefix. Relative
     /// API paths at a prefixed installation must keep that prefix.
-    pub fn resolve(&self, path: &str) -> Result<Url> {
+    pub(crate) fn resolve(&self, path: &str) -> Result<Url> {
         let relative = if path.starts_with("/api/") {
             &path[1..]
         } else {
@@ -580,7 +562,7 @@ impl Client {
         Ok(url)
     }
 
-    pub fn same_site(&self, url: &Url) -> bool {
+    pub(crate) fn same_site(&self, url: &Url) -> bool {
         url.origin() == self.site.base.origin() && url.path().starts_with(self.site.base.path())
     }
 
@@ -595,10 +577,10 @@ impl Client {
                 .request(method.clone(), url.clone())
                 .header("X-Silo-Device-Id", &self.site.device)
                 .header("X-Silo-Device-Platform", std::env::consts::OS)
-                .header("X-Silo-Device-Name", crate::NAME)
+                .header("X-Silo-Device-Name", self.application().name)
                 .header("X-Device-ID", &self.site.device)
-                .header("X-Client-Name", crate::NAME)
-                .header("X-Client-Version", env!("CARGO_PKG_VERSION"));
+                .header("X-Client-Name", self.application().name)
+                .header("X-Client-Version", self.application().version);
             if let Some(token) = bearer {
                 req = req.bearer_auth(token);
             }
@@ -631,24 +613,28 @@ impl Client {
             // Login, device approvals and refresh itself have no bearer.
             let renewed = self.bearer(token.as_deref())?;
             if url.path().ends_with("/verify-pin") {
-                return Err(Error::Message(tr("server_error.refreshed_pin").into()));
+                return Err(Error::Rejected(crate::Rejection::RefreshedPin));
             }
             if url.path().ends_with("/subtitles/download") {
                 // This contacts a provider on every call, even if the same
                 // subtitle is already stored. Its contract forbids replay.
-                return Err(Error::Message(tr("server_error.refreshed_subtitle").into()));
+                return Err(Error::Rejected(crate::Rejection::RefreshedSubtitle));
             }
             return match send(renewed.as_deref()) {
-                Err(Error::Status(401, _)) => Err(Error::Message(
-                    tr("server_error.refused_after_refresh").into(),
-                )),
+                Err(Error::Status(401, _)) => {
+                    Err(Error::Rejected(crate::Rejection::RefusedAfterRefresh))
+                }
                 result => result,
             };
         }
         response
     }
 
-    pub fn get<T: DeserializeOwned>(&self, path: &[&str], query: &[(&str, &str)]) -> Result<T> {
+    pub(crate) fn get<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<T> {
         let mut url = self.endpoint(path)?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
@@ -656,20 +642,20 @@ impl Client {
         decode(self.request(Method::GET, url, None)?)
     }
 
-    pub fn post<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
+    pub(crate) fn post<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
         decode(self.request(Method::POST, self.endpoint(path)?, Some(body))?)
     }
 
-    pub fn delete<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
+    pub(crate) fn delete<T: DeserializeOwned>(&self, path: &[&str], body: Value) -> Result<T> {
         decode(self.request(Method::DELETE, self.endpoint(path)?, Some(body))?)
     }
 
-    pub fn mutate(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<()> {
+    pub(crate) fn mutate(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<()> {
         self.request(method, self.endpoint(path)?, body)?;
         Ok(())
     }
 
-    pub fn bytes(&self, url: Url, limit: u64) -> Result<Vec<u8>> {
+    pub(crate) fn bytes(&self, url: Url, limit: u64) -> Result<Vec<u8>> {
         // S3-backed installations can hand us presigned artwork and sprite
         // sheets. The URL is the grant. Never forward our Silo headers there.
         let response = if self.same_site(&url) {
@@ -730,7 +716,7 @@ fn check(response: Response) -> Result<Response> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
 
     fn mock_entry() -> keyring::Entry {
         keyring::Entry::new_with_credential(Box::new(keyring::mock::MockCredential::default()))
@@ -843,12 +829,11 @@ mod tests {
             change_secret_on(&entry, None, Some("token-3")),
             Err(SecretChangeError::Keyring(KeyringError::TooLong))
         );
-        assert!(KeyringError::TooLong.toast_message().contains("too large"));
         assert!(!KeyringError::TooLong.log_reason().contains("token-3"));
     }
 
     fn account(server: &Server) -> Client {
-        Client::new(&server.url(), "device".into())
+        Client::for_test(&server.url(), "device".into())
             .unwrap()
             .with_login(Credentials {
                 access_token: "old".into(),
@@ -952,7 +937,7 @@ mod tests {
 
     #[test]
     fn addresses_and_ids_stay_under_the_selected_server() {
-        let client = Client::new(" media.example.org/silo/api/v2/ ", String::new()).unwrap();
+        let client = Client::for_test(" media.example.org/silo/api/v2/ ", String::new()).unwrap();
         assert_eq!(client.base(), "https://media.example.org/silo");
         assert_eq!(
             client.endpoint(&["catalog", "a/b?#"]).unwrap().as_str(),
@@ -973,4 +958,50 @@ mod tests {
             assert!(super::address(address).is_err(), "{address}");
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejection {
+    CodeInactive,
+    NoFile,
+    PlanRepeated,
+    ProfileUnavailable,
+    Protocol,
+    Quality,
+    RefreshedPin,
+    RefreshedSubtitle,
+    RefusedAfterRefresh,
+    RoutesFailed,
+    SignInDeclined,
+    StreamAuth,
+    StreamFormat,
+    SubtitleFormat,
+    SubtitleTrack,
+    VersionChanged,
+    VersionGone,
+    VersionLock,
+    WrongPin,
+}
+
+#[test]
+fn api_requests_use_the_host_application_identity() {
+    let server = crate::test_server::Server::new(|_, headers, _| {
+        let headers = headers.to_ascii_lowercase();
+        for header in [
+            "x-client-name: testapp",
+            "x-client-version: 4.2",
+            "user-agent: testapp/4.2",
+            "x-silo-device-name: testapp",
+        ] {
+            assert!(headers.contains(header));
+        }
+        (200, b"{}".to_vec())
+    });
+    let application = crate::Application {
+        name: "TestApp",
+        version: "4.2",
+        id: "org.example.Test",
+    };
+    let client = Client::new(&server.url(), "test".into(), application).unwrap();
+    client.get::<Value>(&["test"], &[]).unwrap();
 }

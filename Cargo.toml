@@ -5,6 +5,19 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.dependencies]
+# `media` provides NativeSurface for libmpv. The player and menus use backdrop blur from `layer-effects`.
+# Platform-specific features (`dbus`, `x11`, `wayland-*`, `metal-backend`, `macos-standard-menus`)
+# are no-ops on other targets inside Rune.
+# `retained-paint` lets Rune reuse what it painted last frame. Without it every scrolled frame
+# paints the whole page again. `partial-damage` redraws only the part of the window that changed.
+# `wayland-hdr10` switches the window to HDR while it shows HDR video.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","wayland-hdr10","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog","partial-damage","retained-paint"] }
+
 [features]
 default = []
 # Enables Rune's headless `--snap` / `--scene` / `--tree` CLI flags in debug builds
@@ -14,21 +27,18 @@ devtools = ["rune/devtools"]
 frame-profile = ["rune/frame-profile"]
 
 [dependencies]
-# `media` provides NativeSurface for libmpv. The player and menus use backdrop blur from `layer-effects`.
-# Platform-specific features (`dbus`, `x11`, `wayland-*`, `metal-backend`, `macos-standard-menus`)
-# are no-ops on other targets inside Rune.
-# `retained-paint` lets Rune reuse what it painted last frame. Without it every scrolled frame
-# paints the whole page again. `partial-damage` redraws only the part of the window that changed.
-# `wayland-hdr10` switches the window to HDR while it shows HDR video.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","wayland-hdr10","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog","partial-damage","retained-paint"] }
+lumen-silo = { path = "crates/lumen-silo" }
+lumen-catalog = { path = "crates/lumen-catalog" }
+lumen-mpv = { path = "crates/lumen-mpv" }
+lumen-media = { path = "crates/lumen-media" }
+rune.workspace = true
 # Widgets with heavy behaviour (text fields, menus, sliders) come from Rune's kit and take
 # Lumen's colours. Keep it on the same rev as `rune`.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "gzip", "rustls-tls-native-roots"] }
+url = "2"
 uuid = { version = "1", features = ["v4"] }
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
 time = { version = "0.3", features = ["local-offset", "parsing"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # The desktop's language.
@@ -36,11 +46,10 @@ sys-locale = "0.3"
 # Theme files and translations.
 toml = { version = "1", default-features = false, features = ["std", "parse", "display", "serde"] }
 
-[target.'cfg(windows)'.dependencies]
-sha2 = "0.10"
-
 [dev-dependencies]
-sha2 = "0.10"
+lumen-silo = { path = "crates/lumen-silo", features = ["test-support"] }
+lumen-catalog = { path = "crates/lumen-catalog", features = ["test-support"] }
+lumen-mpv = { path = "crates/lumen-mpv", features = ["test-support"] }
 
 [profile.dev]
 debug = 0

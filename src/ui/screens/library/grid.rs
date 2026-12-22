@@ -1,6 +1,7 @@
 //! The library's content: the grid of tiles, the list, and the messages for a library with
 //! nothing to show.
 
+use crate::model::ItemText;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -11,14 +12,15 @@ use super::toolbar::filter_names;
 use super::{Kept, SCROLL, edit, open, tile_key};
 use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
-use crate::model::{Id, Item, Kind, format};
+use crate::model::{Id, Item, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, Mark, ROW_GAP, Shape, Tile, columns, play_button, poster_target,
-    settled, virtual_grid,
+    COL_GAP, Lead, ListRow, ROW_GAP, Shape, Tile, columns, play_button, poster_target, settled,
+    virtual_grid,
 };
+use crate::ui::screens::cards::mark;
 
 /// The space between the bar and the first row, and under the last.
 const TOP: f32 = 4.0;
@@ -30,18 +32,6 @@ fn target_width(shape: Shape, w: f32) -> f32 {
         Shape::Poster | Shape::Square => poster_target(w),
         Shape::Still => 240.0,
     }
-}
-
-/// What the tile of an item says about having been seen.
-fn mark(item: &Item) -> Option<Mark> {
-    if item.kind == Kind::Series {
-        return match item.user.unplayed_count {
-            Some(n) if n > 0 => Some(Mark::Unplayed(n)),
-            _ if item.is_played() => Some(Mark::Watched),
-            _ => None,
-        };
-    }
-    item.is_played().then_some(Mark::Watched)
 }
 
 /// Only advertise playback when the server or the loaded catalogue
@@ -91,8 +81,8 @@ fn tile_version(item: &Item, theme_fp: u64, w: f32, shape: Shape) -> u64 {
     item.user.played.hash(&mut h);
     item.user.position_seconds.hash(&mut h);
     item.user.unplayed_count.hash(&mut h);
-    item.poster.remote.is_some().hash(&mut h);
-    item.still.is_some().hash(&mut h);
+    item.poster.remote.hash(&mut h);
+    item.still.hash(&mut h);
     item.versions.len().hash(&mut h);
     h.finish()
 }
@@ -110,7 +100,7 @@ fn row_version(item: &Item, theme_fp: u64) -> u64 {
     item.user.played.hash(&mut h);
     item.user.position_seconds.hash(&mut h);
     item.user.unplayed_count.hash(&mut h);
-    item.poster.remote.is_some().hash(&mut h);
+    item.poster.remote.hash(&mut h);
     item.versions.len().hash(&mut h);
     h.finish()
 }
@@ -123,8 +113,8 @@ fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> 
     let ver = tile_version(item, theme_fp, w, shape);
     memo(tile_key(id), ver, || {
         let picture = match shape {
-            Shape::Still => item.still.clone().unwrap_or_else(|| item.backdrop.clone()),
-            _ => item.poster.clone(),
+            Shape::Still => s.still(item.still.as_ref().unwrap_or(&item.backdrop)),
+            _ => s.poster(&item.poster),
         };
         let tile = Tile::new(shape, picture, &item.title)
             .width(w)
@@ -238,7 +228,7 @@ fn list_row(s: &State, t: &Theme, theme_fp: u64, id: &str) -> El {
             .into_iter()
             .chain(item.duration_seconds().map(format::runtime))
             .collect();
-        let lead = Lead::Poster(item.poster.clone());
+        let lead = Lead::Poster(s.poster(&item.poster));
         let mut row = ListRow::new(&item.title)
             .lead(lead)
             .meta((!meta.is_empty()).then(|| meta.join(", ")))

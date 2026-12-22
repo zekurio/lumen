@@ -37,7 +37,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return debug_view(s, &t, cx);
     }
     let page = screens::view(s, &t, cx);
-    let toasts = kit::overlay::toast::layer(&t, &s.toasts, |s| &mut s.toasts, |_, _, _| {});
+    let toasts =
+        kit::overlay::toast::layer(&t, &s.toasts, |s: &mut State| &mut s.toasts, |_, _, _| {});
     col()
         .w_full()
         .h_full()

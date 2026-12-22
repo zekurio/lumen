@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::backend::{Change, FAVOURITES, WATCHLIST};
+use crate::model::PlayMethodText;
 
 pub fn server() -> Client {
     let url = std::env::var("LUMEN_TEST_SERVER").expect("LUMEN_TEST_SERVER");
-    Client::new(&url, id()).unwrap()
+    crate::backend::client(&url, id()).unwrap()
 }
 
 pub fn login(client: &Client) -> Client {
@@ -51,19 +52,12 @@ fn protected_profile() {
         .expect("an unlocked primary profile");
     let owner = account.as_profile(&primary.id, None);
     let name = format!("Lumen {}", &id()[..8]);
-    let profile: serde_json::Value = owner
-        .post(
-            &["profiles"],
-            serde_json::json!({"name": name, "pin": "2074"}),
-        )
-        .unwrap();
-    let id = profile["id"].as_str().unwrap();
+    let created = owner.create_test_profile(&name, "2074").unwrap();
+    let id = created.as_str();
     struct Temporary<'a>(&'a Client, &'a str);
     impl Drop for Temporary<'_> {
         fn drop(&mut self) {
-            let _ = self
-                .0
-                .mutate(reqwest::Method::DELETE, &["profiles", self.1], None);
+            let _ = self.0.delete_test_profile(self.1);
         }
     }
     let delete = Temporary(&owner, id);
@@ -76,7 +70,10 @@ fn protected_profile() {
     );
     let locked = account.as_profile(id, None);
     assert!(matches!(locked.unread(), Err(Error::Locked)));
-    assert!(matches!(account.unlock(id, "1234"), Err(Error::Message(_))));
+    assert!(matches!(
+        account.unlock(id, "1234"),
+        Err(Error::Rejected(_))
+    ));
     let open = account.unlock(id, "2074").unwrap();
     open.unread().unwrap();
     assert!(matches!(locked.unread(), Err(Error::Locked)));
@@ -100,13 +97,13 @@ fn load_library() {
     let _ = client.unread().unwrap();
     let _ = client.inbox().unwrap();
     let _ = client.subtitle_providers().unwrap();
-    let home = client.home(&art).unwrap();
+    let home = client.home().unwrap();
     assert!(!home.items.is_empty());
     assert!(!home.sections.is_empty());
     let mut movie = false;
     let mut series = false;
     for lib in &home.libraries {
-        let page = client.browse(&art, &lib.id, None, None).unwrap();
+        let page = client.browse(&lib.id, None, None).unwrap();
         assert!(page.total.is_some());
         assert!(page.next.is_none());
         let Some(card) = page.items.first() else {
@@ -114,29 +111,29 @@ fn load_library() {
         };
         assert!(
             !client
-                .browse(&art, "", None, Some(&card.title))
+                .browse("", None, Some(&card.title))
                 .unwrap()
                 .items
                 .is_empty()
         );
-        let details = client.detail(&art, &card.id, &lib.id).unwrap();
+        let details = client.detail(&card.id, &lib.id).unwrap();
         match card.kind {
             crate::model::Kind::Series => {
-                let episodes = client.episodes(&art, &details[0]).unwrap();
+                let episodes = client.episodes(&details[0]).unwrap();
                 assert!(!episodes.is_empty());
-                let episode = client.watch(&art, &episodes[0].id, &lib.id, None).unwrap();
+                let episode = client.watch(&episodes[0].id, &lib.id, None).unwrap();
                 assert!(episode.duration_seconds().is_some_and(|d| d > 0));
                 series = true;
             }
             crate::model::Kind::Movie => {
-                let item = client.watch(&art, &card.id, &lib.id, None).unwrap();
+                let item = client.watch(&card.id, &lib.id, None).unwrap();
                 assert!(!item.versions[0].audio_tracks.is_empty());
                 assert!(item.duration_seconds().is_some_and(|d| d > 0));
                 if item.versions[0].trickplay_available {
                     let file = &item.versions[0].file_id;
-                    let previews = client.previews(&art, &card.id, file).unwrap();
+                    let previews = client.previews(&card.id, file).unwrap();
                     assert!(previews.current(file));
-                    let sheet = previews.at(0.).pixels().unwrap();
+                    let sheet = art.preview(previews.at(0.)).pixels().unwrap();
                     for _ in 0..200 {
                         if sheet.size().0 > 0 {
                             break;
@@ -145,7 +142,10 @@ fn load_library() {
                     }
                     assert!(sheet.size().0 > 0, "could not load the first preview sheet");
                 }
-                let pixels = card.poster.remote.as_ref().unwrap().pixels().unwrap();
+                let pixels = art
+                    .image(card.poster.remote.as_ref().unwrap().address())
+                    .pixels()
+                    .unwrap();
                 for _ in 0..100 {
                     if pixels.size().0 > 0 {
                         break;
@@ -173,9 +173,8 @@ fn save_and_clear() {
         .find(|p| !p.has_pin)
         .unwrap();
     let client = account.as_profile(&profile.id, None);
-    let art = Artwork::new(&client);
     let movie = client
-        .home(&art)
+        .home()
         .unwrap()
         .items
         .into_iter()
@@ -190,12 +189,12 @@ fn save_and_clear() {
         client.change(&id, Change::Watched(on)).unwrap();
         client.change(&id, Change::Favourite(on)).unwrap();
         client.change(&id, Change::Watchlist(on)).unwrap();
-        let card = client.detail(&art, &id, "").unwrap().pop().unwrap();
+        let card = client.detail(&id, "").unwrap().pop().unwrap();
         assert_eq!(card.user.played, on);
         assert_eq!(card.user.in_watchlist, on);
         assert_eq!(card.user.is_favorite, on);
         for list in [WATCHLIST, FAVOURITES] {
-            let page = client.browse(&art, list, None, None).unwrap();
+            let page = client.browse(list, None, None).unwrap();
             assert_eq!(page.items.iter().any(|i| i.id == id), on);
         }
     }
@@ -206,7 +205,8 @@ fn save_and_clear() {
 #[test]
 #[ignore = "requires a disposable Silo film with two audio and two subtitle tracks"]
 fn playback_protocol() {
-    use playback::{Replan, Sample, Session, Start, SubtitleSource};
+    use lumen_media::SubtitleSource;
+    use playback::{Replan, Sample, Session, Start};
     let account = login(&server());
     let profile = account
         .profiles()
@@ -215,19 +215,21 @@ fn playback_protocol() {
         .find(|p| !p.has_pin)
         .unwrap();
     let client = account.as_profile(&profile.id, None);
-    let art = Artwork::new(&client);
     let movie = client
-        .home(&art)
+        .home()
         .unwrap()
         .items
         .into_iter()
         .find(|i| i.kind == crate::model::Kind::Movie)
         .unwrap();
-    let item = client.watch(&art, &movie.id, "", None).unwrap();
+    let item = client.watch(&movie.id, "", None).unwrap();
     let mut session = Session::start(
         &client,
         &item.versions[0].file_id,
         Start {
+            capabilities: lumen_media::Capabilities {
+                keeps_hdr: crate::mpv::keeps_hdr(),
+            },
             fixed_file: true,
             position: Some(12.5),
             disposable: true,
@@ -301,7 +303,7 @@ fn decode(session: &playback::Session, generation: u64) {
                     loaded = true;
                 }
                 Event::Failed(reason) => {
-                    panic!("libmpv failed on {}. {reason}", session.plan.delivery)
+                    panic!("libmpv failed on {}. {reason:?}", session.plan.delivery)
                 }
                 Event::Restart => restarted = true,
                 Event::End => panic!("file ended before playback advanced"),
@@ -372,19 +374,21 @@ fn decode_silo_streams() {
         .find(|p| !p.has_pin)
         .unwrap();
     let client = account.as_profile(&profile.id, None);
-    let art = Artwork::new(&client);
     let movie = client
-        .home(&art)
+        .home()
         .unwrap()
         .items
         .into_iter()
         .find(|i| i.kind == crate::model::Kind::Movie)
         .unwrap();
-    let item = client.watch(&art, &movie.id, "", None).unwrap();
+    let item = client.watch(&movie.id, "", None).unwrap();
     let mut session = Session::start(
         &client,
         &item.versions[0].file_id,
         Start {
+            capabilities: lumen_media::Capabilities {
+                keeps_hdr: crate::mpv::keeps_hdr(),
+            },
             fixed_file: true,
             position: Some(2.),
             disposable: true,
@@ -422,6 +426,9 @@ fn decode_silo_streams() {
         &client,
         &item.versions[0].file_id,
         Start {
+            capabilities: lumen_media::Capabilities {
+                keeps_hdr: crate::mpv::keeps_hdr(),
+            },
             position: Some(5.),
             disposable: true,
             ..Default::default()
@@ -531,7 +538,6 @@ fn desktop_playback() {
         .id
         .clone();
     let client = rt.state.client.clone().unwrap();
-    let art = rt.state.artwork.clone().unwrap();
     client.change(&id, Change::ClearProgress).unwrap();
     rt.update(|s, _| s.go(Route::Detail(id.clone())));
     wait_for(&mut rt, "detail", |s| app::online::page_state(s).is_none());
@@ -570,7 +576,7 @@ fn desktop_playback() {
     });
     assert!(matches!(rt.state.route, Route::Detail(_)));
     let saved = client
-        .watch(&art, &id, "", None)
+        .watch(&id, "", None)
         .unwrap()
         .position_seconds()
         .expect("resume point");
@@ -649,7 +655,7 @@ fn browser_playback() {
     let client = account.as_profile(&profile.id, None);
     let art = Artwork::new(&client);
     eprintln!("Device approved and profile selected");
-    let home = client.home(&art).expect("home");
+    let home = client.home().expect("home");
     eprintln!(
         "Loaded {} libraries and {} home rows",
         home.libraries.len(),
@@ -666,7 +672,7 @@ fn browser_playback() {
         })
         .expect("movie library");
     let page = client
-        .browse(&art, &lib.id, None, None)
+        .browse(&lib.id, None, None)
         .expect("first catalogue page");
     let card = page
         .items
@@ -676,11 +682,11 @@ fn browser_playback() {
                 && i.availability == crate::model::Availability::Available
         })
         .expect("a movie");
-    let details = client.detail(&art, &card.id, &lib.id).expect("details");
+    let details = client.detail(&card.id, &lib.id).expect("details");
     assert!(!details.is_empty());
     let item = details.last().unwrap();
     if let Some(poster) = item.poster.remote.as_ref().or(card.poster.remote.as_ref()) {
-        let pixels = poster.pixels().unwrap();
+        let pixels = art.image(poster.address()).pixels().unwrap();
         for _ in 0..120 {
             if pixels.size().0 > 0 {
                 break;
@@ -692,7 +698,6 @@ fn browser_playback() {
     }
     let player = crate::player::Player::spawn(
         client,
-        art,
         crate::player::Request {
             id: card.id.clone(),
             library: lib.id.clone(),
@@ -705,6 +710,7 @@ fn browser_playback() {
             disposable: true,
         },
         None,
+        0,
     );
     let start = Instant::now();
     let mut first = None;
@@ -744,14 +750,14 @@ fn episode_navigation() {
     let client = account.as_profile(&profile.id, None);
     let art = Artwork::new(&client);
     let series = client
-        .home(&art)
+        .home()
         .unwrap()
         .items
         .into_iter()
         .find(|item| item.kind == Kind::Series)
         .unwrap();
-    let seasons = client.detail(&art, &series.id, "").unwrap();
-    let episodes = client.episodes(&art, &seasons[0]).unwrap();
+    let seasons = client.detail(&series.id, "").unwrap();
+    let episodes = client.episodes(&seasons[0]).unwrap();
     assert!(episodes.len() >= 2);
     let mut catalog = Catalog::new(vec![], vec![], vec![], profiles);
     catalog.set_profile(client.profile().unwrap());
@@ -791,18 +797,7 @@ fn episode_navigation() {
             && s.player.as_ref().is_some_and(|p| !p.loading)
             && s.stopping.is_empty()
     });
-    assert!(
-        client
-            .watch(
-                rt.state.artwork.as_ref().unwrap(),
-                &episodes[0].id,
-                "",
-                None
-            )
-            .unwrap()
-            .user
-            .played
-    );
+    assert!(client.watch(&episodes[0].id, "", None).unwrap().user.played);
     click(&mut rt, "back");
     wait_for(&mut rt, "finish", |s| {
         s.route == Route::Home && s.player.is_none() && s.stopping.is_empty()

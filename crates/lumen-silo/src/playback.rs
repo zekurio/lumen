@@ -6,21 +6,21 @@ mod capabilities;
 mod plan;
 
 use super::{Client, Error, Result, id};
-use crate::i18n::tr;
-use crate::model::Id;
-use plan::{Decision, Track};
-pub use plan::{Media, Plan, Quality, SubtitleSource, Timeline};
+use lumen_catalog::Id;
+use lumen_media::{Capabilities, Media};
+use plan::Decision;
+pub use plan::{Plan, Quality, Source, Subtitle, Subtitles, Track, Tracks};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[derive(Default, Clone)]
 pub struct Start {
+    pub capabilities: Capabilities,
     pub quality: String,
     pub fixed_file: bool,
     pub position: Option<f64>,
     pub audio: Option<usize>,
     /// Reserve local persistence for opt-in integration checks.
-    #[cfg(test)]
     pub disposable: bool,
 }
 
@@ -69,7 +69,7 @@ fn retry<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
 
 impl Session {
     pub fn start(client: &Client, file: &str, options: Start) -> Result<Self> {
-        let mut common = capabilities::negotiate(client)?;
+        let mut common = capabilities::negotiate(client, options.capabilities)?;
         common["playback_attempt_id"] = json!(id());
         let quality = if options.quality.is_empty() {
             "auto".into()
@@ -86,7 +86,7 @@ impl Session {
                 .as_array()
                 .is_some_and(|fs| fs.iter().any(|f| f == "fixed_media_file_v1"))
             {
-                return Err(Error::Message(tr("player_error.version_lock").into()));
+                return Err(Error::Rejected(crate::Rejection::VersionLock));
             }
             request["allow_alternate_versions"] = json!(false);
         }
@@ -98,7 +98,6 @@ impl Session {
         if let Some(audio) = options.audio {
             request["audio_track_index"] = json!(audio);
         }
-        #[cfg(test)]
         if options.disposable {
             request["progress_persistence"] = json!("client");
             request["start_position"] = json!(options.position.unwrap_or(0.));
@@ -128,7 +127,7 @@ impl Session {
             return self.request_plan(operation, position);
         };
         if *file != self.plan.effective_media_file_id {
-            return Err(Error::Message(tr("player_error.version_changed").into()));
+            return Err(Error::Rejected(crate::Rejection::VersionChanged));
         }
         // A pick may be queued behind a plan change. Find the stable stored
         // id in the current inventory, never reuse the old row number.
@@ -145,7 +144,7 @@ impl Session {
             match self.request_plan(&Replan::Subtitle(Some(i)), position) {
                 // The refresh succeeded, so the decoder still needs the
                 // newer plan even when this particular pick was rejected.
-                Err(Error::Message(_) | Error::Status(422, _)) => {}
+                Err(Error::Rejected(_) | Error::Status(422, _)) => {}
                 other => other?,
             }
         }
@@ -182,9 +181,7 @@ impl Session {
                             .inventory
                             .get(*i)
                             .filter(|s| !s.unplayable)
-                            .ok_or_else(|| {
-                                Error::Message(tr("player_error.subtitle_track").into())
-                            })?;
+                            .ok_or(Error::Rejected(crate::Rejection::SubtitleTrack))?;
                         Some(Track {
                             id: entry.track_id.clone(),
                             index: entry.combined_index,
@@ -202,14 +199,14 @@ impl Session {
                         .iter()
                         .any(|q| q.label == *label)
                 {
-                    return Err(Error::Message(tr("player_error.quality").into()));
+                    return Err(Error::Rejected(crate::Rejection::Quality));
                 }
                 quality.clone_from(label);
                 "quality_change"
             }
             Replan::Failure(reason) => {
                 if self.failures >= 3 {
-                    return Err(Error::Message(tr("player_error.routes_failed").into()));
+                    return Err(Error::Rejected(crate::Rejection::RoutesFailed));
                 }
                 self.failures += 1;
                 request["failure"] = json!({"classification":reason});
@@ -237,7 +234,7 @@ impl Session {
             return Err(Error::Response);
         }
         if matches!(operation, Replan::Failure(_)) && self.tried.contains(&plan.plan_attempt_key) {
-            return Err(Error::Message(tr("player_error.plan_repeated").into()));
+            return Err(Error::Rejected(crate::Rejection::PlanRepeated));
         }
         if !matches!(
             operation,
@@ -329,7 +326,7 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
 
     fn decision(name: &str, stored: &[u64], selected: Option<usize>) -> Value {
         let tracks: Vec<_> = stored
@@ -402,7 +399,7 @@ mod tests {
             };
             (200, serde_json::to_vec(&response).unwrap())
         });
-        let client = Client::new(&server.url(), id())
+        let client = Client::for_test(&server.url(), id())
             .unwrap()
             .as_profile("viewer", None);
         let mut session = Session::start(&client, "cut", Start::default()).unwrap();
@@ -420,7 +417,7 @@ mod tests {
 
     #[test]
     fn only_an_untouched_file_needs_its_dolby_vision_metadata() {
-        let client = Client::new("http://127.0.0.1:9", id()).unwrap();
+        let client = Client::for_test("http://127.0.0.1:9", id()).unwrap();
         let media = |delivery: &str| {
             let mut answer = decision("start", &[], None);
             let plan = &mut answer["playback_plan"];

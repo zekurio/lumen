@@ -4,14 +4,15 @@
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use super::Problem;
 use super::{
     Command, Input, Media, NativeSurface, Prepared, Replan, Request, Sample, Sink, Timeline,
     Update, Work,
 };
-use crate::backend::Error;
-use crate::backend::playback::SubtitleSource;
+use crate::backend::ErrorMessage;
 use crate::i18n::{tr, trf};
 use crate::mpv::{Event, Mpv};
+use lumen_media::SubtitleSource;
 
 const HEARTBEAT: Duration = Duration::from_secs(10);
 const DISPLAY: Duration = Duration::from_millis(125);
@@ -48,7 +49,7 @@ pub(super) struct Decoder {
     pending: Option<Media>,
     // Reuse a direct stream only if Silo grants the very same URL, file,
     // audio track and timeline after a subtitle-only request.
-    direct: Option<(reqwest::Url, Option<String>, usize)>,
+    direct: Option<(url::Url, Option<String>, usize)>,
     switching_subtitle: bool,
     timeline: Option<Timeline>,
     generation: u64,
@@ -125,9 +126,7 @@ impl Decoder {
                     outage.started = now;
                     Duration::from_secs(1)
                 } else if now.duration_since(outage.started) >= MAX_OUTAGE {
-                    self.ui.push(Update::Problem(Error::Message(
-                        tr("player_error.connection").into(),
-                    )));
+                    self.ui.push(Update::Problem(Problem::Connection));
                     break;
                 } else if now >= due {
                     outage.due = None;
@@ -160,7 +159,7 @@ impl Decoder {
                     self.publish(false);
                 }
                 Ok(Input::Failed(error)) => {
-                    self.ui.push(Update::Problem(error));
+                    self.ui.push(Update::Problem(Problem::Server(error)));
                     break;
                 }
                 Ok(Input::Warning(text)) => self.ui.push(Update::Warning(text)),
@@ -241,7 +240,7 @@ impl Decoder {
                 self.core = Some(core);
                 self.pending = Some(media);
             }
-            Err(reason) => self.recover("decoder_failure", reason),
+            Err(reason) => self.recover("decoder_failure", decoder_message(reason)),
         }
     }
 
@@ -419,7 +418,7 @@ impl Decoder {
                         } else {
                             "decoder_failure"
                         };
-                        self.recover(class, reason);
+                        self.recover(class, decoder_message(reason));
                         return false;
                     }
                     if let Err(reason) = core
@@ -457,7 +456,7 @@ impl Decoder {
                     if self.started {
                         self.dropped_stream();
                     } else {
-                        self.recover("decoder_failure", reason);
+                        self.recover("decoder_failure", decoder_message(reason));
                     }
                     return false;
                 }
@@ -520,4 +519,19 @@ impl Decoder {
         self.publish(buffering);
         false
     }
+}
+
+fn decoder_message(error: lumen_mpv::Error) -> String {
+    use lumen_mpv::Error;
+    match error {
+        Error::Native(message) => return message,
+        Error::DolbyVision => tr("player_error.dolby_vision"),
+        Error::AudioMissing => tr("player_error.audio_missing"),
+        Error::SubtitleMissing => tr("player_error.subtitle_missing"),
+        Error::AudioDisconnected => tr("player_error.audio_disconnected"),
+        Error::EngineStopped => tr("player_error.engine_stopped"),
+        Error::File => tr("player_error.file"),
+        Error::Renderer => tr("player_error.renderer"),
+    }
+    .into()
 }

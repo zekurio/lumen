@@ -1027,16 +1027,58 @@ name = "lumen"
 version = "0.0.1-rc.1"
 dependencies = [
  "image",
- "keyring",
- "reqwest",
+ "lumen-catalog",
+ "lumen-media",
+ "lumen-mpv",
+ "lumen-silo",
  "rune",
  "rune-kit",
  "serde",
  "serde_json",
- "sha2",
  "sys-locale",
  "time",
  "toml",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "lumen-catalog"
+version = "0.1.0"
+dependencies = [
+ "lumen-media",
+ "serde",
+]
+
+[[package]]
+name = "lumen-media"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "url",
+]
+
+[[package]]
+name = "lumen-mpv"
+version = "0.1.0"
+dependencies = [
+ "lumen-media",
+ "rune",
+ "uuid",
+]
+
+[[package]]
+name = "lumen-silo"
+version = "0.1.0"
+dependencies = [
+ "keyring",
+ "lumen-catalog",
+ "lumen-media",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "time",
  "uuid",
 ]
 

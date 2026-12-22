@@ -2,7 +2,42 @@
 
 use rune::{Color, El, SurfaceFit, el};
 
+use crate::app::State;
+use crate::model::{ImageRef, PictureRef};
 use crate::theme::Theme;
+
+impl State {
+    pub fn avatar<'a>(
+        &self,
+        profile: &'a crate::model::Profile,
+    ) -> super::kit::controls::Avatar<'a> {
+        let pixels = profile
+            .avatar
+            .as_ref()
+            .and_then(|image| self.image(image)?.pixels());
+        super::kit::controls::Avatar::new(&profile.initials(), &profile.name).pixels(pixels)
+    }
+
+    pub fn image(&self, image: &ImageRef) -> Option<crate::backend::Image> {
+        Some(self.artwork.as_ref()?.image(image.address()))
+    }
+
+    pub fn still(&self, source: &PictureRef) -> Picture {
+        Picture {
+            remote: source.remote.as_ref().and_then(|image| self.image(image)),
+            #[cfg(any(debug_assertions, test))]
+            scene: source.scene,
+            ..Picture::still(&source.seed)
+        }
+    }
+
+    pub fn poster(&self, source: &PictureRef) -> Picture {
+        Picture {
+            title: Some(source.seed.clone()),
+            ..self.still(source)
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picture {
@@ -19,6 +54,7 @@ pub struct Picture {
 
 impl Picture {
     /// A poster: the placeholder carries the title.
+    #[cfg(any(debug_assertions, test))]
     pub fn poster(title: &str) -> Self {
         Picture {
             seed: title.to_owned(),

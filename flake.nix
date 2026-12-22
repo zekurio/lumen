@@ -18,7 +18,7 @@
 
       cargoToml = builtins.fromTOML (builtins.readFile ./Cargo.toml);
       manifest = cargoToml.package;
-      runeDep = cargoToml.dependencies.rune;
+      runeDep = cargoToml.workspace.dependencies.rune;
       runeSource = "git+${runeDep.git}?rev=${runeDep.rev}#${runeDep.rev}";
       # All Rune workspace crates share one git checkout. Update this hash when bumping Rune.
       runeHash = "sha256-VcxHMvxC5E0nnhbvETxRvYoLktnVgjLybAHv8lI1+lI=";
@@ -88,6 +88,7 @@
               ./Cargo.lock
               ./build.rs
               ./src
+              ./crates
               ./assets
             ];
           };
@@ -101,6 +102,7 @@
                 ./build.rs
                 ./LICENSE
                 ./src
+                ./crates
                 ./assets
               ]
               ++ pkgs.lib.optionals isLinux [
@@ -156,6 +158,7 @@
             // {
               inherit cargoArtifacts;
               src = pkgSrc;
+              cargoExtraArgs = "--locked -p lumen";
               # Tests run in checks.${system}.lumen-nextest so `nix build` does not run them twice.
               doCheck = false;
 
@@ -194,7 +197,7 @@
           devtoolsArgs = commonArgs // {
             pname = "${manifest.name}-devtools";
             CARGO_PROFILE = "dev";
-            cargoExtraArgs = "--locked --features devtools";
+            cargoExtraArgs = "--locked -p lumen --features devtools";
           };
           devtoolsCargoArtifacts = craneLib.buildDepsOnly (devtoolsArgs // { doCheck = false; });
           lumenDevtools = craneLib.buildPackage (
@@ -232,6 +235,7 @@
 
             lumen-fmt = craneLib.cargoFmt {
               src = rustSrc;
+              cargoExtraArgs = "--all";
               doInstallCargoArtifacts = false;
             };
 
@@ -239,7 +243,7 @@
               commonArgs
               // {
                 inherit cargoArtifacts;
-                cargoClippyExtraArgs = "--all-targets -- --deny warnings";
+                cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings";
                 doInstallCargoArtifacts = false;
               }
             );
@@ -248,6 +252,7 @@
               commonArgs
               // {
                 inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --workspace";
                 # Avoid shipping the full Cargo target directory as the check output.
                 doInstallCargoArtifacts = false;
               }

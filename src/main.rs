@@ -1,15 +1,16 @@
-// `mpv` is the only module that may opt out.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod artwork;
 mod backend;
+mod config;
 mod i18n;
 mod model;
-mod mpv;
 #[cfg(test)]
 mod perf_bench;
 mod player;
+#[cfg(test)]
 mod silo;
 mod theme;
 mod ui;
@@ -17,6 +18,7 @@ mod ui;
 mod video_bench;
 
 use app::State;
+use lumen_mpv as mpv;
 use rune::{App, AppSpec};
 
 const SIZE: (f32, f32) = (1280., 720.);

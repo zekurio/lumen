@@ -1,3 +1,4 @@
+use crate::model::{MediaVersionText, SubtitleTrackText};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
@@ -179,7 +180,7 @@ fn subtitle_search_keeps_keys_and_escape_inside_the_dialog() {
         "clear results from the old language"
     );
     press(&mut rt, Key::Escape);
-    assert!(!rt.state.online.subtitles.open);
+    assert!(!rt.state.screens.subtitles.open);
     assert_eq!(rt.state.route, Route::Player(BREAKWATER.to_owned()));
     assert!(screen(&rt).paused);
 }
@@ -550,4 +551,20 @@ fn configured_keys_and_buttons_use_the_same_skip_intervals() {
     rt.click("back10");
     rt.frame(0.);
     assert_eq!(screen(&rt).position, at + 25.);
+}
+
+#[test]
+fn profile_changes_discard_the_finder_and_inbox_together() {
+    let mut s = crate::app::State::demo();
+    s.screens.subtitles.open = true;
+    s.shell.notifications.unread = 7;
+    s.enter_demo();
+    assert!(!s.screens.subtitles.open);
+    assert_eq!(s.shell.notifications.unread, 0);
+
+    s.screens.subtitles.open = true;
+    s.shell.notifications.unread = 1;
+    s.clear_profile();
+    assert!(!s.screens.subtitles.open);
+    assert_eq!(s.shell.notifications.unread, 0);
 }

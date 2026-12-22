@@ -10,7 +10,7 @@ use crate::theme::{
 };
 use crate::ui::{
     font, icons,
-    kit::{Button, brand, controls::Avatar, overlay::Toast},
+    kit::{Button, brand, overlay::Toast},
     screens::start,
 };
 
@@ -563,7 +563,7 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
                 .w_full()
                 .items_center()
                 .gap(space::S3)
-                .child(Avatar::profile(profile, s.artwork.as_ref()).build(t))
+                .child(s.avatar(profile).build(t))
                 .child(
                     col()
                         .grow(1.)

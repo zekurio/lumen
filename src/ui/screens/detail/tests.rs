@@ -1,5 +1,6 @@
 //! The detail page driven through a headless runtime.
 
+use crate::model::ItemText;
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use crate::app::{self, Route, State};

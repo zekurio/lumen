@@ -5,9 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     Availability, Badge, Date, Id, Item, Kind, Library, LibraryQuery, MediaVersion, Profile,
-    Section, SortBy, SortOrder, TimeOfDay, format,
+    Section, SortBy, SortOrder, TimeOfDay,
 };
-use crate::i18n::tr;
 
 /// Everything Lumen knows about one server for one profile. Owns the data and answers what a
 /// view asks, so a view never joins ids itself.
@@ -40,17 +39,6 @@ pub struct HomeSection<'a> {
     pub section: &'a Section,
     pub items: Vec<&'a Item>,
 }
-
-/// One line of the billing block: a role and the names alongside it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BillingLine<'a> {
-    /// Such as "Created by", "Starring" or "Music by".
-    pub job: &'static str,
-    pub names: Vec<&'a str>,
-}
-
-/// How many cast names the billing block shows after "Starring".
-const STARRING: usize = 3;
 
 impl Catalog {
     /// Builds a catalogue. Libraries are put in server order. Series and season roll-ups,
@@ -360,7 +348,6 @@ impl Catalog {
     }
 
     /// Every item, in no particular order.
-    #[cfg(any(debug_assertions, test))]
     pub fn items(&self) -> &[Item] {
         &self.items
     }
@@ -372,10 +359,41 @@ impl Catalog {
 
     /// An item to change in place, such as its watched mark or its position. A real client
     /// sends the change to Silo and applies the answer. The sample catalogue only changes here.
-    pub fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+    fn mutable_item(&mut self, id: &str) -> Option<&mut Item> {
         let pos = *self.index.get(id)?;
         self.bump();
         Some(&mut self.items[pos])
+    }
+
+    /// Only fixture builders and tests may edit arbitrary fields.
+    #[cfg(feature = "test-support")]
+    pub fn item_mut(&mut self, id: &str) -> Option<&mut Item> {
+        self.mutable_item(id)
+    }
+
+    pub fn user_mut(&mut self, id: &str) -> Option<&mut super::UserData> {
+        Some(&mut self.mutable_item(id)?.user)
+    }
+
+    pub fn select_version(&mut self, id: &str, index: usize) -> Option<Id> {
+        let item = self.mutable_item(id)?;
+        let file = item.versions.get(index)?.file_id.clone();
+        item.versions.swap(0, index);
+        Some(file)
+    }
+
+    /// Keep a playing item's active track inventory while updating its episode links.
+    pub fn update_episode_links(&mut self, episode: &Item) {
+        let Some(&pos) = self.index.get(&episode.id) else {
+            return;
+        };
+        self.deindex_item(pos);
+        let item = &mut self.items[pos];
+        item.season_id.clone_from(&episode.season_id);
+        item.series_id.clone_from(&episode.series_id);
+        item.series_title.clone_from(&episode.series_title);
+        self.index_item(pos);
+        self.bump();
     }
 
     /// A mark on a season or series applies to all of its available episodes.
@@ -414,7 +432,7 @@ impl Catalog {
     /// and seasons follow.
     pub fn set_played(&mut self, ids: &[Id], played: bool) {
         for id in ids {
-            if let Some(item) = self.item_mut(id) {
+            if let Some(item) = self.mutable_item(id) {
                 item.user.played = played;
                 item.user.position_seconds = None;
             }
@@ -433,7 +451,7 @@ impl Catalog {
             .filter_map(|i| i.user.progress_updated_at)
             .max()
             .map_or(1, |newest| newest + 1);
-        let Some(item) = self.item_mut(id) else {
+        let Some(item) = self.mutable_item(id) else {
             return;
         };
         if played {
@@ -467,7 +485,6 @@ impl Catalog {
     }
 
     /// The raw home rows, items unresolved.
-    #[cfg(any(debug_assertions, test))]
     pub fn sections(&self) -> &[Section] {
         &self.sections
     }
@@ -491,7 +508,6 @@ impl Catalog {
     }
 
     /// One season of a series by number. 0 is the specials.
-    #[cfg(any(debug_assertions, test))]
     pub fn season(&self, series_id: &str, number: u32) -> Option<&Item> {
         self.seasons(series_id)
             .into_iter()
@@ -746,98 +762,6 @@ impl Catalog {
             .collect();
         out.sort_unstable_by(|a, b| a.sort_title.cmp(&b.sort_title));
         out
-    }
-
-    /// The facts line under a title, one entry per span: "2021 to 2024", "3 seasons",
-    /// "FSK 12", "Drama, Mystery" for a series; year, runtime, rating and genres for a film.
-    pub fn facts(&self, item: &Item) -> Vec<String> {
-        let mut out = Vec::new();
-        match item.kind {
-            Kind::Series => {
-                if let Some(start) = item.year {
-                    out.push(format::year_range(start, item.end_year));
-                }
-                let n = self.season_count(&item.id);
-                if n > 0 {
-                    out.push(format::count(n, tr("units.season"), tr("units.seasons")));
-                }
-            }
-            Kind::Episode => {
-                if let Some(d) = item.release_date {
-                    out.push(format::date(d));
-                }
-                if let Some(len) = item.duration_seconds() {
-                    out.push(format::runtime(len));
-                }
-            }
-            _ => {
-                if let Some(y) = item.year {
-                    out.push(y.to_string());
-                }
-                if let Some(len) = item.duration_seconds() {
-                    out.push(format::runtime(len));
-                }
-            }
-        }
-        if let Some(r) = &item.content_rating {
-            out.push(r.clone());
-        }
-        if !item.genres.is_empty() {
-            out.push(item.genres.join(", "));
-        }
-        out
-    }
-
-    /// The billing block, in the order the board sets it: created by, directed by, starring,
-    /// read by, written by, music by, studios and networks. Omit empty rows.
-    pub fn billing<'a>(&self, item: &'a Item) -> Vec<BillingLine<'a>> {
-        let crew = |jobs: &[&str]| -> Vec<&'a str> {
-            let mut names: Vec<&'a str> = Vec::new();
-            for c in &item.crew {
-                if jobs.contains(&c.job.as_str()) && !names.contains(&c.name.as_str()) {
-                    names.push(&c.name);
-                }
-            }
-            names
-        };
-        let mut cast: Vec<_> = item.cast.iter().collect();
-        cast.sort_by_key(|c| c.order);
-        let starring: Vec<&'a str> = cast
-            .iter()
-            .take(STARRING)
-            .map(|c| c.name.as_str())
-            .collect();
-        // Lead production credits keep this short even on a co-production
-        // with a long list of distributors and regional networks.
-        let primary = |names: &'a [String]| {
-            names
-                .iter()
-                .map(|name| name.trim())
-                .find(|name| !name.is_empty())
-                .into_iter()
-                .collect()
-        };
-        let lines = [
-            (tr("credits.created_by"), crew(&["Creator"])),
-            (tr("credits.directed_by"), crew(&["Director"])),
-            (tr("credits.starring"), starring),
-            (tr("credits.read_by"), crew(&["Narrator"])),
-            (
-                tr("credits.written_by"),
-                crew(&["Author", "Writer", "Screenplay"]),
-            ),
-            (
-                tr("credits.music_by"),
-                crew(&["Original Music Composer", "Composer"]),
-            ),
-            (tr("credits.studio"), primary(&item.studios)),
-            (tr("credits.network"), primary(&item.networks)),
-        ];
-        lines
-            .into_iter()
-            .filter(|(_, names)| !names.is_empty())
-            .map(|(job, names)| BillingLine { job, names })
-            .collect()
     }
 
     /// The version a page describes under "Your version". For a series or a season, the

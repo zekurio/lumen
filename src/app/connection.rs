@@ -88,8 +88,7 @@ impl Connection {
     }
 
     pub fn load() -> Self {
-        let Some(path) = crate::theme::file::config_dir().map(|dir| dir.join("connection.toml"))
-        else {
+        let Some(path) = crate::config::config_dir().map(|dir| dir.join("connection.toml")) else {
             return Self::default();
         };
         let mut connection: Self = std::fs::read_to_string(&path)

@@ -20,7 +20,7 @@ These areas are in scope for Lumen itself. Server-side vulnerabilities in Silo b
 - **Logs and disk leaks.** Lumen must never write passwords, PINs, refresh tokens, verification links, or signed media URLs to terminal output, logs, error messages, or disk. Treat any such leak as a security issue.
 - **TLS and HTTP handling.** API requests use `reqwest` with default TLS verification, `redirect::Policy::none()`, and retries disabled. Media playback passes `tls-verify=yes` and restricts libmpv to `protocol_whitelist=[http,https,tcp,tls,crypto,httpproxy]`.
 - **Local themes and cache.** Theme TOML files load from `~/.config/lumen/themes` without executing code. Cached artwork is stored under `$XDG_CACHE_HOME/lumen` (or `~/.cache/lumen`) using hashed keys. Lumen skips disk caching for external URLs and query strings carrying auth or signature parameters (`token`, `sig`, `signature`, `expires`, `auth`, `grant`, `key=`).
-- **libmpv FFI safety.** The crate sets `#![deny(unsafe_code)]` at the root. Only `src/mpv.rs` opts out to wrap libmpv, and every `unsafe` block carries a `SAFETY` comment. Memory safety bugs, use-after-free issues, or option injection across that boundary are in scope.
+- **libmpv FFI safety.** Only [the libmpv implementation](crates/lumen-mpv/src/mpv.rs) and its children allow unsafe code, and every `unsafe` block carries a `SAFETY` comment. Memory safety bugs, use-after-free issues, or option injection across that boundary are in scope.
 
 ## What to include in a report
 

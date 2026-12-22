@@ -4,7 +4,6 @@ mod empty;
 mod hero;
 mod layout;
 mod shelves;
-pub(super) use shelves::poster;
 
 use rune::{Cx, El, KeyEvent, Tx, col};
 
@@ -56,7 +55,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .child(hero::art(s, hero, t, &m, rev))
                 .child(hero::copy(s, hero, t, &m, rev, cx)),
         )
-        .children(shelves::shelves(c, Some(&hero_id), t, &m, rev, cx));
+        .children(shelves::shelves(s, Some(&hero_id), t, &m, rev, cx));
     let menus = hero::menu(s, t);
     shell::page(
         s,

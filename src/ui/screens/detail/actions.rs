@@ -1,6 +1,7 @@
 //! What the page does: play, the watchlist, favourite, mark as watched, the More menu and the
 //! version menu. Changes go through `s.catalog.item_mut` and confirm with a toast.
 
+use crate::model::{ItemText, MediaVersionText};
 use rune::{Align, El, Side, Tx, row};
 
 use super::{Target, target};
@@ -290,11 +291,9 @@ fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
     if !s.is_demo() {
         if let Ok(index) = id.parse::<usize>()
             && let Some(item_id) = target(s).and_then(|t| s.catalog.play_id(t.item))
-            && let Some(item) = s.catalog.item_mut(&item_id)
-            && let Some(version) = item.versions.get(index)
+            && let Some(file) = s.catalog.select_version(&item_id, index)
         {
-            s.online.versions.insert(item_id, version.file_id.clone());
-            item.versions.swap(0, index);
+            s.online.versions.insert(item_id, file);
             s.toasts.push(Toast::ok(tr("detail.version_selected")), tx);
         }
     } else if id != "0" {
@@ -314,15 +313,15 @@ fn subject(s: &State) -> Option<String> {
 fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
     let is_demo = s.is_demo();
     let Some(id) = subject(s) else { return };
-    let Some(item) = s.catalog.item_mut(&id) else {
+    let Some(user) = s.catalog.user_mut(&id) else {
         return;
     };
     if !is_demo {
-        let add = !item.user.in_watchlist;
+        let add = !user.in_watchlist;
         return online::change(s, id, Change::Watchlist(add));
     }
-    item.user.in_watchlist = !item.user.in_watchlist;
-    let message = if item.user.in_watchlist {
+    user.in_watchlist = !user.in_watchlist;
+    let message = if user.in_watchlist {
         tr("actions.watchlist_added")
     } else {
         tr("actions.watchlist_removed")
@@ -333,15 +332,15 @@ fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
 fn toggle_favourite(s: &mut State, tx: &mut Tx) {
     let is_demo = s.is_demo();
     let Some(id) = subject(s) else { return };
-    let Some(item) = s.catalog.item_mut(&id) else {
+    let Some(user) = s.catalog.user_mut(&id) else {
         return;
     };
     if !is_demo {
-        let add = !item.user.is_favorite;
+        let add = !user.is_favorite;
         return online::change(s, id, Change::Favourite(add));
     }
-    item.user.is_favorite = !item.user.is_favorite;
-    let message = if item.user.is_favorite {
+    user.is_favorite = !user.is_favorite;
+    let message = if user.is_favorite {
         tr("actions.favourite_added")
     } else {
         tr("actions.favourite_removed")
@@ -459,8 +458,8 @@ fn restart(s: &mut State, _tx: &mut Tx) {
     };
     if !s.is_demo() {
         s.online.restart = Some(id.clone());
-    } else if let Some(item) = s.catalog.item_mut(&id) {
-        item.user.position_seconds = None;
+    } else if let Some(user) = s.catalog.user_mut(&id) {
+        user.position_seconds = None;
     }
     s.go(Route::Player(id));
 }
@@ -470,8 +469,8 @@ fn forget(s: &mut State, tx: &mut Tx) {
     if !s.is_demo() {
         return online::change(s, id, Change::ClearProgress);
     }
-    if let Some(item) = s.catalog.item_mut(&id) {
-        item.user.position_seconds = None;
+    if let Some(user) = s.catalog.user_mut(&id) {
+        user.position_seconds = None;
     }
     s.toasts.push(Toast::ok(tr("actions.progress_cleared")), tx);
 }

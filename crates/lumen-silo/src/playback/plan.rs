@@ -1,12 +1,12 @@
 //! The subset of the v3 decision needed to execute a plan. Deliberately
 //! avoid Debug on streams, artifacts and plans. Their URLs can contain grants.
 
+use lumen_media::{Media, SubtitleSource, Timeline};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::{Client, Error, Result};
-use crate::i18n::{tr, trf};
-use crate::model::{Id, PlayMethod, SubtitleTrack};
+use lumen_catalog::{Id, PlayMethod, SubtitleTrack};
 
 #[derive(Deserialize)]
 pub(super) struct Decision {
@@ -51,7 +51,7 @@ impl Decision {
                 } else {
                     terminal.message
                 };
-                Err(Error::Terminal(trf!("player_error.refused", reason)))
+                Err(Error::Terminal(reason))
             }
             _ => Err(Error::Response),
         }
@@ -66,6 +66,7 @@ pub struct Plan {
     pub plan_attempt_key: Id,
     pub effective_media_file_id: Id,
     pub delivery: String,
+    #[serde(with = "WireTimeline")]
     pub timeline: Timeline,
     pub source: Source,
     stream: Stream,
@@ -109,29 +110,15 @@ pub struct Tracks {
     pub subtitle: Option<Track>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
-pub struct Timeline {
-    pub source_start_seconds: f64,
-    pub player_start_seconds: f64,
-    pub timeline_offset_seconds: f64,
-    pub can_seek_anywhere: bool,
+#[derive(Deserialize)]
+#[serde(remote = "Timeline")]
+struct WireTimeline {
+    source_start_seconds: f64,
+    player_start_seconds: f64,
+    timeline_offset_seconds: f64,
+    can_seek_anywhere: bool,
     seek_window_start_seconds: Option<f64>,
     seek_window_end_seconds: Option<f64>,
-}
-
-impl Timeline {
-    pub fn source_position(self, player: f64) -> f64 {
-        (player + self.timeline_offset_seconds).max(0.)
-    }
-
-    pub fn local_seek(self, source: f64) -> Option<f64> {
-        let local = source - self.timeline_offset_seconds;
-        let inside = self
-            .seek_window_start_seconds
-            .zip(self.seek_window_end_seconds)
-            .is_some_and(|(lo, hi)| (lo..=hi).contains(&source));
-        (local >= 0. && (self.can_seek_anywhere || inside)).then_some(local)
-    }
 }
 
 #[derive(Deserialize)]
@@ -187,25 +174,6 @@ impl Subtitle {
     }
 }
 
-pub enum SubtitleSource {
-    None,
-    Embedded(i64),
-    Text { content: String, delay: f64 },
-}
-
-/// The decoder receives only the granted stream and any selected subtitle,
-/// never the access token, refresh token, or profile proof.
-pub struct Media {
-    pub url: reqwest::Url,
-    pub original: bool,
-    pub hls: bool,
-    pub audio: usize,
-    pub subtitle: SubtitleSource,
-    pub start: f64,
-    /// The Dolby Vision profile of the file, when its own video arrives untouched.
-    pub dolby_vision: Option<u8>,
-}
-
 impl Plan {
     pub fn method(&self) -> Result<PlayMethod> {
         match (self.delivery.as_str(), self.stream.protocol.as_str()) {
@@ -214,7 +182,7 @@ impl Plan {
                 Ok(PlayMethod::DirectStream)
             }
             ("server_transcode_hls", "hls") => Ok(PlayMethod::Transcode),
-            _ => Err(Error::Message(tr("player_error.stream_format").into())),
+            _ => Err(Error::Rejected(crate::Rejection::StreamFormat)),
         }
     }
 
@@ -240,7 +208,7 @@ impl Plan {
     pub fn media(&self, client: &Client) -> Result<Media> {
         let original = self.method()? == PlayMethod::DirectPlay;
         if !self.stream.headers.is_empty() || self.stream.header_refresh != "none" {
-            return Err(Error::Message(tr("player_error.stream_auth").into()));
+            return Err(Error::Rejected(crate::Rejection::StreamAuth));
         }
         let url = client.resolve(&self.stream.url)?;
         let subtitle = match self.subtitle.mode.as_str() {
@@ -254,7 +222,7 @@ impl Plan {
                     artifact.format.as_str(),
                     "vtt" | "srt" | "ass" | "ssa" | "webvtt" | "subrip"
                 ) {
-                    return Err(Error::Message(tr("player_error.subtitle_format").into()));
+                    return Err(Error::Rejected(crate::Rejection::SubtitleFormat));
                 }
                 let bytes = client.bytes(client.resolve(&artifact.url)?, 16 * 1024 * 1024)?;
                 let content = String::from_utf8(bytes).map_err(|_| Error::Response)?;

@@ -5,7 +5,8 @@
 use serde::Deserialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::{Artwork, Client, Error, Image, Result};
+use super::{Client, Error, Result};
+use lumen_catalog::ImageRef;
 
 #[derive(Deserialize)]
 struct Sheet {
@@ -26,8 +27,8 @@ struct Manifest {
     expires_at: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Tile {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tile {
     cols: u16,
     rows: u16,
     width: u16,
@@ -42,11 +43,11 @@ pub struct Previews {
     interval: u64,
     count: u32,
     tile: Tile,
-    sheets: Vec<Image>,
+    sheets: Vec<ImageRef>,
 }
 
 impl Client {
-    pub fn previews(&self, art: &Artwork, id: &str, file: &str) -> Result<Previews> {
+    pub fn previews(&self, id: &str, file: &str) -> Result<Previews> {
         let m: Manifest = self.get(&["watch", id, "trickplay"], &[("file_id", file)])?;
         let expires =
             OffsetDateTime::parse(&m.expires_at, &Rfc3339).map_err(|_| Error::Response)?;
@@ -79,11 +80,7 @@ impl Client {
                 x: 0,
                 y: 0,
             },
-            sheets: m
-                .sheets
-                .into_iter()
-                .map(|s| art.ephemeral_image(&s.url))
-                .collect(),
+            sheets: m.sheets.into_iter().map(|s| ImageRef::new(s.url)).collect(),
         })
     }
 }
@@ -93,39 +90,44 @@ impl Previews {
         self.file == file && OffsetDateTime::now_utc() < self.expires
     }
 
-    pub fn at(&self, seconds: f64) -> Image {
+    pub fn at(&self, seconds: f64) -> Preview {
         let mut tile = self.tile;
         let i = ((seconds * 1000.) as u64 / self.interval).min(u64::from(self.count - 1)) as u32;
         let row = i / u32::from(tile.cols);
         tile.x = (i % u32::from(tile.cols)) as u16;
         tile.y = (row % u32::from(tile.rows)) as u16;
-        let mut image = self.sheets[(row / u32::from(tile.rows)) as usize].clone();
-        image.tile = Some(tile);
-        image
+        let sheet = self.sheets[(row / u32::from(tile.rows)) as usize].clone();
+        Preview { sheet, tile }
     }
 }
 
-impl Image {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Preview {
+    pub sheet: ImageRef,
+    tile: Tile,
+}
+
+impl Preview {
     /// Scale to cover the bubble, centred on one thumbnail. The rectangle
     /// describes the entire sheet in the bubble's local coordinates.
-    pub fn sheet_rect(&self, width: f32, height: f32) -> Option<[f32; 4]> {
-        let tile = self.tile?;
+    pub fn sheet_rect(&self, width: f32, height: f32) -> [f32; 4] {
+        let tile = self.tile;
         let scale = (width / f32::from(tile.width)).max(height / f32::from(tile.height));
         let w = f32::from(tile.width) * scale;
         let h = f32::from(tile.height) * scale;
-        Some([
+        [
             (width - w) * 0.5 - w * f32::from(tile.x),
             (height - h) * 0.5 - h * f32::from(tile.y),
             w * f32::from(tile.cols),
             h * f32::from(tile.rows),
-        ])
+        ]
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
     use serde_json::json;
 
     #[test]
@@ -140,30 +142,20 @@ mod tests {
             });
             (200, serde_json::to_vec(&manifest).unwrap())
         });
-        let client = Client::new(&server.url(), super::super::id()).unwrap();
-        let art = Artwork::new(&client);
-        let p = client.previews(&art, "film", "cut").unwrap();
+        let client = Client::for_test(&server.url(), super::super::id()).unwrap();
+        let p = client.previews("film", "cut").unwrap();
         assert!(p.current("cut"));
         assert!(!p.current("other"));
         assert!(matches!(
-            client.previews(&art, "film", "other"),
+            client.previews("film", "other"),
             Err(Error::Response)
         ));
         assert_eq!(p.at(0.), p.at(2.499));
-        assert_eq!(
-            p.at(2.5).sheet_rect(160., 90.),
-            Some([-160., 0., 320., 180.])
-        );
-        assert_eq!(p.at(5.).sheet_rect(160., 90.), Some([0., -90., 320., 180.]));
-        assert_eq!(
-            p.at(7.5).sheet_rect(160., 90.),
-            Some([-160., -90., 320., 180.])
-        );
+        assert_eq!(p.at(2.5).sheet_rect(160., 90.), [-160., 0., 320., 180.]);
+        assert_eq!(p.at(5.).sheet_rect(160., 90.), [0., -90., 320., 180.]);
+        assert_eq!(p.at(7.5).sheet_rect(160., 90.), [-160., -90., 320., 180.]);
         assert_ne!(p.at(0.), p.at(10.));
         assert_eq!(p.at(10.), p.at(100.));
-        assert_eq!(
-            p.at(10.).sheet_rect(120., 90.),
-            Some([-20., 0., 320., 180.])
-        );
+        assert_eq!(p.at(10.).sheet_rect(120., 90.), [-20., 0., 320., 180.]);
     }
 }

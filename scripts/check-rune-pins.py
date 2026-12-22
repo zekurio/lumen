@@ -34,6 +34,7 @@ def is_rune_crate(name: str) -> bool:
 
 def git_lines(manifest: dict):
     tables = [(name, manifest.get(name, {})) for name in DEP_TABLES]
+    tables.append(("workspace.dependencies", manifest.get("workspace", {}).get("dependencies", {})))
     for cfg, target in manifest.get("target", {}).items():
         for name in DEP_TABLES:
             tables.append((f"target.{cfg}.{name}", target.get(name, {})))

@@ -7,7 +7,7 @@ use crate::ui::{
     icons,
     kit::{
         Button,
-        controls::{Avatar, Kbd, Segmented, Switch},
+        controls::{Kbd, Segmented, Switch},
         overlay::{Entry, Item, Menu, menu},
     },
 };
@@ -271,7 +271,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
             .py(space::S3)
             .gap(space::S3)
             .items_center()
-            .child(Avatar::profile(profile, s.artwork.as_ref()).build(t))
+            .child(s.avatar(profile).build(t))
             .child(
                 text(profile.name.clone())
                     .font(font::STRONG)

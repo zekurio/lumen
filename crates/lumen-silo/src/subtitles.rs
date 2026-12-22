@@ -74,7 +74,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::{auth::Credentials, test_server::Server};
+    use crate::{auth::Credentials, test_server::Server};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -130,7 +130,7 @@ mod tests {
             };
             (200, serde_json::to_vec(&response).unwrap())
         });
-        let client = Client::new(&server.url(), crate::silo::id())
+        let client = Client::for_test(&server.url(), crate::id())
             .unwrap()
             .with_login(Credentials {
                 access_token: "test".into(),
@@ -145,7 +145,7 @@ mod tests {
         let chosen = &found.results[0];
         assert!(matches!(
             client.download_subtitle("cut", chosen),
-            Err(Error::Message(_))
+            Err(Error::Rejected(_))
         ));
         assert_eq!(count.load(Ordering::SeqCst), 1);
         assert_eq!(client.download_subtitle("cut", chosen).unwrap(), "99");

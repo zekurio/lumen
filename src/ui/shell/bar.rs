@@ -13,7 +13,7 @@ use crate::theme::{
     Theme,
     tok::{motion, radius, size, space},
 };
-use crate::ui::kit::controls::{Avatar, AvatarLook};
+use crate::ui::kit::controls::AvatarLook;
 use crate::ui::kit::overlay::{self, Entry, Item, Menu, Toast, menu};
 use crate::ui::kit::{self, IconButton, brand};
 use crate::ui::{art, icons};
@@ -420,7 +420,7 @@ pub(super) fn icon_button(
 
 fn bell(s: &State, t: &Theme, look: Look) -> El {
     let mut button = icon_button(t, look, &icons::BELL, tr("common.notifications"), BELL);
-    let count = s.online.notifications.unread;
+    let count = s.shell.notifications.unread;
     if count > 0 {
         button = button.label(trf!("header.unread", count)).child(
             el().size(7., 7.)
@@ -450,7 +450,8 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
         .on_press(toggle);
     };
     let label = trf!("header.profile", name = profile.name);
-    let circle = Avatar::profile(profile, s.artwork.as_ref())
+    let circle = s
+        .avatar(profile)
         .look(if look.clear {
             AvatarLook::OnArt
         } else {

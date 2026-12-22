@@ -4,11 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::app::Server;
-pub use crate::silo::{
-    Artwork, Candidate, Client, DeviceLogin, DeviceStatus, Error, Image, Inbox, Previews, Result,
-    SearchResults, dashboard, playback,
+pub use crate::artwork::{Artwork, Image};
+use crate::i18n::{tr, trf};
+pub use lumen_silo::{
+    Candidate, Change, Client, DeviceLogin, DeviceStatus, Error, FAVOURITES, Inbox, Previews,
+    Result, SearchResults, WATCHLIST, dashboard, playback,
 };
+use lumen_silo::{KeyringError, Rejection, SignIn};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -28,7 +30,7 @@ impl Backend {
     pub fn connect(self, address: &str, device: String) -> Result<(Client, SignIn)> {
         match self {
             Self::Silo => {
-                let client = Client::new(address, device)?;
+                let client = client(address, device)?;
                 let sign_in = client.discover()?;
                 Ok((client, sign_in))
             }
@@ -36,21 +38,95 @@ impl Backend {
     }
 }
 
-pub struct SignIn {
-    pub server: Server,
-    pub password: bool,
-    pub provider: Option<String>,
-    pub background: Option<String>,
+pub fn client(address: &str, device: String) -> Result<Client> {
+    Client::new(
+        address,
+        device,
+        lumen_silo::Application {
+            name: crate::NAME,
+            id: crate::ID,
+            version: env!("CARGO_PKG_VERSION"),
+        },
+    )
 }
 
-/// Client-side collections have no server library ID.
-pub const WATCHLIST: &str = "lumen:watchlist";
-pub const FAVOURITES: &str = "lumen:favorites";
-
-#[derive(Clone, Copy)]
-pub enum Change {
-    Watched(bool),
-    Favourite(bool),
-    Watchlist(bool),
-    ClearProgress,
+impl From<lumen_silo::Server> for crate::app::Server {
+    fn from(server: lumen_silo::Server) -> Self {
+        Self {
+            url: server.url,
+            name: server.name,
+            login_subtitle: server.login_subtitle,
+            accent: server.accent.as_deref().and_then(rune::hex),
+        }
+    }
+}
+pub trait KeyringMessage {
+    fn toast_message(self) -> &'static str;
+}
+impl KeyringMessage for KeyringError {
+    fn toast_message(self) -> &'static str {
+        match self {
+            Self::TooLong => tr("server_error.token_too_large"),
+            Self::Denied if cfg!(target_os = "macos") => tr("server_error.keychain_denied"),
+            Self::Denied => tr("server_error.keyring_denied"),
+            _ if cfg!(target_os = "macos") => tr("server_error.keychain_unavailable"),
+            _ => tr("server_error.keyring_unavailable"),
+        }
+    }
+}
+pub trait ErrorMessage {
+    fn message(&self) -> String;
+}
+impl ErrorMessage for Error {
+    fn message(&self) -> String {
+        match self {
+            Self::Address => tr("server_error.address"),
+            Self::Connection => tr("server_error.connect"),
+            Self::Timeout => tr("server_error.timeout"),
+            Self::Response => tr("server_error.response"),
+            Self::Expired => tr("server_error.session_expired"),
+            Self::Locked => tr("server_error.profile_locked"),
+            Self::InstallationChanged => tr("server_error.installation_changed"),
+            Self::PausedTimeout => tr("server_error.paused_too_long"),
+            Self::Status(401, _) => tr("server_error.sign_in_failed"),
+            Self::Status(403, _) => tr("server_error.forbidden"),
+            Self::Status(404, _) => tr("server_error.not_found"),
+            Self::Status(410, _) => tr("server_error.playback_ended"),
+            Self::Status(429, Some(seconds)) => {
+                return trf!("server_error.too_many_seconds", seconds);
+            }
+            Self::Status(429, _) => tr("server_error.too_many"),
+            Self::Status(500.., _) => tr("server_error.unavailable"),
+            Self::Status(code, _) => {
+                return trf!("server_error.declined", code);
+            }
+            Self::Terminal(reason) => return trf!("player_error.refused", reason),
+            Self::Rejected(reason) => match reason {
+                Rejection::CodeInactive => tr("server_error.code_inactive"),
+                Rejection::NoFile => tr("server_error.no_file"),
+                Rejection::PlanRepeated => tr("player_error.plan_repeated"),
+                Rejection::ProfileUnavailable => tr("player_error.profile_unavailable"),
+                Rejection::Protocol => tr("player_error.protocol"),
+                Rejection::Quality => tr("player_error.quality"),
+                Rejection::RefreshedPin => tr("server_error.refreshed_pin"),
+                Rejection::RefreshedSubtitle => tr("server_error.refreshed_subtitle"),
+                Rejection::RefusedAfterRefresh => tr("server_error.refused_after_refresh"),
+                Rejection::RoutesFailed => tr("player_error.routes_failed"),
+                Rejection::SignInDeclined => tr("server_error.sign_in_declined"),
+                Rejection::StreamAuth => tr("player_error.stream_auth"),
+                Rejection::StreamFormat => tr("player_error.stream_format"),
+                Rejection::SubtitleFormat => tr("player_error.subtitle_format"),
+                Rejection::SubtitleTrack => tr("player_error.subtitle_track"),
+                Rejection::VersionChanged => tr("player_error.version_changed"),
+                Rejection::VersionGone => tr("server_error.version_gone"),
+                Rejection::VersionLock => tr("player_error.version_lock"),
+                Rejection::WrongPin => tr("server_error.wrong_pin"),
+            },
+        }
+        .into()
+    }
+}
+#[test]
+fn oversized_token_has_a_specific_message() {
+    assert!(KeyringError::TooLong.toast_message().contains("too large"));
 }

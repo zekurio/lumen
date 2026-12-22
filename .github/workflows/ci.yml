@@ -107,17 +107,17 @@ jobs:
 
       - name: run clippy
         shell: pwsh
-        run: cargo clippy --locked -j 2 --all-targets -- -D warnings
+        run: cargo clippy --workspace --locked -j 2 --all-targets -- -D warnings
 
       - name: run tests
         shell: pwsh
-        run: cargo test --locked -j 2
+        run: cargo test --workspace --locked -j 2
 
       - name: check release build and release tests
         shell: pwsh
         run: |
-          cargo check --release --locked -j 2
-          cargo check --release --tests --locked -j 2
+          cargo check --release --workspace --locked -j 2
+          cargo check --release --tests --workspace --locked -j 2
 
       - name: install Windows packaging tools
         shell: pwsh
@@ -128,12 +128,12 @@ jobs:
           python -m pip install --require-hashes -r packaging/windows/requirements.txt
 
       - name: build Windows binary
-        run: cargo build --locked -j 2
+        run: cargo build -p lumen --locked -j 2
 
       - name: verify Windows resources and installer
         shell: pwsh
         run: |
-          $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+          $version = ((cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -eq "lumen").version
           scripts\package-windows.ps1 `
             -Version $version `
             -Binary "target\debug\lumen.exe" `
@@ -202,7 +202,7 @@ jobs:
       - name: build binary and smoke-test all Linux package formats
         run: |
           set -euo pipefail
-          cargo build --locked
+          cargo build -p lumen --locked
           bash scripts/package-linux.sh 0.0.0-ci target/debug/lumen dist-ci
           bash scripts/package-linux-distros.sh 0.0.0-ci target/debug/lumen dist-ci
           bash scripts/package-appimage.sh 0.0.0-ci target/debug/lumen dist-ci

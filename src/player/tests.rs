@@ -1,8 +1,7 @@
 use super::*;
-use crate::{
-    model::Kind,
-    silo::{playback::SubtitleSource, test_server::Server},
-};
+use crate::model::Kind;
+use lumen_media::SubtitleSource;
+use lumen_silo::test_server::Server;
 use std::time::Duration;
 
 fn worker() -> (
@@ -36,11 +35,10 @@ fn worker() -> (
 }
 
 fn clip(url: String, duration: f64) -> Input {
-    let timeline = serde_json::from_value(serde_json::json!({
-        "source_start_seconds":0., "player_start_seconds":0.,
-        "timeline_offset_seconds":0., "can_seek_anywhere":true
-    }))
-    .unwrap();
+    let timeline = Timeline {
+        can_seek_anywhere: true,
+        ..Default::default()
+    };
     let item = Item::new("film", Kind::Movie, "films", "Film");
     Input::Load(Box::new(Prepared {
         media: Media {
@@ -90,11 +88,12 @@ fn a_paused_remux_discards_preroll_before_its_first_sample() {
     plan.media.original = false;
     plan.media.start = 0.5;
     plan.info.method = PlayMethod::DirectStream;
-    plan.info.timeline = serde_json::from_value(serde_json::json!({
-        "source_start_seconds":35.5, "player_start_seconds":0.5,
-        "timeline_offset_seconds":35., "can_seek_anywhere":false
-    }))
-    .unwrap();
+    plan.info.timeline = Timeline {
+        source_start_seconds: 35.5,
+        player_start_seconds: 0.5,
+        timeline_offset_seconds: 35.,
+        ..Default::default()
+    };
     input.send(Input::Control(Command::Pause(true))).unwrap();
     input.send(Input::Load(plan)).unwrap();
     let recv = || work.recv_timeout(Duration::from_secs(8)).unwrap();

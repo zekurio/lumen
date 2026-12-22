@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::Deserialize;
 
-use super::{Artwork, Card, Client, Error, Result, Rows};
-use crate::model::{Id, Item, Library, LibraryKind, Section, SectionType};
+use super::{Card, Client, Error, Result, Rows};
+use lumen_catalog::{Id, Item, Library, LibraryKind, Section, SectionType};
 
 const WIDTHS: &[(&str, &str)] = &[("poster_width", "320"), ("backdrop_width", "1280")];
 // Silo's standard two pages of posters. Cards further back remain scrollable
@@ -86,7 +86,7 @@ pub struct Home {
 /// Everything needed to finish Home off the window thread, in layout order.
 pub struct Remaining {
     client: Client,
-    art: Artwork,
+
     slots: VecDeque<Slot>,
     included: HashMap<Id, Shelf>,
     avoid: HashSet<String>,
@@ -133,7 +133,7 @@ impl Home {
         self.sections.retain(|row| !row.item_ids.is_empty());
     }
 
-    fn push(&mut self, row: Shelf, art: &Artwork) {
+    fn push(&mut self, row: Shelf) {
         let count = row.items.len();
         let section_type = match row.section_type.as_str() {
             _ if row.featured => SectionType::Featured,
@@ -144,8 +144,7 @@ impl Home {
         };
         let mut ids = Vec::new();
         for card in row.items {
-            if let Some(item) = card.build(row.library_id.as_deref().unwrap_or_default(), art, None)
-            {
+            if let Some(item) = card.build(row.library_id.as_deref().unwrap_or_default(), None) {
                 ids.push(item.id.clone());
                 self.items.push(item);
             }
@@ -194,7 +193,7 @@ impl Remaining {
                 if self.avoid.contains(&row.section_type) {
                     self.distinct.insert(id);
                 }
-                home.push(row, &self.art);
+                home.push(row);
             }
         } else {
             // Fetch all remaining non-included shelves concurrently while preserving layout order.
@@ -250,7 +249,7 @@ impl Remaining {
                 if self.avoid.contains(&row.section_type) {
                     self.distinct.insert(id);
                 }
-                home.push(row, &self.art);
+                home.push(row);
             }
         }
         if home.sections.is_empty()
@@ -333,7 +332,7 @@ impl Client {
         }
     }
 
-    pub fn home(&self, art: &Artwork) -> Result<Home> {
+    pub fn home(&self) -> Result<Home> {
         // Warm path: capabilities and recipes are cached, so fetch libraries and layout
         // concurrently in a single RTT.
         let (rows, layout, avoid) = if let (Some(&include), Some(avoid)) = (
@@ -397,7 +396,7 @@ impl Client {
             Err(Error::Status(404, _)) => {
                 let rows: Sections = self.get(&["home", "sections"], WIDTHS)?;
                 for row in rows.sections {
-                    home.push(row, art);
+                    home.push(row);
                 }
                 return Ok(home);
             }
@@ -405,7 +404,7 @@ impl Client {
         };
         let queue = Remaining {
             client: self.clone(),
-            art: art.clone(),
+
             slots: layout.sections.into(),
             included: layout
                 .included_sections
@@ -423,7 +422,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
     use serde_json::{Value, json};
 
     fn shelf(id: &str, kind: &str, movies: &[usize]) -> Value {
@@ -440,10 +439,10 @@ mod tests {
     }
 
     fn home(server: &Server) -> Result<Home> {
-        let client = Client::new(&server.url(), "device".into())
+        let client = Client::for_test(&server.url(), "device".into())
             .unwrap()
             .as_profile("viewer", None);
-        client.home(&Artwork::new(&client))
+        client.home()
     }
 
     #[test]
@@ -493,24 +492,18 @@ mod tests {
     }
 
     #[test]
-    fn a_row_with_a_title_key_reads_in_the_windows_language() {
-        let client = Client::new("https://media.example.org", "device".into()).unwrap();
+    fn a_row_keeps_its_title_key_and_arguments() {
         let mut home = Home::default();
         let mut named = shelf("Recently added in Kino", "recently_added", &[1]);
         named["title_key"] = json!("home.section.recentlyAddedIn");
         named["title_args"] = json!({"library":"Kino"});
         for row in [named, shelf("Movie night", "picks", &[2])] {
-            home.push(serde_json::from_value(row).unwrap(), &Artwork::new(&client));
+            home.push(serde_json::from_value(row).unwrap());
         }
-        let headings = || {
-            home.sections
-                .iter()
-                .map(Section::heading)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(headings(), ["Recently added in Kino", "Movie night"]);
-        crate::i18n::set("de");
-        assert_eq!(headings(), ["Neu in Kino", "Movie night"]);
+        let (key, args) = home.sections[0].title_key.as_ref().unwrap();
+        assert_eq!(key, "home.section.recentlyAddedIn");
+        assert_eq!(args["library"], "Kino");
+        assert!(home.sections[1].title_key.is_none());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! grid or list switch. Wide windows set it on one line. Narrower ones put the chips on a
 //! second line that scrolls sideways, so the bar never grows past two lines.
 
+use crate::model::{SortByText, SortOrderText};
 use rune::{Align, Cx, El, Side, Tx, col, row, text};
 
 use super::{Kept, SCROLL, edit, here};
@@ -439,7 +440,7 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
                 .label(tr("library.sort_by"))
                 .width(208.0)
                 .place(Side::Bottom, Align::End)
-                .build(t, &s.menus, lens as Lens<Open>, pick_sort),
+                .build(t, &s.menus, lens as Lens<State, Open>, pick_sort),
         );
     }
     if s.menus.is(GENRE) {
@@ -448,7 +449,7 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
         out.extend(
             Menu::new(GENRE, &trigger, &entries)
                 .label(tr("library.genre"))
-                .build(t, &s.menus, lens as Lens<Open>, pick_genre),
+                .build(t, &s.menus, lens as Lens<State, Open>, pick_genre),
         );
     }
     if s.menus.is(YEAR) {
@@ -457,7 +458,7 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
         out.extend(
             Menu::new(YEAR, &trigger, &entries)
                 .label(tr("library.year"))
-                .build(t, &s.menus, lens as Lens<Open>, pick_year),
+                .build(t, &s.menus, lens as Lens<State, Open>, pick_year),
         );
     }
     out

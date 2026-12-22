@@ -1,5 +1,6 @@
 //! The shelves: one per home section the server sends, in its order.
 
+use crate::model::{ItemText, SectionText};
 use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -9,9 +10,9 @@ use rune::{Cx, El, Tx, VirtualFill, col, el, memo};
 
 use crate::app::{Route, State};
 use crate::i18n::tr;
-use crate::model::{Catalog, HomeSection, Item, Kind, SectionType, format};
+use crate::model::{HomeSection, Item, Kind, SectionType, format};
 use crate::theme::{Theme, tok::space};
-use crate::ui::kit::tile::{self, Lane, Mark, Shape, Shelf, Tile};
+use crate::ui::kit::tile::{self, Lane, Shape, Shelf, Tile};
 use crate::ui::screens::cards;
 
 use super::layout::Metrics;
@@ -31,14 +32,15 @@ fn is_queue(kind: &SectionType) -> bool {
 /// Keeps the opening shelf mounted under the hero and virtualises the rest so
 /// long Home layouts only lay out the shelves near the viewport.
 pub fn shelves(
-    c: &Catalog,
+    s: &State,
     hero: Option<&str>,
     t: &Theme,
     m: &Metrics,
     theme_rev: u64,
     cx: &Cx<State>,
 ) -> Vec<El> {
-    let sections: Vec<HomeSection<'_>> = c
+    let sections: Vec<HomeSection<'_>> = s
+        .catalog
         .home()
         .into_iter()
         .filter(|section| {
@@ -69,7 +71,7 @@ pub fn shelves(
         first_layout.poster_w
     };
     let first_paging = Shelf::directions(cx, &format!("{first_key}-0"), first.items.len(), first_w);
-    let first_row = shelf(c, first, t, &first_layout, true, theme_rev, first_paging);
+    let first_row = shelf(s, first, t, &first_layout, true, theme_rev, first_paging);
     if first_queue {
         out.push(
             first_row
@@ -167,20 +169,13 @@ pub fn shelves(
                 } else {
                     metrics
                 };
-                shelf(
-                    &s.catalog,
-                    section,
-                    &t,
-                    &layout,
-                    false,
-                    theme_rev,
-                    meta.paging,
+                shelf(s, section, &t, &layout, false, theme_rev, meta.paging).mt(
+                    if i == 0 && first_queue {
+                        0.0
+                    } else {
+                        metrics.section_gap
+                    },
                 )
-                .mt(if i == 0 && first_queue {
-                    0.0
-                } else {
-                    metrics.section_gap
-                })
             },
         )
         .virtual_overscan(0.75, 0.35)
@@ -207,7 +202,7 @@ fn version(section: &HomeSection<'_>, m: &Metrics, first: bool, theme_rev: u64) 
 }
 
 fn shelf(
-    c: &Catalog,
+    s: &State,
     section: &HomeSection<'_>,
     t: &Theme,
     m: &Metrics,
@@ -234,12 +229,13 @@ fn shelf(
                 } else {
                     (&item.poster, Shape::Poster)
                 };
-                picture.prioritize(t, lane.width(i), shape.height(lane.tile));
+                s.still(picture)
+                    .prioritize(t, lane.width(i), shape.height(lane.tile));
             }
         }
         let tiles =
             section.items.iter().enumerate().map(|(i, item)| {
-                tile(c, item, queue, tile_theme, (lane, i), &format!("{key}-{i}"))
+                tile(s, item, queue, tile_theme, (lane, i), &format!("{key}-{i}"))
             });
         let mut shelf = Shelf::new(&key, &section.section.heading())
             .compact(m.compact)
@@ -253,16 +249,9 @@ fn shelf(
     })
 }
 
-fn tile(
-    c: &Catalog,
-    item: &Item,
-    queue: bool,
-    t: &Theme,
-    (lane, i): (Lane, usize),
-    key: &str,
-) -> El {
+fn tile(s: &State, item: &Item, queue: bool, t: &Theme, (lane, i): (Lane, usize), key: &str) -> El {
     let tile = if queue {
-        let picture = item.still.clone().unwrap_or_else(|| item.backdrop.clone());
+        let picture = s.still(item.still.as_ref().unwrap_or(&item.backdrop));
         let meta = item
             .episode_code()
             .map(|code| format!("{code} · {}", item.title));
@@ -279,53 +268,13 @@ fn tile(
             .lane(lane, i)
             .meta(meta)
     } else {
-        return poster(c, item, t, (lane, i), key);
+        return cards::poster(s, item, t, (lane, i), key);
     };
     cards::build(
-        tile.progress(item.progress()).mark(mark(item)),
-        c,
+        tile.progress(item.progress()).mark(cards::mark(item)),
+        &s.catalog,
         item,
         key,
         t,
     )
-}
-
-pub(in crate::ui::screens) fn poster(
-    c: &Catalog,
-    item: &Item,
-    t: &Theme,
-    (lane, i): (Lane, usize),
-    key: &str,
-) -> El {
-    let tile = match item.kind {
-        Kind::Audiobook | Kind::Podcast => Tile::square(item.poster.clone(), &item.title),
-        _ => Tile::poster(item.poster.clone(), item.heading()),
-    };
-    let meta = match item.kind {
-        Kind::Episode => item
-            .episode_code()
-            .map(|code| format!("{code}  {}", item.title)),
-        _ => item.year.map(|y| y.to_string()),
-    };
-    cards::build(
-        tile.lane(lane, i)
-            .meta(meta)
-            .progress(item.progress())
-            .mark(mark(item)),
-        c,
-        item,
-        key,
-        t,
-    )
-}
-
-/// The grain when watched, the unplayed count on a series that has started.
-fn mark(item: &Item) -> Option<Mark> {
-    if item.is_played() {
-        return Some(Mark::Watched);
-    }
-    match (item.kind, item.user.unplayed_count) {
-        (Kind::Series | Kind::Season, Some(n)) if n > 0 => Some(Mark::Unplayed(n)),
-        _ => None,
-    }
 }

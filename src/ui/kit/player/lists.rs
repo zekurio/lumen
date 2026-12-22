@@ -6,7 +6,7 @@ use rune::{El, Icon, Tx, col, el, icon, row, text};
 
 use super::controls::speed_label;
 use super::{Action, Chrome, OnAction, Panel, Playback, format_time};
-use crate::app::State;
+
 use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
@@ -67,27 +67,34 @@ fn item(t: &Theme, lead: Option<&'static Icon>, label: &str, end: &str, on_row: 
 }
 
 /// A radio row: the check on the current one.
-fn choice(t: &Theme, label: &str, end: &str, on_row: bool, on: &OnAction, action: Action) -> El {
+fn choice<S: 'static>(
+    t: &Theme,
+    label: &str,
+    end: &str,
+    on_row: bool,
+    on: &OnAction<S>,
+    action: Action,
+) -> El {
     let on = on.clone();
     item(t, on_row.then_some(&icons::CHECK), label, end, on_row)
         .role("menuitemradio")
         .checked(on_row)
-        .on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
+        .on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
 }
 
 /// A plain row that does something.
-fn command(
+fn command<S: 'static>(
     t: &Theme,
     glyph: &'static Icon,
     label: &str,
     end: &str,
-    on: &OnAction,
+    on: &OnAction<S>,
     action: Action,
 ) -> El {
     let on = on.clone();
     item(t, Some(glyph), label, end, false)
         .role("menuitem")
-        .on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
+        .on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
 }
 
 fn heading(t: &Theme, title: &str) -> El {
@@ -116,14 +123,14 @@ fn list(title: &str) -> El {
 /// A track list: a heading, then each track with the current one checked. `pick` turns a
 /// choice into the action to report. With `subtitles`, an "Off" row comes first, which `pick`
 /// gets as `None`, and search and settings close the list.
-pub fn track_list(
+pub fn track_list<S: 'static>(
     t: &Theme,
     title: &str,
     tracks: &[super::Track],
     current: Option<usize>,
     subtitles: Option<bool>,
     pick: fn(Option<usize>) -> Action,
-    on: &OnAction,
+    on: &OnAction<S>,
 ) -> El {
     let mut el = list(title).child(heading(t, title));
     if subtitles.is_some() {
@@ -183,7 +190,7 @@ pub fn track_list(
 }
 
 /// The subtitle list for a playback.
-pub(super) fn subtitle_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
+pub(super) fn subtitle_list<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
     track_list(
         t,
         tr("common.subtitles"),
@@ -196,7 +203,7 @@ pub(super) fn subtitle_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
 }
 
 /// The audio list for a playback.
-pub(super) fn audio_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
+pub(super) fn audio_list<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
     track_list(
         t,
         tr("common.audio"),
@@ -209,7 +216,7 @@ pub(super) fn audio_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
 }
 
 /// The speeds, the current one checked.
-pub fn speed_list(t: &Theme, speed: f32, on: &OnAction) -> El {
+pub fn speed_list<S: 'static>(t: &Theme, speed: f32, on: &OnAction<S>) -> El {
     let mut el = list(tr("player.speed")).child(heading(t, tr("player.speed")));
     for s in SPEEDS {
         let end = if s == 1.0 {
@@ -233,7 +240,7 @@ pub fn speed_list(t: &Theme, speed: f32, on: &OnAction) -> El {
 }
 
 /// The chapters with their start times, the one playing checked.
-pub fn chapter_list(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
+pub fn chapter_list<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction<S>) -> El {
     let now = p.chapter_at(c.shown(p));
     let mut el = list(tr("player.chapters")).child(heading(t, tr("player.chapters")));
     for (i, ch) in p.chapters.iter().enumerate() {
@@ -253,7 +260,7 @@ pub fn chapter_list(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
 }
 
 /// The folded cluster on a narrow window: one row per control, with its current value.
-pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
+pub fn more_list<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
     let sub = p
         .subtitle
         .and_then(|i| p.subtitles.get(i))
@@ -348,7 +355,13 @@ pub fn more_list(t: &Theme, p: &Playback, on: &OnAction) -> El {
 }
 
 /// The list for an open panel.
-pub fn panel_content(t: &Theme, p: &Playback, c: &Chrome, panel: Panel, on: &OnAction) -> El {
+pub fn panel_content<S: 'static>(
+    t: &Theme,
+    p: &Playback,
+    c: &Chrome,
+    panel: Panel,
+    on: &OnAction<S>,
+) -> El {
     match panel {
         Panel::Subtitles => subtitle_list(t, p, on),
         Panel::Audio => audio_list(t, p, on),

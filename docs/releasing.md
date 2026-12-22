@@ -86,7 +86,7 @@ Each platform script runs locally as well as in CI:
   $env:LUMEN_MPV_LIB_DIR = (Resolve-Path target\libmpv).Path
   $env:PATH = "$env:LUMEN_MPV_LIB_DIR;$env:PATH"
   cargo build --release --locked -j 1
-  $version = (cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+  $version = ((cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json).packages | Where-Object name -eq "lumen").version
   .\scripts\package-windows.ps1 -Version $version -Binary target\release\lumen.exe -MpvDir $env:LUMEN_MPV_LIB_DIR -OutDir dist
   python -m pip install --require-hashes -r packaging/windows/requirements.txt
   python scripts/check-windows-package.py dist

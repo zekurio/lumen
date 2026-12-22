@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use image::{ImageReader, Limits};
 use rune::Pixels;
 
-use super::Client;
+use lumen_silo::{Client, Preview};
 
 /// Decoded RGBA kept in RAM: about 300 posters, or a few screens of a large window. A picture
 /// a mounted page draws stays in memory whether or not it is still in here, and one that has
@@ -381,30 +381,6 @@ fn cache_key(base: &str, url: &str) -> String {
     format!("{h1:016x}{h2:016x}")
 }
 
-/// Never persist external presigned URLs or query strings carrying auth/signature parameters.
-fn disk_cacheable(client: &Client, url: &reqwest::Url) -> bool {
-    if !client.same_site(url) {
-        return false;
-    }
-    if let Some(query) = url.query() {
-        let lower = query.to_ascii_lowercase();
-        for forbidden in [
-            "token",
-            "sig",
-            "signature",
-            "expires",
-            "auth",
-            "grant",
-            "key=",
-        ] {
-            if lower.contains(forbidden) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
 struct Pool {
     cache: RwLock<Cache>,
     clock: AtomicU64,
@@ -429,7 +405,7 @@ pub struct Image {
     max_side: u32,
     disk_cache: bool,
     compute_hue: bool,
-    pub(super) tile: Option<super::trickplay::Tile>,
+    tile: Option<Preview>,
 }
 
 impl PartialEq for Image {
@@ -509,7 +485,8 @@ impl Artwork {
     }
 
     /// Signed or expiring images (such as trickplay sheets): RAM-only, no hue scan.
-    pub(super) fn ephemeral_image(&self, url: &str) -> Image {
+    pub fn preview(&self, preview: Preview) -> Image {
+        let url = preview.sheet.address();
         Image {
             pool: Arc::downgrade(&self.0),
             key: url.into(),
@@ -517,7 +494,7 @@ impl Artwork {
             max_side: MAX_SIDE,
             disk_cache: false,
             compute_hue: false,
-            tile: None,
+            tile: Some(preview),
         }
     }
 }
@@ -551,8 +528,8 @@ fn decode_bytes(bytes: Vec<u8>, max_side: u32) -> Option<image::RgbaImage> {
 }
 
 fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<image::RgbaImage> {
-    let url = client.resolve(&request.url).ok()?;
-    let can_cache = request.disk_cache && disk_cacheable(client, &url);
+    let remote = client.artwork(&request.url).ok()?;
+    let can_cache = request.disk_cache && remote.cacheable();
     if can_cache
         && let Some(disk) = disk
         && let Some(cached) = disk.read(client.base(), &request.url)
@@ -560,7 +537,7 @@ fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<
     {
         return Some(decoded);
     }
-    let bytes = client.bytes(url, 12 * 1024 * 1024).ok()?;
+    let bytes = remote.fetch().ok()?;
     if can_cache && let Some(disk) = disk {
         disk.write(client.base(), &request.url, &bytes);
     }
@@ -568,6 +545,9 @@ fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<
 }
 
 impl Image {
+    pub fn sheet_rect(&self, width: f32, height: f32) -> Option<[f32; 4]> {
+        Some(self.tile.as_ref()?.sheet_rect(width, height))
+    }
     /// The same picture, kept no larger than `side` pixels. A card a few hundred points wide
     /// otherwise holds, and uploads, the whole frame a hero needs.
     pub fn at_most(&self, side: u32) -> Self {
@@ -753,14 +733,15 @@ mod tests {
             .write_to(&mut png, image::ImageFormat::Png)
             .unwrap();
         let png = png.into_inner();
-        let server = crate::silo::test_server::Server::new(move |path, _, _| {
+        let server = lumen_silo::test_server::Server::new(move |path, _, _| {
             if path.contains("missing") {
                 (404, Vec::new())
             } else {
                 (200, png.clone())
             }
         });
-        let client = Client::new(&server.url(), crate::silo::id()).unwrap();
+        let client =
+            crate::backend::client(&server.url(), uuid::Uuid::new_v4().to_string()).unwrap();
         let art = Artwork::new(&client);
         let hero = art.image("/still");
         let card = hero.at_most(160);

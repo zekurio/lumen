@@ -11,7 +11,7 @@ ALL = BUILD | {"audit"}
 
 # First match wins. Keep platform exceptions above shared build inputs.
 RULES = [
-    (("Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", "scripts/ci-jobs.py"), ALL),
+    (("Cargo.toml", "crates/*/Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", "scripts/ci-jobs.py"), ALL),
     (("packaging/windows/*", "scripts/*windows.*", "tests/windows-*", "assets/logo/*.ico"), {"windows"}),
     (("packaging/macos/*", "scripts/*macos.*", "tests/macos-*", "assets/logo/lumen-icon-1024.png"), {"macos"}),
     (("scripts/package-linux*.sh", "scripts/package-appimage.sh", "packaging/linux/nfpm.yaml"), {"packaging"}),

@@ -4,10 +4,9 @@ use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::app::{Pairing, Server};
-use crate::backend::SignIn;
-use crate::i18n::tr;
-use crate::model::Profile;
+use crate::SignIn;
+use crate::{Pairing, Server};
+use lumen_catalog::{ImageRef, Profile};
 
 use super::{Client, Error, Result};
 
@@ -156,7 +155,7 @@ impl Client {
                 url: self.base().to_owned(),
                 name: branding.server_name,
                 login_subtitle: branding.login_subtitle,
-                accent: branding.accent_color.as_deref().and_then(rune::hex),
+                accent: branding.accent_color,
             },
             password: providers.password_login
                 || providers.items.iter().any(|p| p.mode == "credentials"),
@@ -181,7 +180,7 @@ impl Client {
         let request: DeviceLogin = self.post(
             &["auth", "device", "start"],
             json!({
-                "device_name": crate::NAME, "device_platform": std::env::consts::OS,
+                "device_name": self.application().name, "device_platform": std::env::consts::OS,
             }),
         )?;
         if request.device_code.is_empty() || request.display().user_code.len() != 8 {
@@ -219,9 +218,9 @@ impl Client {
                     opened: response.opened,
                 })
             }
-            "denied" => Err(Error::Message(tr("server_error.sign_in_declined").into())),
+            "denied" => Err(Error::Rejected(crate::Rejection::SignInDeclined)),
             "consumed" | "canceled" | "expired" => {
-                Err(Error::Message(tr("server_error.code_inactive").into()))
+                Err(Error::Rejected(crate::Rejection::CodeInactive))
             }
             _ => Err(Error::Response),
         }
@@ -243,7 +242,10 @@ impl Client {
             .map(|p| Profile {
                 id: p.id,
                 name: p.name,
-                avatar_url: p.avatar_url.filter(|url| !url.trim().is_empty()),
+                avatar: p
+                    .avatar_url
+                    .filter(|url| !url.trim().is_empty())
+                    .map(ImageRef::new),
                 is_primary: p.is_primary,
                 is_child: p.is_child,
                 has_pin: p.has_pin,
@@ -257,7 +259,7 @@ impl Client {
             .account()
             .post(&["profiles", profile, "verify-pin"], json!({"pin":pin}))?;
         if !response.valid {
-            return Err(Error::Message(tr("server_error.wrong_pin").into()));
+            return Err(Error::Rejected(crate::Rejection::WrongPin));
         }
         let proof = response
             .profile_token
@@ -270,7 +272,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
     use std::{sync::mpsc, time::Duration};
 
     fn request() -> DeviceLogin {
@@ -298,19 +300,19 @@ mod tests {
             ]});
             (200, items.to_string().into_bytes())
         });
-        let client = Client::new(&server.url(), "device".into()).unwrap();
+        let client = Client::for_test(&server.url(), "device".into()).unwrap();
         let profiles = client.profiles().unwrap();
         assert_eq!(
-            profiles[0].avatar_url.as_deref(),
+            profiles[0].avatar.as_ref().map(ImageRef::address),
             Some("/profile-avatars/farm-cow.png")
         );
-        assert_eq!(profiles[1].avatar_url, None);
-        assert_eq!(profiles[2].avatar_url, None);
+        assert_eq!(profiles[1].avatar, None);
+        assert_eq!(profiles[2].avatar, None);
     }
 
     #[test]
     fn only_open_the_activation_page_for_the_code_in_our_window() {
-        let client = Client::new("https://silo.local/", "device".into()).unwrap();
+        let client = Client::for_test("https://silo.local/", "device".into()).unwrap();
         let mut login = request();
         assert_eq!(
             login.link(&client).as_deref(),
@@ -347,7 +349,7 @@ mod tests {
             _ => panic!("unexpected endpoint"),
         }
             });
-        let client = Client::new(&server.url(), "device".into()).unwrap();
+        let client = Client::for_test(&server.url(), "device".into()).unwrap();
         let reply = client.device_status(&request()).unwrap();
         drop(reply);
         received.recv_timeout(Duration::from_secs(5)).unwrap();

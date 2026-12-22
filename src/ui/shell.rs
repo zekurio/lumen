@@ -18,7 +18,8 @@ use crate::theme::{
 
 mod bar;
 mod inbox;
-pub use inbox::Notifications;
+pub use crate::theme::tok::size::margin;
+use inbox::Notifications;
 mod places;
 mod search;
 
@@ -145,6 +146,7 @@ impl Fade {
 /// What the shell keeps between frames. `State::shell` holds one.
 #[derive(Default)]
 pub struct Shell {
+    pub notifications: Notifications,
     pub(super) card: Option<super::screens::cards::Selection>,
     /// The page under a clear bar has scrolled its hero away, so the bar is solid.
     pub scrolled: bool,
@@ -236,15 +238,6 @@ pub const HEADER_HEIGHT: f32 = size::HEADER;
 
 /// The key of the element that scrolls a page the shell scrolls.
 pub const SCROLL_KEY: &str = "page-scroll";
-
-/// The page margin for a window this wide: 32, or 24 below 960.
-pub fn margin(window_width: f32) -> f32 {
-    if window_width < size::COMPACT_BELOW {
-        size::MARGIN_COMPACT
-    } else {
-        size::MARGIN
-    }
-}
 
 /// The header's scenes: every look and every menu, over a sample page.
 #[cfg(any(debug_assertions, test))]

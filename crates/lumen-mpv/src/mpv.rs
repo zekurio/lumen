@@ -10,8 +10,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{self, NonNull};
 
-use crate::backend::playback::{Media, SubtitleSource};
-use crate::i18n::tr;
+use lumen_media::{Media, SubtitleSource};
 use render::{Renderer, Target};
 use rune::NativeSurface;
 
@@ -121,9 +120,34 @@ pub fn keeps_hdr() -> bool {
 }
 
 /// Draws every video of this process on the CPU, to compare it with the GPU.
-#[cfg(any(all(debug_assertions, not(windows)), all(test, target_os = "linux")))]
+#[cfg(not(windows))]
 pub fn draw_on_cpu() {
     gpu::give_up("as asked");
+}
+
+/// Decoder failures that the desktop can explain in the active language.
+#[derive(Debug)]
+pub enum Error {
+    Native(String),
+    DolbyVision,
+    AudioMissing,
+    SubtitleMissing,
+    AudioDisconnected,
+    EngineStopped,
+    File,
+    Renderer,
+}
+
+impl From<String> for Error {
+    fn from(reason: String) -> Self {
+        Self::Native(reason)
+    }
+}
+
+impl From<&str> for Error {
+    fn from(reason: &str) -> Self {
+        Self::Native(reason.to_owned())
+    }
 }
 
 pub struct Mpv {
@@ -136,7 +160,7 @@ pub enum Event {
     Loaded,
     Restart,
     End,
-    Failed(String),
+    Failed(Error),
 }
 
 impl Mpv {
@@ -188,7 +212,7 @@ impl Mpv {
         {
             mpv.option(c"tls-ca-file", &cstring(path)?)?;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         mpv.option(c"ao", c"null")?;
         // SAFETY: exclusively owned live handle, initialized once.
         check(unsafe { mpv_initialize(mpv.core.as_ptr()) })?;
@@ -265,7 +289,7 @@ impl Mpv {
         check(unsafe { mpv_command(self.core.as_ptr(), args.as_ptr()) })
     }
 
-    pub fn open(media: &Media, surface: NativeSurface, generation: u64) -> Result<Self, String> {
+    pub fn open(media: &Media, surface: NativeSurface, generation: u64) -> Result<Self, Error> {
         if !matches!(media.url.scheme(), "http" | "https") {
             return Err("Expected a web stream.".into());
         }
@@ -313,9 +337,9 @@ impl Mpv {
         if !filters.is_empty() {
             mpv.set(c"vf", &filters.join(",")).map_err(|why| {
                 if dolby_vision {
-                    tr("player_error.dolby_vision").into()
+                    Error::DolbyVision
                 } else {
-                    why
+                    Error::Native(why)
                 }
             })?;
         }
@@ -323,14 +347,14 @@ impl Mpv {
         Ok(mpv)
     }
 
-    fn attach(&mut self, surface: NativeSurface, generation: u64, gpu: bool) -> Result<(), String> {
+    fn attach(&mut self, surface: NativeSurface, generation: u64, gpu: bool) -> Result<(), Error> {
         self.renderer = Some(Renderer::start(self.core, surface, generation, gpu)?);
         Ok(())
     }
 
     /// After file-loaded, bind exact tracks before unpausing. A packaged
     /// delivery already contains the server-selected audio as its only track.
-    pub fn tracks(&self, media: &Media) -> Result<(), String> {
+    pub fn tracks(&self, media: &Media) -> Result<(), Error> {
         let count = self
             .number(c"track-list/count")
             .unwrap_or(0.)
@@ -360,10 +384,7 @@ impl Mpv {
         }
         if !audio.is_empty() || media.audio != 0 {
             let i = if media.original { media.audio } else { 0 };
-            self.set(
-                c"aid",
-                audio.get(i).ok_or(tr("player_error.audio_missing"))?,
-            )?;
+            self.set(c"aid", audio.get(i).ok_or(Error::AudioMissing)?)?;
         }
         // sub-auto is disabled. Release earlier in-memory sidecars before
         // applying the replacement, including their timeline correction.
@@ -371,17 +392,16 @@ impl Mpv {
             self.command(&["sub-remove", &id])?;
         }
         self.set(c"sub-delay", "0")?;
-        match &media.subtitle {
+        Ok(match &media.subtitle {
             SubtitleSource::None => self.set(c"sid", "no"),
-            SubtitleSource::Embedded(_) => self.set(
-                c"sid",
-                &embedded.ok_or(tr("player_error.subtitle_missing"))?,
-            ),
+            SubtitleSource::Embedded(_) => {
+                self.set(c"sid", &embedded.ok_or(Error::SubtitleMissing)?)
+            }
             SubtitleSource::Text { content, delay } => {
                 self.command(&["sub-add", &format!("memory://{content}"), "select", "Silo"])?;
                 self.set(c"sub-delay", &delay.to_string())
             }
-        }
+        }?)
     }
 
     /// Query the audio backends mpv can actually use on this machine.
@@ -407,11 +427,11 @@ impl Mpv {
             .collect()
     }
 
-    pub fn select_output(&self, device: &str) -> Result<(), String> {
+    pub fn select_output(&self, device: &str) -> Result<(), Error> {
         if !self.outputs().iter().any(|(id, _)| id == device) {
-            return Err(tr("player_error.audio_disconnected").into());
+            return Err(Error::AudioDisconnected);
         }
-        self.set(c"audio-device", device)
+        Ok(self.set(c"audio-device", device)?)
     }
 
     pub fn pause(&self, paused: bool) -> Result<(), String> {
@@ -426,7 +446,7 @@ impl Mpv {
     pub fn speed(&self, speed: f32) -> Result<(), String> {
         self.set(c"speed", &speed.clamp(0.25, 4.).to_string())
     }
-    pub fn subtitle_style(&self, style: &crate::player::SubtitleStyle) -> Result<(), String> {
+    pub fn subtitle_style(&self, style: &lumen_media::SubtitleStyle) -> Result<(), String> {
         let color = match style.color.as_str() {
             "yellow" => "#FFFF00",
             "cyan" => "#00FFFF",
@@ -468,7 +488,7 @@ impl Mpv {
             let event = unsafe { &*mpv_wait_event(self.core.as_ptr(), 0.) };
             match event.id {
                 0 => return None,
-                1 => return Some(Event::Failed(tr("player_error.engine_stopped").into())),
+                1 => return Some(Event::Failed(Error::EngineStopped)),
                 7 if !event.data.is_null() => {
                     // SAFETY: MPV_EVENT_END_FILE data begins with the repr(C)
                     // reason and error fields. Its lifetime is that of event.
@@ -479,7 +499,8 @@ impl Mpv {
                             return Some(Event::Failed(
                                 check(end.error)
                                     .err()
-                                    .unwrap_or_else(|| tr("player_error.file").into()),
+                                    .map(Error::Native)
+                                    .unwrap_or(Error::File),
                             ));
                         }
                         _ => {}
@@ -552,7 +573,6 @@ impl Mpv {
         Some(peak.filter(|n| *n > 0.).unwrap_or(1000.) as f32)
     }
 
-    #[cfg(any(test, all(debug_assertions, not(windows))))]
     pub fn frames(&self) -> u64 {
         self.renderer.as_ref().map_or(0, Renderer::frames)
     }
@@ -597,7 +617,7 @@ mod tests {
     #[test]
     fn subtitle_style_reaches_the_decoder() {
         let mpv = Mpv::new().unwrap();
-        mpv.subtitle_style(&crate::player::SubtitleStyle {
+        mpv.subtitle_style(&lumen_media::SubtitleStyle {
             font: "serif".into(),
             color: "yellow".into(),
             edge: "box".into(),
@@ -696,7 +716,7 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
                     loaded = true;
                     mpv.pause(false).unwrap();
                 }
-                Event::Failed(why) => panic!("decoder failed: {why}"),
+                Event::Failed(why) => panic!("decoder failed: {why:?}"),
                 _ => {}
             }
         }

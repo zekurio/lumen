@@ -6,6 +6,8 @@
 
 use rune::{Color, oklch};
 
+mod appearance;
+pub use appearance::{Appearance, ThemeChoice};
 pub mod file;
 
 /// Match the black bars encoded in video, independent of the theme.
@@ -44,6 +46,15 @@ pub mod tok {
     }
 
     pub mod size {
+        /// The page margin for a window this wide: 32, or 24 below 960.
+        pub fn margin(window_width: f32) -> f32 {
+            page_margin(window_width < COMPACT_BELOW)
+        }
+
+        pub fn page_margin(compact: bool) -> f32 {
+            if compact { MARGIN_COMPACT } else { MARGIN }
+        }
+
         /// Control heights.
         pub const CONTROL_SM: f32 = 28.0;
         pub const CONTROL: f32 = 32.0;

@@ -35,6 +35,8 @@ pub struct Screens {
     pub settings: settings::Screen,
     pub signin: signin::Screen,
     pub watch: watch::Screen,
+    /// File searches and editable input stay separate from the cloned playback snapshot.
+    pub subtitles: watch::Finder,
 }
 
 /// The page the route names.

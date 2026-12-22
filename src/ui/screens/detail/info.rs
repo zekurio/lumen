@@ -1,6 +1,7 @@
 //! Keep the synopsis readable. Wide windows can put billing beside the
 //! synopsis, while compact windows stack the file below both.
 
+use crate::model::{AudioTrackText, CatalogText, MediaVersionText};
 use rune::{El, TextStyle, col, el, icon, memo, row, spacer, text};
 
 use super::Target;

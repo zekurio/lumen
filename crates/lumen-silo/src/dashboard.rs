@@ -154,7 +154,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
     use serde_json::json;
 
     #[test]
@@ -189,7 +189,7 @@ mod tests {
                 };
                 (200, serde_json::to_vec(&body).unwrap())
             });
-            let client = Client::new(&server.url(), "device".into())
+            let client = Client::for_test(&server.url(), "device".into())
                 .unwrap()
                 .as_profile("primary", None);
             let data = client.dashboard().unwrap();

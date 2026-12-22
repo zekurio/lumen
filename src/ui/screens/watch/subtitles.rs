@@ -5,6 +5,7 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 
 use super::{NARROW_BELOW, routed};
 use crate::app::{State, online};
+use crate::backend::ErrorMessage;
 use crate::backend::{Candidate, Error, SearchResults, playback::Replan};
 use crate::i18n::{tr, trf};
 use crate::model::{Id, format::language};
@@ -60,7 +61,7 @@ fn file(s: &State) -> Option<Id> {
 }
 
 pub(super) fn check_providers(s: &mut State) {
-    let finder = &mut s.online.subtitles;
+    let finder = &mut s.screens.subtitles;
     if finder.available.is_some() {
         return;
     }
@@ -72,11 +73,11 @@ pub(super) fn check_providers(s: &mut State) {
     s.jobs.run(
         move || client.subtitle_providers(),
         move |s, result, tx| {
-            if s.online.subtitles.generation != generation {
+            if s.screens.subtitles.generation != generation {
                 return;
             }
             match result {
-                Ok(available) => s.online.subtitles.available = Some(available),
+                Ok(available) => s.screens.subtitles.available = Some(available),
                 Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
                 Err(_) => {}
             }
@@ -85,7 +86,7 @@ pub(super) fn check_providers(s: &mut State) {
 }
 
 pub(super) fn open(s: &mut State) {
-    let finder = &mut s.online.subtitles;
+    let finder = &mut s.screens.subtitles;
     if !finder.available() {
         return;
     }
@@ -101,14 +102,14 @@ pub(super) fn open(s: &mut State) {
 }
 
 pub(super) fn dismiss(s: &mut State) {
-    s.online.subtitles.open = false;
+    s.screens.subtitles.open = false;
 }
 
 fn search(s: &mut State, _: &mut Tx) {
     let (Some(client), Some(file)) = (s.client.clone(), file(s)) else {
         return;
     };
-    let finder = &mut s.online.subtitles;
+    let finder = &mut s.screens.subtitles;
     let language = finder.language.text.trim().to_owned();
     if language.is_empty() || finder.searching || finder.downloading.is_some() || !finder.open {
         return;
@@ -120,7 +121,7 @@ fn search(s: &mut State, _: &mut Tx) {
     s.jobs.run(
         move || client.find_subtitles(&file, &language),
         move |s, result, tx| {
-            let finder = &mut s.online.subtitles;
+            let finder = &mut s.screens.subtitles;
             if finder.generation != generation {
                 return;
             }
@@ -141,7 +142,7 @@ fn download(s: &mut State, index: usize) {
     let (Some(client), Some(target)) = (s.client.clone(), file(s)) else {
         return;
     };
-    let finder = &mut s.online.subtitles;
+    let finder = &mut s.screens.subtitles;
     if !finder.open || finder.downloading.is_some() {
         return;
     }
@@ -160,10 +161,10 @@ fn download(s: &mut State, index: usize) {
     s.jobs.run(
         move || client.download_subtitle(&request, &chosen),
         move |s, result, tx| {
-            if generation != s.online.subtitles.generation || file(s).as_ref() != Some(&target) {
+            if generation != s.screens.subtitles.generation || file(s).as_ref() != Some(&target) {
                 return;
             }
-            let finder = &mut s.online.subtitles;
+            let finder = &mut s.screens.subtitles;
             finder.downloading = None;
             match result {
                 Ok(id) => {
@@ -246,7 +247,7 @@ fn result_row(t: &Theme, found: &Candidate, index: usize, active: Option<usize>)
 }
 
 pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
-    let finder = &s.online.subtitles;
+    let finder = &s.screens.subtitles;
     let busy = finder.searching || finder.downloading.is_some();
     let header = row()
         .w_full()
@@ -276,14 +277,14 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
                 "subtitle-language",
                 tr("subtitle_search.code"),
                 &finder.language,
-                |s| &mut s.online.subtitles.language,
+                |s| &mut s.screens.subtitles.language,
             )
             .placeholder(tr("subtitle_search.code_hint"))
             .disabled(busy)
             .on_submit(search)
             .on_change(|s, _| {
-                s.online.subtitles.message = None;
-                s.online.subtitles.results = None;
+                s.screens.subtitles.message = None;
+                s.screens.subtitles.results = None;
             })
             .build(t),
         )
@@ -368,7 +369,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
 
 #[cfg(any(debug_assertions, test))]
 pub(super) fn example(s: &mut State) {
-    s.online.subtitles.available = Some(true);
+    s.screens.subtitles.available = Some(true);
     open(s);
     let rows = [
         "The Breakwater",
@@ -387,7 +388,7 @@ pub(super) fn example(s: &mut State) {
             .unwrap()
         })
         .collect();
-    s.online.subtitles.results = Some(SearchResults {
+    s.screens.subtitles.results = Some(SearchResults {
         results,
         warnings: Vec::new(),
     });

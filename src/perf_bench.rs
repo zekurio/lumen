@@ -16,11 +16,11 @@ use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
 use crate::app::{self, Route, State};
+use crate::backend::Artwork;
 use crate::model::{
     CastCredit, Catalog, CrewCredit, Date, Item, Kind, Library, LibraryKind, MediaVersion, Profile,
     Rating, Section, SectionType, SortBy, SortOrder, VideoRange,
 };
-use crate::silo::{Artwork, Client};
 use crate::ui;
 
 const SIZE: (f32, f32) = (1280.0, 720.0);
@@ -351,7 +351,7 @@ fn large_catalog() -> Catalog {
         Profile {
             id: "prof-1".into(),
             name: "Lena".into(),
-            avatar_url: None,
+            avatar: None,
             hue: 45.0,
             is_primary: true,
             is_child: false,
@@ -360,7 +360,7 @@ fn large_catalog() -> Catalog {
         Profile {
             id: "prof-2".into(),
             name: "Guest".into(),
-            avatar_url: None,
+            avatar: None,
             hue: 210.0,
             is_primary: false,
             is_child: false,
@@ -707,7 +707,7 @@ fn bench_artwork() -> ArtworkBench {
     let server = ConcurrentServer::new(Duration::from_millis(12), move |_path| {
         (200, (*png_clone).clone())
     });
-    let client = Client::new(&server.url(), "bench-device".into())
+    let client = crate::backend::client(&server.url(), "bench-device".into())
         .unwrap()
         .as_profile("bench-profile", None);
 
@@ -758,7 +758,7 @@ fn bench_artwork() -> ArtworkBench {
     // (exceeds baseline 384 entry cap!)
     let fast_png = png.clone();
     let fast_server = ConcurrentServer::new(Duration::ZERO, move |_| (200, (*fast_png).clone()));
-    let fast_client = Client::new(&fast_server.url(), "bench-device".into())
+    let fast_client = crate::backend::client(&fast_server.url(), "bench-device".into())
         .unwrap()
         .as_profile("bench-profile", None);
     let big_art = Artwork::new(&fast_client);
@@ -901,14 +901,13 @@ fn bench_network() -> NetworkBench {
         (200, serde_json::to_vec(&body).unwrap())
     });
 
-    let client = Client::new(&server.url(), "bench-device".into())
+    let client = crate::backend::client(&server.url(), "bench-device".into())
         .unwrap()
         .as_profile("bench-profile", None);
-    let art = Artwork::new(&client);
 
     // 1. First Home load (first paint + remaining shelves)
     let t0 = Instant::now();
-    let home = client.home(&art).unwrap();
+    let home = client.home().unwrap();
     let home_first_ms = t0.elapsed().as_secs_f64() * 1000.0;
     if let Some(rem) = home.remaining {
         let _ = rem.load().unwrap();
@@ -917,7 +916,7 @@ fn bench_network() -> NetworkBench {
 
     // 2. Home refresh (complete load on warm client)
     let t0 = Instant::now();
-    let home2 = client.home(&art).unwrap();
+    let home2 = client.home().unwrap();
     if let Some(rem) = home2.remaining {
         let _ = rem.load().unwrap();
     }
@@ -925,7 +924,7 @@ fn bench_network() -> NetworkBench {
 
     // 3. Detail series load
     let t0 = Instant::now();
-    let items = client.detail(&art, "show-1", "series").unwrap();
+    let items = client.detail("show-1", "series").unwrap();
     assert_eq!(items.len(), 4);
     let detail_series_ms = t0.elapsed().as_secs_f64() * 1000.0;
 

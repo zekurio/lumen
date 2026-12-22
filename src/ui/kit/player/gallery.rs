@@ -100,7 +100,7 @@ pub(super) fn setup(s: &mut State) {
 
 /// The demo's handler: the controls and the sample playback follow every action, and the log
 /// keeps them in order for the tests.
-pub(super) fn demo_on() -> OnAction {
+pub(super) fn demo_on() -> OnAction<State> {
     on_action(|s: &mut State, a: Action, _| {
         if let Some(c) = s.scratch.get_mut::<Chrome>(CHROME) {
             c.apply(&a);
@@ -114,12 +114,12 @@ pub(super) fn demo_on() -> OnAction {
     })
 }
 
-fn noop() -> OnAction {
+fn noop() -> OnAction<State> {
     on_action(|_, _, _| {})
 }
 
 /// A picture with the chrome over it.
-fn stage(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction) -> El {
+fn stage(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction<State>) -> El {
     el().size(w, h)
         .radius(radius::R2)
         .clip_rounded(radius::R2)

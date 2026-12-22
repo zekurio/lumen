@@ -10,7 +10,7 @@ use rune::{
 };
 
 use super::{Lens, keycap, surface};
-use crate::app::State;
+
 use crate::theme::{
     Theme,
     tok::{motion, radius, space},
@@ -336,18 +336,18 @@ impl<'a> Menu<'a> {
     /// The menu drawn open, with `highlight` highlighted, and without behaviour. For still
     /// renders and the gallery.
     pub fn surface(&self, t: &Theme, highlight: Option<usize>) -> El {
-        self.draw(t, highlight, None)
+        self.draw::<()>(t, highlight, None)
     }
 
     /// The open menu as an overlay next to its anchor, or `None` while it is closed. Put it in
     /// the overlay layer at the end of the root view. `lens` finds the [`Open`] in the state,
     /// and `on_pick` receives the id of the chosen item after the menu closes.
-    pub fn build(
+    pub fn build<S: 'static>(
         self,
         t: &Theme,
         open: &Open,
-        lens: Lens<Open>,
-        on_pick: impl Fn(&mut State, &str, &mut Tx) + 'static,
+        lens: Lens<S, Open>,
+        on_pick: impl Fn(&mut S, &str, &mut Tx) + 'static,
     ) -> Option<El> {
         if !open.is(self.key) {
             return None;
@@ -361,9 +361,9 @@ impl<'a> Menu<'a> {
         let keys = wiring.clone();
         let surface = self
             .draw(t, open.highlight, Some(&wiring))
-            .modal(true, move |s: &mut State| lens(s).close())
+            .modal(true, move |s: &mut S| lens(s).close())
             .focus_return(self.anchor)
-            .on_key_preview(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx))
+            .on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx))
             .transition_motion(motion::SNAP, motion::SNAP);
         let gap = space::S1 + 2.0;
         // The `_fit` forms keep the menu inside the window: it goes to the side with more room
@@ -378,7 +378,12 @@ impl<'a> Menu<'a> {
         })
     }
 
-    fn draw(&self, t: &Theme, highlight: Option<usize>, wiring: Option<&Wiring>) -> El {
+    fn draw<S: 'static>(
+        &self,
+        t: &Theme,
+        highlight: Option<usize>,
+        wiring: Option<&Wiring<S>>,
+    ) -> El {
         let look = look(t, self.on_art);
         // Every item keeps a column for an icon or check when any item has one.
         let slot = self
@@ -430,7 +435,7 @@ impl<'a> Menu<'a> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn item(
+    fn item<S: 'static>(
         &self,
         t: &Theme,
         look: &Look,
@@ -438,7 +443,7 @@ impl<'a> Menu<'a> {
         index: usize,
         lit: bool,
         slot: bool,
-        wiring: Option<&Wiring>,
+        wiring: Option<&Wiring<S>>,
     ) -> El {
         let on = item.checked == Some(true);
         let (ink, glyph) = if item.disabled {
@@ -539,8 +544,8 @@ impl<'a> Menu<'a> {
             .no_focus_ring()
             .hover_fill(look.hover)
             .hover_motion(motion::SNAP, motion::SNAP)
-            .on_hover(move |s: &mut State| hover(s).highlight = Some(index))
-            .on_press(move |s: &mut State, tx: &mut Tx| pick.pick(s, &id, tx));
+            .on_hover(move |s: &mut S| hover(s).highlight = Some(index))
+            .on_press(move |s: &mut S, tx: &mut Tx| pick.pick(s, &id, tx));
         if lit {
             el = el.autofocus();
         }
@@ -553,24 +558,33 @@ fn el_spacer(w: f32) -> El {
 }
 
 /// The handler that receives the chosen item's id.
-type Pick = dyn Fn(&mut State, &str, &mut Tx);
+type Pick<S> = dyn Fn(&mut S, &str, &mut Tx);
 
 /// What the open menu's handlers share.
-#[derive(Clone)]
-struct Wiring {
+struct Wiring<S> {
     menu: String,
-    lens: Lens<Open>,
+    lens: Lens<S, Open>,
     entries: Rc<Vec<Entry>>,
-    pick: Rc<Pick>,
+    pick: Rc<Pick<S>>,
 }
 
-impl Wiring {
-    fn pick(&self, s: &mut State, id: &str, tx: &mut Tx) {
+impl<S> Clone for Wiring<S> {
+    fn clone(&self) -> Self {
+        Self {
+            menu: self.menu.clone(),
+            lens: self.lens,
+            entries: self.entries.clone(),
+            pick: self.pick.clone(),
+        }
+    }
+}
+impl<S> Wiring<S> {
+    fn pick(&self, s: &mut S, id: &str, tx: &mut Tx) {
         (self.lens)(s).close();
         (self.pick)(s, id, tx);
     }
 
-    fn highlight(&self, s: &mut State, to: Option<usize>, tx: &mut Tx) -> bool {
+    fn highlight(&self, s: &mut S, to: Option<usize>, tx: &mut Tx) -> bool {
         let Some(i) = to else {
             return true;
         };
@@ -581,7 +595,7 @@ impl Wiring {
         true
     }
 
-    fn key(&self, s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    fn key(&self, s: &mut S, ev: &KeyEvent, tx: &mut Tx) -> bool {
         if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
             return false;
         }
@@ -604,7 +618,7 @@ impl Wiring {
         }
     }
 
-    fn activate(&self, s: &mut State, at: Option<usize>, tx: &mut Tx) -> bool {
+    fn activate(&self, s: &mut S, at: Option<usize>, tx: &mut Tx) -> bool {
         if let Some(item) = at.and_then(|i| self.entries.get(i)?.enabled_item()) {
             let id = item.id.clone();
             self.pick(s, &id, tx);

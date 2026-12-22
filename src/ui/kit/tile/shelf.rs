@@ -81,7 +81,7 @@ impl Shelf {
     /// long row does not invalidate its tiles on every frame.
     pub fn directions(cx: &Cx<State>, first: &str, count: usize, tile_w: f32) -> (bool, bool) {
         let width = cx.window_width();
-        let margin = crate::ui::shell::margin(width);
+        let margin = size::margin(width);
         let gap = if width < size::COMPACT_BELOW {
             space::S3
         } else {
@@ -104,11 +104,7 @@ impl Shelf {
     }
 
     pub fn build(self, t: &Theme) -> El {
-        let margin = if self.compact {
-            size::MARGIN_COMPACT
-        } else {
-            size::MARGIN
-        };
+        let margin = size::page_margin(self.compact);
         let (gap, head_gap, head_font) = if self.compact {
             (space::S3, space::S2, font::HEAD_M)
         } else {
