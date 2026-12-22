@@ -9,8 +9,9 @@ virtual pointer. Build the test binary first and pass it in:
     nix develop -c nix shell nixpkgs#sway-unwrapped -c \\
         python3 scripts/bench-live.py target/release/deps/lumen-<hash> --page home
 
-`--hz` and `--size` set the virtual display. `--rest` waits at the end and measures again, since
-Rune gives memory back after ten idle seconds.
+`--input` picks a mouse wheel, a touchpad (`finger`) or a touchpad moving across a shelf
+(`sideways`). `--hz` and `--size` set the virtual display. `--rest` waits at the end and
+measures again, since Rune gives memory back after ten idle seconds.
 """
 
 import argparse
@@ -77,14 +78,14 @@ class Pointer:
         self.send(5, 7, struct.pack("<IIii", self.now(), 0, n * 15 * 256, n))
         self.send(5, 4)
 
-    def finger(self, units):
+    def finger(self, units, axis=0):
         self.send(5, 5, struct.pack("<I", 1))
-        self.send(5, 3, struct.pack("<IIi", self.now(), 0, int(units * 256)))
+        self.send(5, 3, struct.pack("<IIi", self.now(), axis, int(units * 256)))
         self.send(5, 4)
 
-    def lift(self):
+    def lift(self, axis=0):
         self.send(5, 5, struct.pack("<I", 1))
-        self.send(5, 6, struct.pack("<II", self.now(), 0))
+        self.send(5, 6, struct.pack("<II", self.now(), axis))
         self.send(5, 4)
 
 
@@ -126,7 +127,7 @@ def main():
     ap.add_argument("--page", default="home", choices=["home", "library", "detail"])
     ap.add_argument("--hz", type=int, default=280)
     ap.add_argument("--size", default="2560x1440")
-    ap.add_argument("--input", default="wheel", choices=["wheel", "finger", "none"])
+    ap.add_argument("--input", default="wheel", choices=["wheel", "finger", "sideways", "none"])
     ap.add_argument("--rest", type=float, default=0)
     ap.add_argument("--log", help="keep the frame log here")
     ap.add_argument("--shot", help="write a screenshot after scrolling (needs grim)")
@@ -167,7 +168,12 @@ def main():
             LUMEN_BENCH_PAGE=args.page,
             LUMEN_THEME="Kornblume",
             LUMEN_MODE="dark",
+            # As `mpv::prepare_process` does in the app. The test harness has threads already, so
+            # it cannot.
+            RUNE_SCROLL_PIXEL_SNAP=os.environ.get("RUNE_SCROLL_PIXEL_SNAP", "1"),
             HOME=str(tmp / "home"),
+            # Test builds only keep artwork on disk when they are told where.
+            XDG_CACHE_HOME=str(tmp / "cache"),
         )
         app = subprocess.Popen(
             [args.binary, "perf_bench::live::window", "--exact", "--ignored", "--nocapture", "--test-threads=1"],
@@ -194,14 +200,15 @@ def main():
                         pointer.notch(direction)
                         time.sleep(0.07)
                     time.sleep(0.4)
-        elif args.input == "finger":
+        elif args.input in ("finger", "sideways"):
+            axis = int(args.input == "sideways")
             for _ in range(3):
                 for direction in (1, -1):
                     for _ in range(5):
                         for step in range(40):
-                            pointer.finger(direction * 14 * (1 - abs(step - 20) / 22))
+                            pointer.finger(direction * 14 * (1 - abs(step - 20) / 22), axis)
                             time.sleep(0.007)
-                        pointer.lift()
+                        pointer.lift(axis)
                         time.sleep(0.3)
         stop = time.monotonic_ns()
         used = cpu_seconds(app.pid) - cpu

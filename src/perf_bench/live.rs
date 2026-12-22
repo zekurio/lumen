@@ -59,6 +59,7 @@ pub(super) fn pictured_catalog() -> (Catalog, Artwork, ConcurrentServer) {
 #[test]
 #[ignore = "opens a window; run it through scripts/bench-live.py"]
 fn window() {
+    crate::mpv::prepare_process();
     let (catalog, art, _server) = pictured_catalog();
     let route = match std::env::var("LUMEN_BENCH_PAGE").as_deref() {
         Ok("library") => Route::Library("lib-movies".into()),

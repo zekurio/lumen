@@ -11,7 +11,7 @@ mod mark;
 mod row;
 mod shelf;
 
-pub use artwork::{Pose, Shape, Tile, card, on_hover, play_button};
+pub use artwork::{Pose, Shape, Tile, card, more_button, on_hover, play_button};
 pub use grid::{COL_GAP, POSTER_W, ROW_GAP, columns, grid, settled, virtual_grid};
 pub use mark::Mark;
 pub use row::{Lead, ListRow, folded, rows};
@@ -90,6 +90,8 @@ mod gallery {
             noted(
                 t,
                 poster("Glashaus")
+                    .reveal(play_button(t, false))
+                    .more("tile-hover-art".to_owned(), more_button(t))
                     .pose(Pose::Hovered)
                     .caption(false)
                     .build(t)

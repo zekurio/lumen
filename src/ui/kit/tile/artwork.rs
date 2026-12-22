@@ -53,6 +53,8 @@ pub enum Pose {
 const INSET: f32 = 8.;
 /// The hover ring's width, outside the artwork.
 const RING: f32 = 1.0;
+/// The play button in the middle of the artwork.
+const PLAY: f32 = 44.;
 
 enum Caption {
     Below,
@@ -206,20 +208,18 @@ impl Tile {
         } else {
             self.picture.clone().lettered_low()
         };
-        let mut frame = el()
-            .size(w, h)
+        let mut frame = picture
+            .el(t, w, h)
             .radius(radius::R3)
-            .fill(t.surface_2)
             .clip_rounded(radius::R3)
-            .a11y_hidden()
-            .child(picture.el(t, w, h).a11y_hidden());
+            .a11y_hidden();
 
         let (anchor, more) = self.more.unzip();
         if let Some(key) = anchor {
             frame = frame.key(key);
         }
         if self.reveal.is_some() || more.is_some() {
-            frame = frame.child(reveal(t, w, h, hovered, self.reveal, more));
+            frame = frame.children(reveal(t, w, h, hovered, self.reveal, more));
         }
         if let Some(p) = self.progress {
             frame = frame.child(
@@ -263,7 +263,6 @@ impl Tile {
             ring
         } else {
             ring.group_opacity(0.0, 1.0)
-                .group_motion(motion::SETTLE, motion::SETTLE)
         };
 
         let mut art = el()
@@ -277,7 +276,6 @@ impl Tile {
             art.scale(1.012)
         } else {
             art.group_scale(1.012)
-                .group_motion(motion::SETTLE, motion::SETTLE)
         };
         if self.pose == Pose::Focused {
             art = art.outline(2.0, 2.0, t.accent_text);
@@ -289,11 +287,14 @@ impl Tile {
             .label(label)
             .focusable(true)
             .hover_group_pointer()
+            .hover_motion(motion::SETTLE, motion::SETTLE)
             .press_scale(0.98)
             .child(art);
         match self.caption {
-            Caption::Below => tile.child(caption::caption(t, &self.title, self.meta.as_deref(), w)),
-            Caption::Queue(status) => tile.child(caption::queue(
+            Caption::Below => {
+                tile.children(caption::caption(t, &self.title, self.meta.as_deref(), w))
+            }
+            Caption::Queue(status) => tile.children(caption::queue(
                 t,
                 &self.title,
                 self.meta.as_deref(),
@@ -332,22 +333,44 @@ pub fn over_art_badge(t: &Theme, label: &str) -> El {
 /// The play affordance inside a larger press target. The target still
 /// handles keyboard focus and the rest of the artwork opens the item.
 pub fn play_button(t: &Theme, small: bool) -> El {
-    let (side, glyph) = if small { (36., 20.) } else { (44., 22.) };
-    row()
-        .size(side, side)
-        .center()
+    let (glyph, side) = if small {
+        (&icons::PLAY_36, 36.)
+    } else {
+        (&icons::PLAY_44, PLAY)
+    };
+    icon(glyph, side)
+        .color(t.on_accent)
         .radius(radius::FULL)
         .fill(t.accent)
         .shadow(2., 8., t.ink.alpha(0.35))
         .hover_scale(1.08)
         .press_scale(0.96)
         .hover_motion(motion::SNAP, motion::SNAP)
-        .child(icon(&icons::PLAY, glyph).color(t.on_accent))
+}
+
+/// Opens the other actions, in the corner of the artwork.
+pub fn more_button(t: &Theme) -> El {
+    icon(&icons::MORE_34, 34.)
+        .color(t.on_ink)
+        .radius(radius::R3)
+        .fill(t.ink.alpha(0.64))
+        .hover_fill(t.ink.alpha(0.90))
+        .hover_motion(motion::SNAP, motion::SNAP)
 }
 
 /// The artwork stays visible behind both controls. Only the buttons
 /// themselves act on a press. The rest falls through to the tile.
-fn reveal(t: &Theme, w: f32, h: f32, shown: bool, play: Option<El>, more: Option<El>) -> El {
+///
+/// These fade with the tile's own hover. A curve of their own, `group_motion`, would have Rune
+/// look at every tile on the page in every frame of a scroll.
+fn reveal(
+    t: &Theme,
+    w: f32,
+    h: f32,
+    shown: bool,
+    play: Option<El>,
+    more: Option<El>,
+) -> impl Iterator<Item = El> {
     let shade = el()
         .absolute(0., 0.)
         .size(w, h)
@@ -360,26 +383,12 @@ fn reveal(t: &Theme, w: f32, h: f32, shown: bool, play: Option<El>, more: Option
             ],
         )
         .a11y_hidden();
-    let controls = el()
-        .absolute(0., 0.)
-        .size(w, h)
-        .center()
-        .children(play)
-        .children(more.map(|b| b.absolute(w - 46., h - 48.)));
-    let (shade, controls) = if shown {
-        (shade, controls)
-    } else {
-        (
-            shade
-                .group_opacity(0., 1.)
-                .group_motion(motion::SNAP, motion::SNAP),
-            on_hover(controls),
-        )
-    };
-    el().absolute(0., 0.)
-        .size(w, h)
-        .child(shade)
-        .child(controls)
+    let play = play.map(|b| b.absolute((w - PLAY) / 2., (h - PLAY) / 2.));
+    let more = more.map(|b| b.absolute(w - 46., h - 48.));
+    std::iter::once(shade)
+        .chain(play)
+        .chain(more)
+        .map(move |el| if shown { el } else { el.group_opacity(0., 1.) })
 }
 
 /// Shows `el` while its hover group is hovered, with no fade. Fading something with children

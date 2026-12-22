@@ -476,9 +476,7 @@ impl Artwork {
                             let _ = request.hue.set(hue);
                             pool.changed.store(true, Ordering::Release);
                         }
-                        request
-                            .pixels
-                            .replace(image.width(), image.height(), image.into_raw());
+                        publish(&request.pixels, image);
                     }
                 }
             });
@@ -522,6 +520,17 @@ impl Artwork {
             tile: None,
         }
     }
+}
+
+/// Shows a decoded picture. Rune uploads an ordinary one again each time it scrolls back into
+/// view. One that lives on the GPU stays there until the space is needed, and Rune then takes
+/// it back from the copy kept here, so nothing is decoded twice.
+fn publish(pixels: &Pixels, image: image::RgbaImage) {
+    let (w, h) = image.dimensions();
+    let rgba: Arc<[u8]> = image.into_raw().into();
+    let kept = rgba.clone();
+    pixels.on_reload(move |pixels| pixels.set_shared_gpu_only(w, h, kept.clone()));
+    pixels.set_shared_gpu_only(w, h, rgba);
 }
 
 fn decode_bytes(bytes: Vec<u8>, max_side: u32) -> Option<image::RgbaImage> {

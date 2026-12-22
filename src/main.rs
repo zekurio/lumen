@@ -72,6 +72,7 @@ fn scenes() -> &'static [app::Scene] {
 }
 
 fn main() {
+    mpv::prepare_process();
     #[cfg(target_os = "macos")]
     if !rune::is_headless() {
         rune::set_gpu_memory_policy(rune::GpuMemoryPolicy::Performance);

@@ -168,6 +168,9 @@ impl Shelf {
             .w_full()
             .scroll_x()
             .clip_x()
+            // Without this the row keeps a painted margin of its own, sized by the sliver in view.
+            // A row entering the page then runs out of it every few frames.
+            .growth(super::settled())
             .scroll_margin(BLEED)
             .scroll_snap_type(ScrollSnapType::x_mandatory())
             .scroll_padding_sides([0., BLEED, 0., BLEED])

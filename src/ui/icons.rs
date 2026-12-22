@@ -365,6 +365,27 @@ pub static PLAY_LINE: Icon = Icon {
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
 };
 
+// An icon that is a button's only content carries the button's margin in its own drawing. The
+// button is then one element, which can fade without a layer.
+/// `PLAY` at 22 points in a button of 44.
+pub static PLAY_44: Icon = Icon {
+    name: "play-44",
+    view: 48.0,
+    body: r##"<g fill="currentColor" transform="translate(12 12)"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
+};
+/// `PLAY` at 20 points in a button of 36.
+pub static PLAY_36: Icon = Icon {
+    name: "play-36",
+    view: 43.2,
+    body: r##"<g fill="currentColor" transform="translate(9.6 9.6)"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
+};
+/// `MORE_VERTICAL` at 19 points in a button of 34, on whole points.
+pub static MORE_34: Icon = Icon {
+    name: "more-34",
+    view: 42.947,
+    body: r##"<g fill="currentColor" transform="translate(8.842 10.105)"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g>"##,
+};
+
 /// Every icon, for the gallery and the tests.
 #[cfg(any(debug_assertions, test))]
 pub static ALL: &[&Icon] = &[
