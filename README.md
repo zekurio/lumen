@@ -5,8 +5,8 @@
 <h1 align="center">Lumen</h1>
 
 <p align="center">
-  Native Linux desktop client for your media server.<br />
-  Connects to <a href="https://siloserver.org">Silo</a>. <a href="https://github.com/anomalyco/rune">Rune</a> draws the interface and libmpv plays the video.
+  Desktop client for <a href="https://siloserver.org">Silo</a>, written in Rust with <a href="https://github.com/anomalyco/rune">Rune</a> and libmpv.<br />
+  Early development. Linux comes first, with Windows and macOS previews.
 </p>
 
 <p align="center">
@@ -16,9 +16,9 @@
 
 <p align="center">
   <a href="#get-started">Get started</a> ·
-  <a href="#inside-lumen">Inside Lumen</a> ·
-  <a href="#themes">Themes</a> ·
+  <a href="#what-works">What works</a> ·
   <a href="docs/usage.md">User guide</a> ·
+  <a href="docs/themes.md">Themes</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="https://github.com/zekurio/lumen/releases">Releases</a>
 </p>
@@ -26,95 +26,73 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/detail-dark.png" />
-    <img src="docs/images/detail-light.png" width="900" alt="Lumen series detail page showing Tidewater with artwork, metadata, version summary, and season episodes." />
+    <img src="docs/images/detail-light.png" width="900" alt="Lumen series detail page with artwork, metadata, version summary, and episodes" />
   </picture>
 </p>
 
 ## Get started
 
-You need `x86_64` Linux and a [Silo](https://siloserver.org) server supporting the native v2 API and playback protocol v3.
+You need `x86_64` Linux and a [Silo](https://siloserver.org) server that supports the native v2 API and playback protocol v3.
 
 ### Linux packages
 
-Download a package from [GitHub Releases](https://github.com/zekurio/lumen/releases):
+Grab a build from [GitHub Releases](https://github.com/zekurio/lumen/releases):
 
-- **Debian / Ubuntu / Mint / Pop!_OS:** `sudo apt install ./lumen_*_amd64.deb`
-- **Fedora:** enable RPM Fusion for `mpv-libs`, then `sudo dnf install ./lumen-*.x86_64.rpm`
-- **openSUSE:** `sudo zypper install ./lumen-*.x86_64.rpm`
-- **Arch Linux / CachyOS / EndeavourOS:** `sudo pacman -U ./lumen-*.pkg.tar.zst`
-- **AppImage (bundles `libmpv`):** `chmod +x lumen-*-x86_64.AppImage && ./lumen-*-x86_64.AppImage`
-- **Tarball:** extract `lumen-*-x86_64-linux.tar.gz` and follow `INSTALL.txt` (requires system `libmpv`)
-
-**Windows x86_64 preview.** Run the `-setup.exe` installer to add Lumen to your Start Menu. It installs under `%LOCALAPPDATA%\Programs\Lumen` for the current user (requires the Microsoft Visual C++ 2015–2022 Redistributable x64). Uninstall through Settings → Apps to remove the program and keep your [settings and cache folders](docs/usage.md#local-files).
-
-Releases also include a macOS Apple Silicon preview. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
+- Debian, Ubuntu, Mint, Pop!_OS: `sudo apt install ./lumen_*_amd64.deb`
+- Fedora: enable RPM Fusion for `mpv-libs`, then `sudo dnf install ./lumen-*.x86_64.rpm`
+- openSUSE: `sudo zypper install ./lumen-*.x86_64.rpm`
+- Arch Linux, CachyOS, EndeavourOS: `sudo pacman -U ./lumen-*.pkg.tar.zst`
+- AppImage, with `libmpv` bundled: `chmod +x lumen-*-x86_64.AppImage && ./lumen-*-x86_64.AppImage`
+- Tarball, needs system `libmpv`: extract `lumen-*-x86_64-linux.tar.gz` and follow `INSTALL.txt`
 
 ### Nix
 
-Run Lumen straight from GitHub:
+Run straight from GitHub:
 
 ```sh
 nix run github:zekurio/lumen
 ```
 
-Install the binary and its desktop launcher (`dev.zekurio.Lumen`):
+Or install the binary and its `dev.zekurio.Lumen` desktop entry:
 
 ```sh
 nix profile add github:zekurio/lumen
 ```
 
-Pass a server address at launch, or enter it on the start screen:
+You can pass a server URL on launch instead of typing it on the start screen:
 
 ```sh
 nix run github:zekurio/lumen -- --server https://media.example.org
 ```
 
-## Inside Lumen
+### Windows and macOS previews
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/images/start.png" alt="Lumen start screen over the seascape illustration" />
-    </td>
-    <td width="50%">
-      <img src="docs/images/watch.png" alt="Lumen video player with chapter ticks and track controls" />
-    </td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Connect to your Silo server, approve in the browser, and pick a profile</sub></td>
-    <td align="center"><sub>libmpv playback with chapters, trickplay previews, and subtitle search</sub></td>
-  </tr>
-</table>
+On Windows `x86_64`, run the `-setup.exe` installer from Releases. It installs per user under `%LOCALAPPDATA%\Programs\Lumen`, adds a Start Menu entry, and needs the Microsoft Visual C++ 2015-2022 Redistributable x64. Uninstalling from Windows Settings removes the app and keeps your [settings and cache folders](docs/usage.md#local-files).
 
-- **Silo-driven playback.** Silo picks direct play, remuxing, or transcoding from the device capabilities Lumen reports. Switch quality or audio and subtitle tracks in the player, search configured subtitle providers and save tracks back to Silo, and resume where you left off.
-- **Your libraries, your order.** Home follows your profile's section order. Search across every library with **Ctrl+K** (**⌘K** on macOS), filter libraries by genre or year, toggle grid and list views, and switch versions or manage your watchlist from the detail page.
-- **Keyboard controls.** Navigate rows with **Shift** and the scroll wheel, press **P** on a focused card to play, **Space** or **K** to pause, **S** to skip intros or credits, and **A** / **C** / **F** for audio, subtitles, and full screen.
-- **Saved login.** Refresh tokens stay in Windows Credential Manager, macOS Keychain or Linux Secret Service. Lumen keeps non-secret preferences in `connection.toml`.
+Apple Silicon macOS preview builds are also on Releases. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
-The current software video renderer outputs SDR at up to 1920×1080. Higher-resolution files decode and scale down. HDR and Dolby Vision output are not implemented yet.
+## What works
 
-See the [User guide](docs/usage.md) for sign-in steps, playback controls, local config paths, and the full shortcut table.
+- Sign in through browser approval or username and password, then switch profiles and unlock PINs. Refresh tokens stay in Linux Secret Service, Windows Credential Manager, or macOS Keychain; plain preferences live in `connection.toml`.
+- Browse home shelves in your profile's order, filter libraries by genre or year, flip between grid and list views, and search across libraries with `Ctrl+K`, or `⌘K` on macOS. Detail pages handle version switching, watchlists, cast and crew, and episodes.
+- Silo picks direct play, remuxing, or transcoding from the capabilities Lumen reports. In the player, you can switch quality, audio, and subtitles, scrub with trickplay thumbnails, search configured subtitle providers and save tracks back to Silo, and skip intros or credits.
+- Customise colours in Settings → Appearance. By default Lumen follows your server's accent colour, or you can pick presets, pair separate light and dark variants, tweak OKLCH seeds, and load custom TOML files from your themes folder. See [docs/themes.md](docs/themes.md).
 
-## Themes
+The software video renderer currently caps output at 1920×1080 SDR. Higher-resolution files decode and scale down, and Lumen does not output HDR or Dolby Vision yet.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/themes-dark.png" />
-    <img src="docs/images/themes-light.png" width="900" alt="Lumen Appearance settings with theme presets and OKLCH sliders." />
-  </picture>
-</p>
-
-**Settings → Appearance** follows your server's accent colour by default. Choose a theme card for both modes or mix light and dark variants from different themes. Picking a variant keeps the current mode. System mode switches between your choices with the desktop. Save a named copy of your colours with **Create theme** or import a TOML file with **Add theme**. See [docs/themes.md](docs/themes.md) for the format and colour roles.
+See the [User guide](docs/usage.md) for sign-in steps, keyboard shortcuts, and config paths.
 
 ## Documentation
 
-- [User guide](docs/usage.md) covers sign-in, browsing, playback controls, keyboard shortcuts, and config files.
-- [Themes](docs/themes.md) documents the built-in presets, custom TOML files, and role overrides.
-- [Contributing](CONTRIBUTING.md) explains the Nix dev shell, headless PNG rendering, checks, CI, and live smoke tests.
-- [Releasing](docs/releasing.md) describes the release workflow, `changelog:*` PR labels, multi-platform packaging, and signing secrets.
-- [Security](SECURITY.md) explains how to report vulnerabilities privately.
-- [AGENTS.md](AGENTS.md) maps the codebase and links to upstream Silo playback docs.
+| Doc | Contents |
+| --- | --- |
+| [User guide](docs/usage.md) | Sign-in, browsing, playback controls, shortcuts, and local files |
+| [Themes](docs/themes.md) | Built-in presets, OKLCH seeds, and custom TOML files |
+| [Contributing](CONTRIBUTING.md) | Nix dev shell, headless renders, checks, CI, and live smoke tests |
+| [Releasing](docs/releasing.md) | Release workflow, `changelog:*` labels, packaging, and signing |
+| [Security](SECURITY.md) | Private vulnerability reporting |
+| [AGENTS.md](AGENTS.md) | Codebase map and upstream Silo playback docs |
 
 ## License
 
-Lumen is released under the [MIT License](LICENSE). Bundled third-party `libmpv` libraries in Windows and macOS release archives remain under their own upstream licenses (LGPL/GPL).
+MIT. See [LICENSE](LICENSE). The Windows and macOS release archives bundle `libmpv`, which remains under its upstream LGPL and GPL licenses.
