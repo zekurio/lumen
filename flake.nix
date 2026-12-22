@@ -59,12 +59,25 @@
             wayland
           ];
           # libmpv. Linked at build time, so the binary carries its store path. FFmpeg's libplacebo
-          # filter decodes Dolby Vision profile 5, which has no HDR10 picture to fall back on.
-          mpv =
-            if isLinux then
-              pkgs.mpv-unwrapped.override { ffmpeg = pkgs.ffmpeg.override { withPlacebo = true; }; }
-            else
-              pkgs.mpv-unwrapped;
+          # filter decodes Dolby Vision profile 5, which has no HDR10 picture to fall back on. It
+          # needs Vulkan, which on macOS is MoltenVK.
+          mpv = pkgs.mpv-unwrapped.override {
+            ffmpeg =
+              let
+                ffmpeg = pkgs.ffmpeg.override {
+                  withPlacebo = true;
+                  withVulkan = true;
+                };
+              in
+              # The result of FFmpeg's own `seek-hls` test differs between Macs. It passes on an
+              # M5 and fails on GitHub's runners.
+              if pkgs.stdenv.hostPlatform.isDarwin then
+                ffmpeg.overrideAttrs (old: {
+                  configureFlags = old.configureFlags ++ [ "--ignore-tests=seek-hls" ];
+                })
+              else
+                ffmpeg;
+          };
 
           # Source set for Rust checks and compilation (excludes packaging metadata so
           # packaging edits do not retrigger clippy or tests).
