@@ -78,7 +78,7 @@ Apple Silicon macOS preview builds are also on Releases. Track remaining platfor
 - Silo picks direct play, remuxing, or transcoding from the capabilities Lumen reports. In the player, you can switch quality, audio, and subtitles, scrub with trickplay thumbnails, search configured subtitle providers and save tracks back to Silo, and skip intros or credits.
 - Customise colours in Settings → Appearance. By default Lumen follows your server's accent colour, or you can pick presets, pair separate light and dark variants, tweak OKLCH seeds, and load custom TOML files from your themes folder. See [docs/themes.md](docs/themes.md).
 
-On Linux, the GPU decodes and draws video in up to 4K. HDR10, HLG and Dolby Vision show in HDR when a Wayland compositor supports it, and are tone-mapped otherwise. Dolby Vision profile 5 needs an FFmpeg with the `libplacebo` filter, which the Nix package includes. On Windows and macOS, and on Linux without a suitable GPU driver, video is still capped at 1920×1080 SDR.
+On Linux and macOS, the GPU decodes and draws video in up to 4K. HDR10, HLG and Dolby Vision show in HDR on Linux when a Wayland compositor supports it, and are tone-mapped otherwise. On macOS they are always tone-mapped for now. Dolby Vision profile 5 needs an FFmpeg with the `libplacebo` filter, which the Nix package and the macOS app include. On Windows, and without a suitable GPU driver, video is still capped at 1920×1080 SDR.
 
 See the [User guide](docs/usage.md) for sign-in steps, keyboard shortcuts, and config paths.
 

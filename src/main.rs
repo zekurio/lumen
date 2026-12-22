@@ -13,6 +13,8 @@ mod player;
 mod silo;
 mod theme;
 mod ui;
+#[cfg(any(all(debug_assertions, not(windows)), all(test, target_os = "linux")))]
+mod video_bench;
 
 use app::State;
 use rune::{App, AppSpec};
@@ -74,6 +76,10 @@ fn scenes() -> &'static [app::Scene] {
 
 fn main() {
     mpv::prepare_process();
+    #[cfg(all(debug_assertions, not(windows)))]
+    if std::env::var_os("LUMEN_BENCH_VIDEO").is_some() {
+        return video_bench::run();
+    }
     #[cfg(target_os = "macos")]
     if !rune::is_headless() {
         rune::set_gpu_memory_policy(rune::GpuMemoryPolicy::Performance);
