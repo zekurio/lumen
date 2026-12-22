@@ -6,8 +6,9 @@
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::i18n::tr;
 use rune::NativeSurface;
@@ -72,13 +73,16 @@ pub(super) struct Target {
     pub hdr: Option<f32>,
 }
 
-/// The target, and a count of how often it changed. It is missing while libmpv's options are
-/// being changed, so a frame is never labelled with a colour space it was not drawn in.
+/// The target, and a count of how often it changed. It is missing until libmpv knows the video,
+/// and while its options are being changed, so a frame is never labelled with a colour space it
+/// was not drawn in.
 type Revision = (u64, Option<Target>);
 
 struct Shared {
     target: Mutex<Revision>,
     frames: AtomicU64,
+    /// When the first frame went to Rune.
+    first: OnceLock<Instant>,
     stopped: AtomicBool,
 }
 
@@ -88,8 +92,13 @@ impl Shared {
     }
 }
 
+/// How long to wait for Rune to show the first frame. It never shows one in a hidden window.
+const PATIENCE: Duration = Duration::from_millis(250);
+
 pub(super) struct Renderer {
     shared: Arc<Shared>,
+    surface: NativeSurface,
+    generation: u64,
     worker: thread::JoinHandle<()>,
     /// Whether frames are drawn on the GPU, which is where HDR output and hardware decoding work.
     pub gpu: bool,
@@ -111,18 +120,13 @@ impl Renderer {
         generation: u64,
     ) -> Result<Self, String> {
         let shared = Arc::new(Shared {
-            target: Mutex::new((
-                0,
-                Some(Target {
-                    width: 1280,
-                    height: 720,
-                    hdr: None,
-                }),
-            )),
+            target: Mutex::new((0, None)),
             frames: AtomicU64::new(0),
+            first: OnceLock::new(),
             stopped: AtomicBool::new(false),
         });
         let state = shared.clone();
+        let output = surface.clone();
         let core = Core(core);
         let (ready, started) = mpsc::channel();
         let worker = thread::Builder::new()
@@ -132,7 +136,7 @@ impl Renderer {
                 match Video::new(core.0) {
                     Ok(video) => {
                         let _ = ready.send(Ok(video.gpu()));
-                        video.run(&state, &surface, generation);
+                        video.run(&state, &output, generation);
                     }
                     Err(why) => {
                         let _ = ready.send(Err(why));
@@ -146,6 +150,8 @@ impl Renderer {
             .map_err(String::from)??;
         Ok(Self {
             shared,
+            surface,
+            generation,
             worker,
             gpu,
         })
@@ -177,8 +183,17 @@ impl Renderer {
         self.worker.thread().unpark();
     }
 
+    #[cfg(test)]
     pub fn frames(&self) -> u64 {
         self.shared.frames.load(Ordering::Acquire)
+    }
+
+    /// Whether the first frame is on screen. Rune spends a few frames getting ready for it.
+    pub fn shown(&self) -> bool {
+        self.shared.first.get().is_some_and(|first| {
+            let drawn = self.surface.timing().map(|t| t.frame_id >> 32);
+            drawn == Some(self.generation) || first.elapsed() > PATIENCE
+        })
     }
 
     pub fn failed(&self) -> bool {
@@ -274,6 +289,9 @@ impl Video {
             let flags = unsafe { mpv_render_context_update(self.ctx.as_ptr()) };
             due |= flags & 1 != 0;
             let current = *shared.target();
+            if flags & 1 != 0 && current.1.is_none() {
+                self.take();
+            }
             if let (revision, Some(target)) = current
                 && (due || count > 0 && revision != shown)
             {
@@ -302,10 +320,25 @@ impl Video {
                 shown = revision;
                 due = false;
                 shared.frames.store(count, Ordering::Release);
+                shared.first.get_or_init(Instant::now);
             }
             // An unpark between the update call and park is retained.
             thread::park();
         }
+    }
+
+    /// Accepts a frame without drawing it. libmpv changes no option while one waits. The next
+    /// `draw` shows it.
+    fn take(&self) {
+        let (mut skip, mut block): (c_int, c_int) = (1, 0);
+        let mut params = [
+            Param::value(13, &mut skip),
+            Param::value(12, &mut block),
+            Param::END,
+        ];
+        // SAFETY: only this thread uses the live context. SKIP_RENDERING and
+        // BLOCK_FOR_TARGET_TIME point at ints that outlive the call.
+        let _ = unsafe { mpv_render_context_render(self.ctx.as_ptr(), params.as_mut_ptr()) };
     }
 
     fn draw(&mut self, target: Target) -> Result<Option<Frame>, String> {
@@ -415,7 +448,6 @@ fn software(
 mod tests {
     use super::*;
     use crate::mpv::Mpv;
-    use std::time::{Duration, Instant};
 
     /// Decodes two flat 10-bit halves, 0.75 above 0.2, and checks that the GPU drew the same.
     fn draw_halves(mut gpu: gpu::Gpu, options: [(&CStr, &str); 3], target: Target) -> Video {

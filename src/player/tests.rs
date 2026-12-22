@@ -114,6 +114,24 @@ fn a_paused_remux_discards_preroll_before_its_first_sample() {
 }
 
 #[test]
+fn the_clock_waits_for_the_first_picture() {
+    // Nothing shows the picture here, so the decoder waits as long as it ever does.
+    let server = stream();
+    let (input, work, _updates, decoder) = worker();
+    input
+        .send(clip(format!("{}/film.y4m", server.url()), 60.))
+        .unwrap();
+    let recv = || work.recv_timeout(Duration::from_secs(8)).unwrap();
+    assert!(matches!(recv(), Work::FirstFrame));
+    let Work::Progress(sample) = recv() else {
+        panic!("no first sample")
+    };
+    assert!(sample.position < 0.1, "started at {}", sample.position);
+    input.send(Input::Control(Command::Stop)).unwrap();
+    decoder.join().unwrap();
+}
+
+#[test]
 fn an_early_end_reconnects_at_the_last_frame_instead_of_advancing() {
     // The plan describes a longer feature, as when a server closes a
     // response mid-film.

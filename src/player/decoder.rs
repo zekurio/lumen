@@ -327,7 +327,10 @@ impl Decoder {
         let result = match cmd {
             Command::Pause(value) => {
                 self.paused = value;
-                let result = available.map_or(Ok(()), |p| p.pause(value));
+                // `advance` starts the clock once there is a picture.
+                let result = available
+                    .filter(|_| self.started)
+                    .map_or(Ok(()), |p| p.pause(value));
                 if result.is_ok() && self.started && self.seeking.is_none() && !self.changing {
                     self.report();
                     self.publish(false);
@@ -425,7 +428,6 @@ impl Decoder {
                         .and_then(|_| core.speed(self.speed))
                         .and_then(|_| core.subtitle_scale(self.scale))
                         .and_then(|_| core.subtitle_position(self.subtitle_position))
-                        .and_then(|_| core.pause(self.paused))
                     {
                         self.recover("decoder_failure", reason);
                         return false;
@@ -469,7 +471,7 @@ impl Decoder {
             return false;
         }
         if self.pending.is_some()
-            || core.frames() == 0
+            || !core.shown()
             || (self.seeking.is_some() && !restarted && core.flag(c"seeking"))
         {
             return false;
@@ -498,6 +500,11 @@ impl Decoder {
         }
         let immediate = !self.started || self.seeking.is_some();
         if !self.started {
+            // The first frame takes the longest. The clock waits for it, so none are late.
+            if let Err(reason) = core.pause(self.paused) {
+                self.recover("decoder_failure", reason);
+                return false;
+            }
             self.outage = None;
             let _ = self.server.send(Work::FirstFrame);
             self.started = true;

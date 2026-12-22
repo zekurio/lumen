@@ -107,18 +107,22 @@ fn video() {
         {
             std::thread::sleep(Duration::from_millis(50));
         }
+        // The app's window is long open when a video starts.
+        std::thread::sleep(Duration::from_secs(2));
         eprintln!("keeps HDR: {}", crate::mpv::keeps_hdr());
         let mut generation = 1;
         let mut mpv = crate::mpv::Mpv::open(&media, surface.clone(), generation).unwrap();
         let busy = std::env::var_os("LUMEN_BENCH_BUSY").is_some();
+        let mut started = false;
         let mut reported = Instant::now();
         let mut step = 0;
         loop {
             while let Some(event) = mpv.event() {
                 eprintln!("{event:?}");
-                if matches!(event, crate::mpv::Event::Loaded) {
-                    mpv.pause(false).unwrap();
-                }
+            }
+            if !started && mpv.shown() {
+                started = true;
+                mpv.pause(false).unwrap();
             }
             if reported.elapsed() > Duration::from_millis(500) {
                 reported = Instant::now();
@@ -126,11 +130,12 @@ fn video() {
                 match step % 6 {
                     _ if !busy => {}
                     1 => mpv.pause(true).unwrap(),
-                    2 => mpv.seek(f64::from(step % 5)).unwrap(),
+                    2 | 4 => mpv.seek(f64::from(step % 5)).unwrap(),
                     3 => mpv.pause(false).unwrap(),
                     5 => {
                         drop(mpv);
                         generation += 1;
+                        started = false;
                         mpv = crate::mpv::Mpv::open(&media, surface.clone(), generation).unwrap();
                     }
                     _ => {}

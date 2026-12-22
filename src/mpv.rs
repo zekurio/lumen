@@ -479,13 +479,14 @@ impl Mpv {
                         _ => {}
                     }
                 }
-                8 | 17 => {
+                8 | 17 | 21 => {
                     self.reconfigure();
-                    if event.id == 8 {
-                        return Some(Event::Loaded);
+                    match event.id {
+                        8 => return Some(Event::Loaded),
+                        21 => return Some(Event::Restart),
+                        _ => {}
                     }
                 }
-                21 => return Some(Event::Restart),
                 _ => {}
             }
         }
@@ -545,8 +546,14 @@ impl Mpv {
         Some(peak.filter(|n| *n > 0.).unwrap_or(1000.) as f32)
     }
 
+    #[cfg(test)]
     pub fn frames(&self) -> u64 {
         self.renderer.as_ref().map_or(0, Renderer::frames)
+    }
+
+    /// Whether the viewer sees the video. Start the clock then, or the first frames are late.
+    pub fn shown(&self) -> bool {
+        self.renderer.as_ref().is_some_and(Renderer::shown)
     }
 
     pub fn failed(&self) -> bool {
@@ -621,10 +628,10 @@ mod tests {
     }
 }
 
-#[test]
-fn software_renderer_publishes_decoded_frames_without_a_display() {
+/// A second and a half of video, 160x90.
+#[cfg(test)]
+fn film() -> PathBuf {
     use std::io::Write;
-    use std::time::{Duration, Instant};
     let path = std::env::temp_dir().join(format!("lumen-{}.y4m", uuid::Uuid::new_v4()));
     let mut file = std::fs::File::create_new(&path).unwrap();
     file.write_all(b"YUV4MPEG2 W160 H90 F24:1 Ip A1:1 C420jpeg\n")
@@ -634,7 +641,41 @@ fn software_renderer_publishes_decoded_frames_without_a_display() {
         file.write_all(&vec![i * 5 + 32; 160 * 90]).unwrap();
         file.write_all(&vec![128; 160 * 45]).unwrap();
     }
-    drop(file);
+    path
+}
+
+#[test]
+fn the_first_frame_has_the_right_size_and_never_holds_up_libmpv() {
+    use std::time::{Duration, Instant};
+    let path = film();
+    let mut mpv = Mpv::new().unwrap();
+    let surface = NativeSurface::new();
+    mpv.attach(surface.clone(), 1).unwrap();
+    mpv.command(&["loadfile", path.to_str().unwrap(), "replace"])
+        .unwrap();
+    // libmpv gives up on a frame after 200 ms, and changes no option until then. Without the
+    // events below, nothing says how large to draw it.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mpv.frames(), 0);
+    let start = Instant::now();
+    while mpv.frames() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(8), "no frame");
+        while mpv.event().is_some() {}
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let size = surface.latest_transfer_and_display_size().unwrap().1;
+    let dropped = mpv.property(c"frame-drop-count");
+    // Drop libmpv before removing the file so Windows releases the file handle.
+    drop(mpv);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(size, [160, 90]);
+    assert_eq!(dropped.as_deref(), Some("0"));
+}
+
+#[test]
+fn software_renderer_publishes_decoded_frames_without_a_display() {
+    use std::time::{Duration, Instant};
+    let path = film();
     let mut mpv = Mpv::new().unwrap();
     let surface = NativeSurface::new();
     mpv.attach(surface.clone(), 1).unwrap();
