@@ -73,9 +73,7 @@
               # M5 and fails on GitHub's runners.
               if pkgs.stdenv.hostPlatform.isDarwin then
                 ffmpeg.overrideAttrs (old: {
-                  env = (old.env or { }) // {
-                    IGNORE_TESTS = "seek-hls";
-                  };
+                  configureFlags = old.configureFlags ++ [ "--ignore-tests=seek-hls" ];
                 })
               else
                 ffmpeg;
