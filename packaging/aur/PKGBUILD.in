@@ -19,6 +19,7 @@ depends=(
   'libxkbcommon'
   'xdg-utils'
 )
+optdepends=('mesa: 4K and HDR video, and hardware decoding')
 provides=('lumen')
 conflicts=('lumen')
 source=("lumen-v${pkgver}-x86_64-linux.tar.gz::https://github.com/zekurio/lumen/releases/download/v${pkgver}/lumen-v${pkgver}-x86_64-linux.tar.gz")

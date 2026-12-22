@@ -49,6 +49,7 @@ fn clip(url: String, duration: f64) -> Input {
             hls: false,
             audio: 0,
             subtitle: SubtitleSource::None,
+            dolby_vision: None,
             start: 0.,
         },
         item: Box::new(item),

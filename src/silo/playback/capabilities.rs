@@ -1,5 +1,7 @@
-//! Evidence for the FFmpeg/libmpv software path. It decodes to PCM and SDR
-//! BGRA. Do not promise hardware decode, HDR output or audio passthrough.
+//! Evidence for the FFmpeg/libmpv path. It decodes to PCM. HDR and Dolby Vision
+//! files are accepted whole when the GPU draws the video, because Rune then fits
+//! them to the display. Nothing says what that display can do, so never promise
+//! native HDR output, hardware decode or audio passthrough.
 
 use super::{Client, Error, Result};
 use crate::i18n::tr;
@@ -74,12 +76,19 @@ fn delivery(original: bool, embedded: bool) -> Value {
              "codecs":["mov_text"]},
         ]);
     }
+    let mut claims = Vec::new();
+    if original {
+        claims.push("client_selected_audio_track_v1");
+        if crate::mpv::keeps_hdr() {
+            claims.push("client_managed_dynamic_range_v1");
+        }
+    }
     json!({
         "enabled":true, "supported_on_device":true,
         "containers":CONTAINERS, "video_codecs":VIDEO, "audio_decode_codecs":AUDIO,
         "audio_passthrough_codecs":[], "subtitles":subtitles, "features":[],
         "auth_header_refresh":false, "transformations":[],
-        "validated_claims": if original {vec!["client_selected_audio_track_v1"]} else {vec![]},
+        "validated_claims":claims,
     })
 }
 
@@ -113,7 +122,7 @@ pub(super) fn negotiate(client: &Client) -> Result<Value> {
         "client_playback_context":{
             "protocol_version":3, "form_factor":"desktop", "app_version":env!("CARGO_PKG_VERSION"),
             "device": {"platform":std::env::consts::OS,"model":std::env::consts::ARCH},
-            "output":{"output_context_id":"desktop-sdr"},
+            "output":{"output_context_id":"desktop"},
             "deliveries":{
                 "original_http":delivery(true,embedded),
                 "progressive":delivery(false,false),
