@@ -146,12 +146,6 @@ pub fn hero(
         s.is_demo(),
     );
     let built = memo("detail-hero", version, || {
-        if let Some(image) = &item.backdrop.remote {
-            image.prioritize();
-        }
-        if let Some(image) = &item.poster.remote {
-            image.prioritize();
-        }
         let facts = facts(s, t, target, compact);
         let progress = film_progress(t, target);
         let title = text(item.title.clone())
@@ -185,11 +179,16 @@ pub fn hero(
         }));
 
         let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
+        item.backdrop.prioritize(t, width, backdrop_h);
         let backdrop = el()
             .size(width, hero_h - art::scrim::DETAIL_INSET)
             .fill(t.ink)
             .clip_rounded(0.)
-            .child(item.backdrop.el(t, width, backdrop_h).absolute(0., -8.));
+            .child(
+                item.backdrop
+                    .el_on(t, width, backdrop_h, t.ink)
+                    .absolute(0., -8.),
+            );
         let mut scrim = art::scrim::detail_hero(t, width, hero_h);
         if s.appearance.grain {
             scrim = art::scrim::with_grain(scrim, width, hero_h);
@@ -204,7 +203,7 @@ pub fn hero(
             .w_full()
             .h(hero_h)
             .clip_rounded(0.0)
-            .child(art_layer.cache().absolute(0., 0.))
+            .child(art_layer.absolute(0., 0.))
             .child(copy)
     });
     (built, actions_top)

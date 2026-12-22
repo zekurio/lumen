@@ -8,7 +8,10 @@
 use rune::{Cx, El, IntersectionEntry, IntersectionSpec, Key, KeyEvent, ScrollSpec, Tx, col, el};
 
 use crate::app::{Route, Session, State};
-use crate::theme::{Theme, tok::size};
+use crate::theme::{
+    Theme,
+    tok::{motion, size},
+};
 
 mod bar;
 mod inbox;
@@ -45,6 +48,8 @@ pub struct Page {
     /// For [`Chrome::OverArt`]: how far down the page its hero picture reaches. Once the page
     /// has scrolled that far, less the header, the bar turns solid.
     pub hero: f32,
+    /// The page stands in for one whose data is on its way.
+    pub loading: bool,
 }
 
 /// How tall a hero is when the page does not say: the detail hero is 380 and Home's 400.
@@ -58,6 +63,7 @@ impl Page {
             overlays: Vec::new(),
             own_scroll: false,
             hero: HERO,
+            loading: false,
         }
     }
 
@@ -73,6 +79,12 @@ impl Page {
 
     pub fn own_scroll(mut self) -> Self {
         self.own_scroll = true;
+        self
+    }
+
+    /// Marks a page that stands in for the route's own while its data loads.
+    pub fn loading(mut self) -> Self {
+        self.loading = true;
         self
     }
 
@@ -230,25 +242,42 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
             .scroll(ScrollSpec::default())
             .child(content)
     };
+    let loading = page.loading;
     // Each page gets a slot of its own, so that one page's scroll offset and focus never
     // pass to the next, and a page that opens starts at its top.
+    //
+    // The next page is there whole from its first frame, and the old one fades out over it.
+    // Every slot is opaque and fills the window, so the two only mix with each other: nothing
+    // moves, and the window's colour never shows between them.
+    let mut slot = slot_key(&s.route);
+    if loading {
+        slot.push_str("-loading");
+    }
+    let leave: rune::Anim = match s.route {
+        // The player's picture is gone by the time its page is.
+        Route::Player(_) => rune::Anim::INSTANT,
+        _ => motion::SETTLE.into(),
+    };
     let body = col()
-        .key(slot_key(&s.route))
-        .instant_entrances()
+        .key(slot)
+        .transition_motion(rune::Anim::INSTANT, leave)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
+        .pt(if over { 0. } else { size::HEADER + top_inset })
+        .fill(t.bg)
         .child(body);
-    // Keep the header in the same slot across all catalogue pages. Retire
-    // the old body immediately so it cannot shrink over the next page.
+    // The loader waits before it shows, so that page keeps its entrances.
+    let body = if loading {
+        body
+    } else {
+        body.instant_entrances()
+    };
     let content = col()
         .key("page-content")
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .mt(if over { 0. } else { size::HEADER + top_inset })
-        .frame_motion(rune::Anim::INSTANT)
-        .child_exit_motion(rune::Anim::INSTANT)
         .child(body);
     let root = col()
         .key("shell")

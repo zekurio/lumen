@@ -39,6 +39,35 @@ struct EndFile {
     error: c_int,
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+unsafe extern "C" {
+    fn mallopt(param: c_int, value: c_int) -> c_int;
+}
+
+/// Settings glibc and Rune only take from the process. Call it first thing in `main`.
+///
+/// Rune scrolls by whole pixels on macOS and Windows and by fractions on Linux, which repaints
+/// the page at both ends of every scroll. This picks whole pixels unless the user chose.
+pub fn prepare_process() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        const M_MMAP_THRESHOLD: c_int = -3;
+        // Decoded pictures and video frames get mappings of their own. glibc otherwise raises
+        // the threshold past them after the first free and keeps the holes they leave.
+        // SAFETY: `mallopt` takes two integers and may be called at any time.
+        unsafe { mallopt(M_MMAP_THRESHOLD, 256 * 1024) };
+    }
+    #[cfg(target_os = "linux")]
+    {
+        const SNAP: &str = "RUNE_SCROLL_PIXEL_SNAP";
+        let alone = std::fs::read_dir("/proc/self/task").is_ok_and(|tasks| tasks.count() == 1);
+        if alone && std::env::var_os(SNAP).is_none() {
+            // SAFETY: this is the only thread, so nothing can read the environment meanwhile.
+            unsafe { std::env::set_var(SNAP, "1") };
+        }
+    }
+}
+
 #[link(name = "mpv")]
 unsafe extern "C" {
     fn mpv_create() -> *mut Handle;

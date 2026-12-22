@@ -1,21 +1,18 @@
 //! The same gestures on a title everywhere it appears. Keep one stop
 //! in the arrow-key grid, with shortcuts for the two hover actions.
 
-use rune::{Align, Cx, El, Key, KeyEvent, PointerPress, Side, Tx, icon, row};
+use rune::{Align, Cx, El, Key, KeyEvent, PointerPress, Side, Tx};
 
 use super::library;
 use crate::app::{Route, State, online};
 use crate::backend::Change;
 use crate::model::{Catalog, Id, Item};
-use crate::theme::{
-    Theme,
-    tok::{motion, radius},
-};
+use crate::theme::Theme;
 use crate::ui::{
     icons,
     kit::{
         overlay::{Entry, Item as MenuItem, Menu, menu},
-        tile::{Tile, play_button},
+        tile::{Tile, more_button, play_button},
     },
 };
 
@@ -57,15 +54,8 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
         tile: key.to_owned(),
     };
     let select = choice.clone();
-    let more = row()
+    let more = more_button(t)
         .key(format!("{key}-more"))
-        .size(34., 34.)
-        .center()
-        .radius(radius::R3)
-        .fill(t.ink.alpha(0.64))
-        .hover_fill(t.ink.alpha(0.90))
-        .hover_motion(motion::SNAP, motion::SNAP)
-        .child(icon(&icons::MORE_VERTICAL, 19.).color(t.on_ink))
         .help("More actions")
         .focusable(false)
         .on_press(move |s: &mut State| select.show(s, None));

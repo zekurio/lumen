@@ -272,9 +272,6 @@ impl<'a> Button<'a> {
         if let Some(i) = self.trailing {
             el = el.child(glyph(i));
         }
-        if self.on_art && !self.disabled && self.kind != Kind::Primary {
-            el = el.backdrop_blur(12.0);
-        }
         dress(el, t, &look, self.disabled)
     }
 }

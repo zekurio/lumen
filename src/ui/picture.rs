@@ -1,6 +1,6 @@
-//! A Silo image, with a deterministic fallback while it loads or if it is missing.
+//! A Silo image, with a deterministic fallback if it is missing and a flat tile while it loads.
 
-use rune::{El, SurfaceFit, el};
+use rune::{Color, El, SurfaceFit, el};
 
 use crate::theme::Theme;
 
@@ -53,6 +53,28 @@ impl Picture {
         self
     }
 
+    /// The remote picture as it is kept to be drawn `w` by `h` points. A card's is cut down to
+    /// the pixels it covers, in steps so that a window being resized doesn't load it over and
+    /// over. A hero keeps the whole picture.
+    fn sized(&self, t: &Theme, w: f32, h: f32) -> Option<crate::backend::Image> {
+        const STEP: f32 = 160.0;
+        const CARD: f32 = 960.0;
+        let side = (w.max(h) * t.scale / STEP).ceil().max(1.0) * STEP;
+        let image = self.remote.as_ref()?;
+        Some(if side > CARD {
+            image.clone()
+        } else {
+            image.at_most(side as u32)
+        })
+    }
+
+    /// Asks for the picture ahead of what is off screen. Draw it at the same size.
+    pub fn prioritize(&self, t: &Theme, w: f32, h: f32) {
+        if let Some(image) = self.sized(t, w, h) {
+            image.prioritize();
+        }
+    }
+
     /// The hue the picture leans to, in degrees. A page tinted with its artwork borrows it.
     /// A remote poster carries its own hue once it has been decoded. A
     /// neutral poster leaves the theme's colours unchanged.
@@ -69,28 +91,26 @@ impl Picture {
 
     /// The picture, `w` by `h` points. The caller rounds and clips it.
     pub fn el(&self, t: &Theme, w: f32, h: f32) -> El {
-        let fallback = || crate::ui::art::placeholder(t, self, w, h);
-        let Some(pixels) = self.remote.as_ref().and_then(|image| image.pixels()) else {
-            return fallback();
+        self.el_on(t, w, h, t.surface_1)
+    }
+
+    /// The picture on `ground`, which shows until a remote one arrives. The drawn placeholder
+    /// is for a title with no picture: under one that is on its way, a page of them flashes
+    /// by each time a library opens.
+    pub fn el_on(&self, t: &Theme, w: f32, h: f32, ground: Color) -> El {
+        let image = self.sized(t, w, h).filter(|image| !image.failed());
+        let Some(pixels) = image.as_ref().and_then(|image| image.pixels()) else {
+            return crate::ui::art::placeholder(t, self, w, h);
         };
-        if let Some(rect) = self
-            .remote
-            .as_ref()
-            .and_then(|image| image.sheet_rect(w, h))
-        {
+        if let Some(rect) = image.and_then(|image| image.sheet_rect(w, h)) {
             return el().size(w, h).fill(t.ink).pixels_wrap(
                 &pixels,
                 rect,
                 rune::PixelsWrap::Extend,
             );
         }
-        let image = el().size(w, h).pixels_fit(&pixels, SurfaceFit::Fill);
-        if pixels.size().0 > 0 {
-            image
-        } else {
-            el().size(w, h)
-                .child(fallback())
-                .child(image.absolute(0., 0.))
-        }
+        el().size(w, h)
+            .fill(ground)
+            .pixels_fit(&pixels, SurfaceFit::Fill)
     }
 }

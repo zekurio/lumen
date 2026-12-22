@@ -50,7 +50,7 @@ Build conventions:
 | [src/silo/playback.rs](src/silo/playback.rs) | Start, replan, report progress and stop. [capabilities.rs](src/silo/playback/capabilities.rs) describes the device. [plan.rs](src/silo/playback/plan.rs) checks decisions and maps player time to source time. |
 | [src/silo/trickplay.rs](src/silo/trickplay.rs) | Signed preview sheets and thumbnail coordinates. [subtitles.rs](src/silo/subtitles.rs) queries configured subtitle providers and saves a viewer's selection. |
 | [src/player.rs](src/player.rs) | [transport.rs](src/player/transport.rs) owns a Silo session and [decoder.rs](src/player/decoder.rs) drives libmpv. [live.rs](src/ui/screens/watch/live.rs) joins the controls to both workers. |
-| [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its software renderer, which publishes frames to a Rune `NativeSurface`. The renderer stops before the core is destroyed. |
+| [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its software renderer, which publishes frames to a Rune `NativeSurface`. The renderer stops before the core is destroyed. `prepare_process` sets what glibc and Rune only read when the process starts. |
 | [src/model.rs](src/model.rs) | Plain data shaped after Silo's `/api/v2` responses. [catalog.rs](src/model/catalog.rs) answers what a page asks, [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
 | [src/theme.rs](src/theme.rs) | Turns a theme's four seeds into every colour role in OKLCH, for dark and light. Holds the presets and the `tok` tokens for spacing, radius, sizes and motion. [file.rs](src/theme/file.rs) reads theme files and saves the Appearance settings. |
 | [src/ui.rs](src/ui.rs) | The window's view. It resolves the theme once a frame and hands it to the page the route names. |
@@ -100,6 +100,27 @@ Scenes, galleries and their helpers sit behind `#[cfg(any(debug_assertions, test
 `cargo test` starts real libmpv cores, serves test media on loopback and drives the pages through a headless `rune::Runtime`. It needs no display, credentials or external server. It does not rebuild `target/debug/lumen`, so run `cargo build` before a headless render.
 
 To change state in a test, use `rt.update`. A direct write to `rt.state` does not rebuild the view.
+
+### Scrolling performance
+
+Rune scrolls a page by moving what it already painted, at a cost that hardly depends on the page. One wrong element inside the page turns that off for the whole page, and every frame paints several thousand nodes again. Inside anything that scrolls:
+
+- Do not fade, `.cache()` or `.backdrop_blur()` an element that has children. Each draws to a layer of its own. Show hover controls with `tile::on_hover`, which does not fade, and fade only leaves.
+- Give a `virtual_rows` list `.growth(tile::settled())`, and give its rows heights in whole points. `Shape::height` rounds for this reason.
+- Do not mount or unmount parts of the header while the page moves. Something fading out anywhere in the window has the same effect, so `bar::header` keeps both of its grounds and changes their opacity.
+- Draw remote pictures through `Picture`, which decodes a card at the size the display shows.
+- Give a row that scrolls sideways `.growth(tile::settled())`, as `Shelf` does. Without it the row paints only a sliver past its edge and repaints every few frames as it enters the page.
+- Let the parts of a tile that change on hover follow the tile's own `hover_motion`. Rune checks every element that has a `group_motion` of its own in every frame, on screen or not.
+- Keep the elements in a tile few, since a full repaint walks all of them. A button that is only an icon is one element when the icon carries the margin, as `icons::PLAY_44` does.
+
+Two benchmarks check this. They need a release build, because debug builds paint everything again to verify it.
+
+```sh
+# CPU time for a scrolled frame, without a window. LUMEN_BENCH_PAGE is home, library or detail.
+LUMEN_BENCH_PAGE=home cargo test --release --locked perf_bench::frames -- --ignored --nocapture
+```
+
+[scripts/bench-live.py](scripts/bench-live.py) scrolls a real window in a headless Sway on the GPU and reports frame pacing, CPU time, RAM and GPU memory. Its head has the commands. `nodes per frame: painted` in the first should stay in the low hundreds.
 
 ### Optional Silo integration checks
 

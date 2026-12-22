@@ -360,6 +360,8 @@ macro_rules! roles {
             pub dark: bool,
             /// The hue the greys lean towards, in degrees.
             pub hue: f32,
+            /// Device pixels to a point, which says how large a picture is worth keeping.
+            pub scale: f32,
             $($(#[$doc])* pub $field: Color,)*
         }
 
@@ -392,6 +394,7 @@ macro_rules! roles {
                 let mut h = DefaultHasher::new();
                 self.dark.hash(&mut h);
                 self.hue.to_bits().hash(&mut h);
+                self.scale.to_bits().hash(&mut h);
                 $(
                     self.$field.r.to_bits().hash(&mut h);
                     self.$field.g.to_bits().hash(&mut h);
@@ -596,6 +599,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
     Theme {
         dark,
         hue,
+        scale: 1.0,
         sunken: sunken.color(),
         bg: bg.color(),
         surface_1: surface_1.color(),

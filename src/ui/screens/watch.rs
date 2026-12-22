@@ -271,8 +271,8 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
 }
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let _ = t;
-    let night = night(s);
+    let mut night = night(s);
+    night.scale = t.scale;
     let t = &night;
     let (w, h) = (cx.window_width(), cx.window_height());
     let insets = cx.chrome_insets();

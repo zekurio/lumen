@@ -168,6 +168,9 @@ impl Shelf {
             .w_full()
             .scroll_x()
             .clip_x()
+            // Without this the row keeps a painted margin of its own, sized by the sliver in view.
+            // A row entering the page then runs out of it every few frames.
+            .growth(super::settled())
             .scroll_margin(BLEED)
             .scroll_snap_type(ScrollSnapType::x_mandatory())
             .scroll_padding_sides([0., BLEED, 0., BLEED])
@@ -217,10 +220,11 @@ fn arrow(t: &Theme, shelf: &str, row_key: &str, dir: i8, gap: f32, enabled: bool
     let row_key = row_key.to_owned();
     let button = kit::IconButton::new(glyph, label)
         .tonal(true)
+        .disabled(!enabled)
         .build(t)
         .key(format!("{shelf}-{name}"));
     if !enabled {
-        return button.disabled(true).focusable(false).opacity(0.42);
+        return button.focusable(false);
     }
     button.on_press(move |_: &mut State, tx: &mut Tx| {
         let target = row_key.clone();

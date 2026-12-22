@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, Key, KeyEvent, Tx, VirtualFill, col, el, memo, text};
+use rune::{El, Key, KeyEvent, Tx, VirtualFill, col, el, memo, text};
 
 use super::toolbar::filter_names;
 use super::{Kept, SCROLL, edit, open, tile_key};
@@ -15,7 +15,7 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, Mark, POSTER_W, ROW_GAP, Shape, Tile, columns, play_button,
+    COL_GAP, Lead, ListRow, Mark, POSTER_W, ROW_GAP, Shape, Tile, columns, play_button, settled,
     virtual_grid,
 };
 
@@ -209,11 +209,20 @@ pub fn grid(
     .label("Library")
     .gaps(ROW_GAP, COL_GAP)
     .virtual_grid_cols(n)
-    .virtual_overscan(1.5, 0.75)
+    .virtual_overscan(1.0, 0.5)
     .virtual_fill(VirtualFill::Budgeted)
     .virtual_rows_version(version(ids_hash, (n, tile_w.to_bits())))
     .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, n, ev, tx));
-    col().w_full().pl(m).pr(end).pt(TOP).pb(BOTTOM).child(grid)
+    col()
+        .w_full()
+        .pl(m)
+        .pr(end)
+        .pt(TOP)
+        .pb(BOTTOM)
+        .child(grid)
+        // Rune repaints a page on every scrolled frame from the moment a grid drops a row,
+        // until some growing list on the page has settled. A grid isn't one, so this is.
+        .child(col().growth(settled()).child(el().h(0.0)))
 }
 
 /// One row of the list layout.
@@ -253,7 +262,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
     let (keys, built, nav) = (Rc::clone(&ids), Rc::clone(&ids), Rc::clone(&ids));
     let rows = col()
         .key("library-list")
-        .growth(GrowthSpec::default())
+        .growth(settled())
         .w_full()
         .gap(space::S1)
         .role("list")
@@ -267,7 +276,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
                 None => el(),
             },
         )
-        .virtual_overscan(1.5, 0.75)
+        .virtual_overscan(1.0, 0.5)
         .virtual_fill(VirtualFill::Budgeted)
         .virtual_rows_version(version(ids_hash, "list"))
         .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, 1, ev, tx));

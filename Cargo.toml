@@ -10,12 +10,16 @@ default = []
 # Enables Rune's headless `--snap` / `--scene` / `--tree` CLI flags in debug builds
 # (`tests/render.sh`). Off by default so release binaries omit `rune-preview` and `rustc-demangle`.
 devtools = ["rune/devtools"]
+# Per-frame stage timings through `RUNE_FRAME_LOG` for `scripts/bench-live.py`.
+frame-profile = ["rune/frame-profile"]
 
 [dependencies]
 # `media` provides NativeSurface for libmpv. The player and menus use backdrop blur from `layer-effects`.
 # Platform-specific features (`dbus`, `x11`, `wayland-*`, `metal-backend`, `macos-standard-menus`)
 # are no-ops on other targets inside Rune.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog"] }
+# `retained-paint` lets Rune reuse what it painted last frame. Without it every scrolled frame
+# paints the whole page again. `partial-damage` redraws only the part of the window that changed.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false, features = ["accessibility","dbus","cpu-boot","embedded-fonts","jpeg","png","svg","x11","wayland-csd-frame","wayland-csd-title","metal-backend","macos-standard-menus","json","media","layer-effects","native-file-dialog","partial-damage","retained-paint"] }
 # Widgets with heavy behaviour (text fields, menus, sliders) come from Rune's kit and take
 # Lumen's colours. Keep it on the same rev as `rune`.
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d7c874423942f23f0928", default-features = false }

@@ -15,10 +15,12 @@ use rune::Pixels;
 
 use super::Client;
 
-/// 512 MiB decoded RGBA budget in RAM (~800 posters + dozens of HD backdrops).
-const BUDGET: u64 = 512 * 1024 * 1024;
+/// Decoded RGBA kept in RAM: about 300 posters, or a few screens of a large window. A picture
+/// a mounted page draws stays in memory whether or not it is still in here, and one that has
+/// left comes back from the disk cache in a few milliseconds.
+const BUDGET: u64 = 192 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 2048;
-/// Trimmed budget when the OS signals memory pressure.
+/// Trimmed budget while the window rests, and when the OS signals memory pressure.
 const PRESSURE_BUDGET: u64 = 64 * 1024 * 1024;
 const PRESSURE_ENTRIES: usize = 256;
 /// 512 MiB bounded on-disk cache for encoded same-site artwork bytes.
@@ -27,9 +29,14 @@ const DISK_PRUNE_EVERY: u64 = 64;
 const WORKERS: usize = 8;
 const NORMAL_QUEUE_CAP: usize = 512;
 const RETRY_DELAY: Duration = Duration::from_secs(30);
+/// The longest side a picture keeps when nothing smaller was asked for.
+const MAX_SIDE: u32 = 1920;
 
 struct Request {
+    /// The address, with the size when the picture is cut down to one.
+    key: String,
     url: String,
+    max_side: u32,
     pixels: Pixels,
     hue: OnceLock<f32>,
     disk_cache: bool,
@@ -119,7 +126,7 @@ impl Cache {
     }
 
     fn complete(&mut self, request: &Arc<Request>, size: u64) {
-        if let Some(entry) = self.entries.get_mut(&request.url)
+        if let Some(entry) = self.entries.get_mut(&request.key)
             && Arc::ptr_eq(&entry.request, request)
         {
             self.bytes = self.bytes.saturating_sub(entry.size) + size;
@@ -417,7 +424,9 @@ pub struct Artwork(Arc<Pool>);
 #[derive(Clone)]
 pub struct Image {
     pool: Weak<Pool>,
+    key: String,
     url: String,
+    max_side: u32,
     disk_cache: bool,
     compute_hue: bool,
     pub(super) tile: Option<super::trickplay::Tile>,
@@ -425,7 +434,7 @@ pub struct Image {
 
 impl PartialEq for Image {
     fn eq(&self, other: &Self) -> bool {
-        self.tile == other.tile && self.url == other.url && self.pool.ptr_eq(&other.pool)
+        self.tile == other.tile && self.key == other.key && self.pool.ptr_eq(&other.pool)
     }
 }
 impl Eq for Image {}
@@ -467,9 +476,7 @@ impl Artwork {
                             let _ = request.hue.set(hue);
                             pool.changed.store(true, Ordering::Release);
                         }
-                        request
-                            .pixels
-                            .replace(image.width(), image.height(), image.into_raw());
+                        publish(&request.pixels, image);
                     }
                 }
             });
@@ -481,7 +488,7 @@ impl Artwork {
         self.0.changed.swap(false, Ordering::Acquire)
     }
 
-    pub fn trim_for_memory_pressure(&self) {
+    pub fn trim_unseen(&self) {
         self.0
             .cache
             .write()
@@ -492,7 +499,9 @@ impl Artwork {
     pub fn image(&self, url: &str) -> Image {
         Image {
             pool: Arc::downgrade(&self.0),
+            key: url.into(),
             url: url.into(),
+            max_side: MAX_SIDE,
             disk_cache: true,
             compute_hue: true,
             tile: None,
@@ -503,7 +512,9 @@ impl Artwork {
     pub(super) fn ephemeral_image(&self, url: &str) -> Image {
         Image {
             pool: Arc::downgrade(&self.0),
+            key: url.into(),
             url: url.into(),
+            max_side: MAX_SIDE,
             disk_cache: false,
             compute_hue: false,
             tile: None,
@@ -511,7 +522,18 @@ impl Artwork {
     }
 }
 
-fn decode_bytes(bytes: Vec<u8>) -> Option<image::RgbaImage> {
+/// Shows a decoded picture. Rune uploads an ordinary one again each time it scrolls back into
+/// view. One that lives on the GPU stays there until the space is needed, and Rune then takes
+/// it back from the copy kept here, so nothing is decoded twice.
+fn publish(pixels: &Pixels, image: image::RgbaImage) {
+    let (w, h) = image.dimensions();
+    let rgba: Arc<[u8]> = image.into_raw().into();
+    let kept = rgba.clone();
+    pixels.on_reload(move |pixels| pixels.set_shared_gpu_only(w, h, kept.clone()));
+    pixels.set_shared_gpu_only(w, h, rgba);
+}
+
+fn decode_bytes(bytes: Vec<u8>, max_side: u32) -> Option<image::RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -521,8 +543,8 @@ fn decode_bytes(bytes: Vec<u8>) -> Option<image::RgbaImage> {
     limits.max_alloc = Some(96 * 1024 * 1024);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    Some(if image.width() > 1920 || image.height() > 1920 {
-        image.thumbnail(1920, 1920).into_rgba8()
+    Some(if image.width() > max_side || image.height() > max_side {
+        image.thumbnail(max_side, max_side).into_rgba8()
     } else {
         image.into_rgba8()
     })
@@ -534,7 +556,7 @@ fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<
     if can_cache
         && let Some(disk) = disk
         && let Some(cached) = disk.read(client.base(), &request.url)
-        && let Some(decoded) = decode_bytes(cached)
+        && let Some(decoded) = decode_bytes(cached, request.max_side)
     {
         return Some(decoded);
     }
@@ -542,10 +564,23 @@ fn load(client: &Client, disk: Option<&DiskCache>, request: &Request) -> Option<
     if can_cache && let Some(disk) = disk {
         disk.write(client.base(), &request.url, &bytes);
     }
-    decode_bytes(bytes)
+    decode_bytes(bytes, request.max_side)
 }
 
 impl Image {
+    /// The same picture, kept no larger than `side` pixels. A card a few hundred points wide
+    /// otherwise holds, and uploads, the whole frame a hero needs.
+    pub fn at_most(&self, side: u32) -> Self {
+        if side >= self.max_side || self.tile.is_some() {
+            return self.clone();
+        }
+        Self {
+            key: format!("{}#{side}", self.url),
+            max_side: side,
+            ..self.clone()
+        }
+    }
+
     pub fn prioritize(&self) {
         self.request(true);
     }
@@ -556,7 +591,7 @@ impl Image {
         // Fast path: shared read lock with O(1) HashMap lookup and atomic LRU touch.
         {
             let cache = pool.cache.read().unwrap();
-            if let Some(entry) = cache.entries.get(&self.url) {
+            if let Some(entry) = cache.entries.get(&self.key) {
                 if priority {
                     entry.priority.store(true, Ordering::Relaxed);
                 }
@@ -569,7 +604,7 @@ impl Image {
         }
         // Slow path: cache miss or retry due.
         let mut cache = pool.cache.write().unwrap();
-        if let Some(entry) = cache.entries.get_mut(&self.url) {
+        if let Some(entry) = cache.entries.get_mut(&self.key) {
             if priority {
                 entry.priority.store(true, Ordering::Relaxed);
             }
@@ -579,7 +614,7 @@ impl Image {
                 entry.retry = None;
                 let dropped = pool.queue.push(request.clone(), priority);
                 if let Some(stale) = dropped
-                    && let Some(e) = cache.entries.get_mut(&stale.url)
+                    && let Some(e) = cache.entries.get_mut(&stale.key)
                     && Arc::ptr_eq(&e.request, &stale)
                 {
                     e.retry = Some(Instant::now());
@@ -588,7 +623,9 @@ impl Image {
             return Some(request);
         }
         let request = Arc::new(Request {
+            key: self.key.clone(),
             url: self.url.clone(),
+            max_side: self.max_side,
             pixels: Pixels::new(),
             hue: OnceLock::new(),
             disk_cache: self.disk_cache,
@@ -597,13 +634,13 @@ impl Image {
         });
         let dropped = pool.queue.push(request.clone(), priority);
         if let Some(stale) = dropped
-            && let Some(e) = cache.entries.get_mut(&stale.url)
+            && let Some(e) = cache.entries.get_mut(&stale.key)
             && Arc::ptr_eq(&e.request, &stale)
         {
             e.retry = Some(Instant::now());
         }
         cache.entries.insert(
-            self.url.clone(),
+            self.key.clone(),
             Entry {
                 priority: AtomicBool::new(priority),
                 last_used: AtomicU64::new(tick),
@@ -618,6 +655,18 @@ impl Image {
 
     pub fn pixels(&self) -> Option<Pixels> {
         Some(self.request(false)?.pixels.clone())
+    }
+
+    /// The last try brought no picture, and the next one is not due yet.
+    pub fn failed(&self) -> bool {
+        self.pool.upgrade().is_some_and(|pool| {
+            let cache = pool.cache.read().unwrap();
+            cache
+                .entries
+                .get(&self.key)
+                .and_then(|entry| entry.retry)
+                .is_some_and(|at| Instant::now() < at)
+        })
     }
 
     pub fn hue(&self) -> Option<f32> {
@@ -698,12 +747,46 @@ mod tests {
     }
 
     #[test]
+    fn a_card_keeps_only_the_pixels_it_shows() {
+        let mut png = Cursor::new(Vec::new());
+        RgbaImage::new(640, 360)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        let server = crate::silo::test_server::Server::new(move |path, _, _| {
+            if path.contains("missing") {
+                (404, Vec::new())
+            } else {
+                (200, png.clone())
+            }
+        });
+        let client = Client::new(&server.url(), crate::silo::id()).unwrap();
+        let art = Artwork::new(&client);
+        let hero = art.image("/still");
+        let card = hero.at_most(160);
+        let missing = art.image("/missing");
+        assert_ne!(hero, card);
+        let size = |image: &Image| image.pixels().unwrap().size();
+        let until = Instant::now() + Duration::from_secs(10);
+        while size(&hero).0 == 0 || size(&card).0 == 0 || !missing.failed() {
+            missing.pixels();
+            assert!(Instant::now() < until, "the pictures load");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(size(&hero), (640, 360));
+        assert_eq!(size(&card), (160, 90));
+        assert!(!hero.failed() && !card.failed());
+    }
+
+    #[test]
     fn cache_is_bounded_even_if_the_view_never_asks_again() {
         let mut cache = Cache::default();
         for n in 0..8u64 {
             let url = n.to_string();
             let request = Arc::new(Request {
+                key: url.clone(),
                 url: url.clone(),
+                max_side: MAX_SIDE,
                 pixels: Pixels::new(),
                 hue: OnceLock::new(),
                 disk_cache: false,
