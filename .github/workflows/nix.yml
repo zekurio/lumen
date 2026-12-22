@@ -1,25 +1,18 @@
 name: nix
 
 on:
-  pull_request:
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
-      - ".github/ISSUE_TEMPLATE/**"
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - "**.md"
-      - "LICENSE"
-      - ".github/ISSUE_TEMPLATE/**"
+  workflow_call:
+    inputs:
+      runners:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: nix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(inputs.runners || '["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
 
@@ -50,7 +43,7 @@ jobs:
       # Builds shared Crane cargoArtifacts once, then runs fmt, clippy (--all-targets),
       # nextest, Rune pin verification, Linux desktop/AppStream validation, and release packages.
       - name: run nix flake checks
-        run: nix flake check --all-systems --print-build-logs
+        run: nix flake check --print-build-logs
 
       - name: verify dev shell
         run: |
