@@ -281,6 +281,15 @@ impl Video {
         !matches!(self.backend, Backend::Software(_))
     }
 
+    /// Has the next video drawn on the CPU if this one was drawn on the GPU.
+    #[cfg_attr(windows, allow(unused_variables))]
+    fn give_up(&self, why: &str) {
+        #[cfg(not(windows))]
+        if self.gpu() {
+            gpu::give_up(why);
+        }
+    }
+
     fn run(mut self, shared: &Shared, surface: &NativeSurface, generation: u64) {
         let mut count = 0;
         // The revision on screen, and whether a frame is still owed.
@@ -313,17 +322,18 @@ impl Video {
                         thread::park();
                         continue;
                     }
-                    Err(_) => break,
+                    Err(why) => {
+                        self.give_up(&why);
+                        break;
+                    }
                 };
                 if *shared.target() != current {
                     // The options changed under this frame. Draw it again.
                     due = true;
                     continue;
                 }
-                if frame
-                    .push(surface, (generation << 32) | (count + 1))
-                    .is_err()
-                {
+                if let Err(why) = frame.push(surface, (generation << 32) | (count + 1)) {
+                    self.give_up(&why);
                     break;
                 }
                 count += 1;

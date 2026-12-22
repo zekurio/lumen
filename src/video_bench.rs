@@ -54,15 +54,19 @@ fn play(url: String, surface: NativeSurface) {
             .ok()
             .and_then(|p| p.parse().ok()),
     };
+    let cpu = std::env::var_os("LUMEN_BENCH_CPU").is_some();
+    // Without a window Rune names no GPU to share frames with, and the CPU draws them.
     #[cfg(target_os = "linux")]
-    while surface.latest_transfer_and_display_size().is_none()
+    while !cpu
+        && !rune::is_headless()
+        && surface.latest_transfer_and_display_size().is_none()
         && rune::native_surface::linux::import_target().is_none()
     {
         std::thread::sleep(Duration::from_millis(50));
     }
     // The app's window is long open when a video starts.
     std::thread::sleep(Duration::from_secs(2));
-    if std::env::var_os("LUMEN_BENCH_CPU").is_some() {
+    if cpu {
         crate::mpv::draw_on_cpu();
     }
     eprintln!("keeps HDR: {}", crate::mpv::keeps_hdr());

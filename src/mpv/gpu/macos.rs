@@ -193,9 +193,10 @@ impl Gpu {
     ) -> Result<Option<Shared>, String> {
         let size = [target.width, target.height];
         let layout = if target.hdr.is_some() { &HDR } else { &SDR };
-        self.buffers
-            .retain(|b| b.size == size && ptr::eq(b.layout, layout) || b.loan.held());
-        let index = match self.buffers.iter().position(|b| !b.loan.held()) {
+        let fits = |b: &Buffer| b.size == size && ptr::eq(b.layout, layout);
+        self.buffers.retain(|b| fits(b) || b.loan.held());
+        // Rune may have returned a buffer of the wrong kind since the line above.
+        let index = match self.buffers.iter().position(|b| fits(b) && !b.loan.held()) {
             Some(index) => index,
             None if self.buffers.len() < BUFFERS => {
                 self.buffers.push(Buffer::new(self.context, size, layout)?);

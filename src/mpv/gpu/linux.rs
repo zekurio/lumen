@@ -360,7 +360,12 @@ impl Gpu {
         }
         let size = [target.width, target.height];
         self.buffers.retain(|b| b.size == size || b.loan.held());
-        let index = match self.buffers.iter().position(|b| !b.loan.held()) {
+        // Rune may have returned a buffer of the wrong size since the line above.
+        let index = match self
+            .buffers
+            .iter()
+            .position(|b| b.size == size && !b.loan.held())
+        {
             Some(index) => index,
             None if self.buffers.len() < BUFFERS => {
                 self.add_buffer(size)?;
