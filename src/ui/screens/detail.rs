@@ -9,6 +9,7 @@ mod episodes;
 mod hero;
 mod info;
 mod related;
+use crate::i18n::tr;
 pub use related::person;
 #[cfg(test)]
 mod tests;
@@ -275,16 +276,8 @@ fn missing(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .pt(160.0)
         .items_center()
         .gap(space::S2)
-        .child(
-            text("This title is not in the library")
-                .font(font::HEAD_L)
-                .color(t.fg),
-        )
-        .child(
-            text("It may have been removed. Press Escape to go back.")
-                .font(font::BODY)
-                .color(t.fg_3),
-        );
+        .child(text(tr("detail.gone")).font(font::HEAD_L).color(t.fg))
+        .child(text(tr("detail.gone_help")).font(font::BODY).color(t.fg_3));
     shell::page(s, t, cx, Page::new(body).chrome(Chrome::Solid))
 }
 

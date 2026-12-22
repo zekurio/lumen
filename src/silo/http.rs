@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::auth::Credentials;
+use crate::i18n::{tr, trf};
 
 // Different logins for the same address have different Login locks. Keep
 // compare-and-replace atomic even when a previous sign-out is still running.
@@ -58,15 +59,11 @@ impl KeyringError {
 
     pub fn toast_message(self) -> &'static str {
         match self {
-            Self::TooLong => {
-                "Session token is too large for the system credential store. Sign in again next time."
-            }
-            Self::Denied if cfg!(target_os = "macos") => {
-                "Keychain access was denied. Sign in again next time."
-            }
-            Self::Denied => "Keyring access was denied. Sign in again next time.",
-            _ if cfg!(target_os = "macos") => "Keychain unavailable. Sign in again next time.",
-            _ => "Keyring unavailable. Sign in again next time.",
+            Self::TooLong => tr("server_error.token_too_large"),
+            Self::Denied if cfg!(target_os = "macos") => tr("server_error.keychain_denied"),
+            Self::Denied => tr("server_error.keyring_denied"),
+            _ if cfg!(target_os = "macos") => tr("server_error.keychain_unavailable"),
+            _ => tr("server_error.keyring_unavailable"),
         }
     }
 }
@@ -183,30 +180,26 @@ pub enum Error {
 impl Error {
     pub fn message(&self) -> String {
         match self {
-            Self::Address => {
-                "Enter an HTTP or HTTPS server address without credentials, a query or a fragment."
-            }
-            Self::Connection => {
-                "Could not connect. Check the address, your network and the server certificate."
-            }
-            Self::Timeout => "The server took too long to respond. Try again.",
-            Self::Response => {
-                "The response did not match Silo’s API. Check the server address and version."
-            }
-            Self::Expired => "Your session has expired. Sign in again.",
-            Self::Locked => "This profile needs to be unlocked. Enter its PIN again.",
-            Self::InstallationChanged => "The Silo installation changed. Start playback again.",
-            Self::PausedTimeout => "Silo stopped playback because it was paused too long.",
-            Self::Status(401, _) => "Sign-in failed. Check your username and password.",
-            Self::Status(403, _) => "This account or profile does not have permission.",
-            Self::Status(404, _) => "The server could not find this item or operation.",
-            Self::Status(410, _) => "The server ended this playback session.",
+            Self::Address => tr("server_error.address"),
+            Self::Connection => tr("server_error.connect"),
+            Self::Timeout => tr("server_error.timeout"),
+            Self::Response => tr("server_error.response"),
+            Self::Expired => tr("server_error.session_expired"),
+            Self::Locked => tr("server_error.profile_locked"),
+            Self::InstallationChanged => tr("server_error.installation_changed"),
+            Self::PausedTimeout => tr("server_error.paused_too_long"),
+            Self::Status(401, _) => tr("server_error.sign_in_failed"),
+            Self::Status(403, _) => tr("server_error.forbidden"),
+            Self::Status(404, _) => tr("server_error.not_found"),
+            Self::Status(410, _) => tr("server_error.playback_ended"),
             Self::Status(429, Some(seconds)) => {
-                return format!("Too many requests. Try again in {seconds} seconds.");
+                return trf!("server_error.too_many_seconds", seconds);
             }
-            Self::Status(429, _) => "Too many requests. Wait a moment and try again.",
-            Self::Status(500.., _) => "Silo is unavailable right now. Try again shortly.",
-            Self::Status(code, _) => return format!("Silo declined this request (HTTP {code})."),
+            Self::Status(429, _) => tr("server_error.too_many"),
+            Self::Status(500.., _) => tr("server_error.unavailable"),
+            Self::Status(code, _) => {
+                return trf!("server_error.declined", code);
+            }
             Self::Terminal(message) | Self::Message(message) => return message.clone(),
         }
         .into()
@@ -638,20 +631,16 @@ impl Client {
             // Login, device approvals and refresh itself have no bearer.
             let renewed = self.bearer(token.as_deref())?;
             if url.path().ends_with("/verify-pin") {
-                return Err(Error::Message(
-                    "Session refreshed. Enter the profile PIN again.".into(),
-                ));
+                return Err(Error::Message(tr("server_error.refreshed_pin").into()));
             }
             if url.path().ends_with("/subtitles/download") {
                 // This contacts a provider on every call, even if the same
                 // subtitle is already stored. Its contract forbids replay.
-                return Err(Error::Message(
-                    "Session refreshed. Check the subtitle list before downloading again.".into(),
-                ));
+                return Err(Error::Message(tr("server_error.refreshed_subtitle").into()));
             }
             return match send(renewed.as_deref()) {
                 Err(Error::Status(401, _)) => Err(Error::Message(
-                    "Silo refused this request after refreshing your session.".into(),
+                    tr("server_error.refused_after_refresh").into(),
                 )),
                 result => result,
             };

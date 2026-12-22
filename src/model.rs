@@ -10,8 +10,11 @@ mod catalog;
 pub mod fixtures;
 pub mod format;
 
+use std::collections::HashMap;
+
 pub use catalog::{Catalog, HomeSection};
 
+use crate::i18n::{self, tr, trf};
 use crate::ui::picture::Picture;
 
 /// A Silo id, such as `content_id` or a library's `id`. Ids are opaque strings.
@@ -368,9 +371,9 @@ impl PlayMethod {
     /// The playback method shown in the video quality menu.
     pub fn label(self) -> &'static str {
         match self {
-            PlayMethod::DirectPlay => "Direct play",
-            PlayMethod::DirectStream => "Direct stream",
-            PlayMethod::Transcode => "Transcode",
+            PlayMethod::DirectPlay => tr("method.direct_play"),
+            PlayMethod::DirectStream => tr("method.direct_stream"),
+            PlayMethod::Transcode => tr("method.transcode"),
         }
     }
 
@@ -593,14 +596,11 @@ impl Item {
 
     /// The button that plays an episode: "Resume S2 E7" or "Play S2 E8".
     pub fn play_label(&self) -> String {
-        let verb = if self.is_in_progress() {
-            "Resume"
-        } else {
-            "Play"
-        };
-        match self.episode_code() {
-            Some(code) => format!("{verb} {code}"),
-            None => verb.to_owned(),
+        match (self.is_in_progress(), self.episode_code()) {
+            (true, Some(code)) => trf!("item.resume_code", code),
+            (false, Some(code)) => trf!("item.play_code", code),
+            (true, None) => tr("common.resume").to_owned(),
+            (false, None) => tr("common.play").to_owned(),
         }
     }
 
@@ -623,8 +623,8 @@ impl Item {
             Availability::Upcoming => self
                 .release_date
                 .map(format::airs)
-                .unwrap_or_else(|| "Coming soon".to_owned()),
-            Availability::Missing => "Missing".to_owned(),
+                .unwrap_or_else(|| tr("item.coming_soon").to_owned()),
+            Availability::Missing => tr("item.missing").to_owned(),
             Availability::Available => match (self.remaining_seconds(), self.duration_seconds()) {
                 (Some(left), _) => format::remaining(left),
                 (None, Some(len)) => format::runtime(len),
@@ -741,7 +741,7 @@ impl MediaVersion {
                 langs.push(name);
             }
         }
-        (!langs.is_empty()).then(|| format!("Subtitles: {}", langs.join(", ")))
+        (!langs.is_empty()).then(|| trf!("item.subtitles", languages = langs.join(", ")))
     }
 
     /// The chapter that holds a moment of the timeline.
@@ -792,7 +792,7 @@ impl SubtitleTrack {
             out.push_str(" SDH");
         }
         if self.forced {
-            out.push_str(" (forced)");
+            out = trf!("item.forced", language = out);
         }
         out
     }
@@ -820,13 +820,26 @@ pub enum SectionType {
 pub struct Section {
     pub id: Id,
     pub section_type: SectionType,
-    /// The heading, such as "Recently added in Movies".
+    /// The heading in the server's words, such as "Recently added in Movies".
     pub title: String,
+    /// Names the heading in Silo's translation catalogue, with the values it needs. `None` for
+    /// a heading someone typed.
+    pub title_key: Option<(String, HashMap<String, String>)>,
     /// The library the row belongs to. The heading then offers "See all".
     pub library_id: Option<Id>,
     pub item_ids: Vec<Id>,
     /// More items exist than the row carries.
     pub has_more: bool,
+}
+
+impl Section {
+    /// The heading in the window's language, or in the server's words without a translation.
+    pub fn heading(&self) -> String {
+        self.title_key
+            .as_ref()
+            .and_then(|(key, values)| i18n::keyed(key, values))
+            .unwrap_or_else(|| self.title.clone())
+    }
 }
 
 /// One profile on the account. Silo's `Profile`.
@@ -882,12 +895,12 @@ impl SortBy {
     /// The menu item, such as "Date added".
     pub fn label(self) -> &'static str {
         match self {
-            SortBy::DateAdded => "Date added",
-            SortBy::Title => "Title",
-            SortBy::ReleaseDate => "Release date",
-            SortBy::Rating => "Rating",
-            SortBy::Runtime => "Runtime",
-            SortBy::Random => "Random",
+            SortBy::DateAdded => tr("sort.added"),
+            SortBy::Title => tr("sort.title"),
+            SortBy::ReleaseDate => tr("sort.release"),
+            SortBy::Rating => tr("sort.rating"),
+            SortBy::Runtime => tr("sort.runtime"),
+            SortBy::Random => tr("sort.random"),
         }
     }
 
@@ -918,14 +931,14 @@ impl SortOrder {
     pub fn label(self, by: SortBy) -> &'static str {
         use SortOrder::*;
         match (by, self) {
-            (SortBy::Title, Ascending) => "A to Z",
-            (SortBy::Title, Descending) => "Z to A",
-            (SortBy::Rating, Descending) => "Highest first",
-            (SortBy::Rating, Ascending) => "Lowest first",
-            (SortBy::Runtime, Descending) => "Longest first",
-            (SortBy::Runtime, Ascending) => "Shortest first",
-            (_, Descending) => "Newest first",
-            (_, Ascending) => "Oldest first",
+            (SortBy::Title, Ascending) => tr("sort.title_up"),
+            (SortBy::Title, Descending) => tr("sort.title_down"),
+            (SortBy::Rating, Descending) => tr("sort.rating_down"),
+            (SortBy::Rating, Ascending) => tr("sort.rating_up"),
+            (SortBy::Runtime, Descending) => tr("sort.runtime_down"),
+            (SortBy::Runtime, Ascending) => tr("sort.runtime_up"),
+            (_, Descending) => tr("sort.newest"),
+            (_, Ascending) => tr("sort.oldest"),
         }
     }
 }

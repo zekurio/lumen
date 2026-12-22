@@ -5,6 +5,7 @@ use rune::{Color, Drag, El, Key, KeyEvent, Phase, PointerEvent, Tx, col, el, tex
 
 use super::{Action, Chrome, OnAction, Playback, format_time, spoken_time};
 use crate::app::State;
+use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
     tok::{motion, radius},
@@ -106,13 +107,13 @@ pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> E
         .key("seek")
         .size(w, HEIGHT)
         .role("slider")
-        .label("Seek")
+        .label(tr("player.seek"))
         .range_value(shown, 0.0, duration.max(1e-6))
         .range_step(STEP)
-        .a11y_value(format!(
-            "{} of {}",
-            spoken_time(shown),
-            spoken_time(duration)
+        .a11y_value(trf!(
+            "player.position",
+            position = spoken_time(shown),
+            total = spoken_time(duration),
         ))
         .focusable(true)
         .focus_ring_radius(radius::FULL)

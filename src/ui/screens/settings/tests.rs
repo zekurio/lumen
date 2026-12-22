@@ -188,6 +188,22 @@ fn the_switches_flip_their_settings() {
 }
 
 #[test]
+fn the_language_switches_the_open_page() {
+    let mut rt = runtime();
+    let shows = |rt: &Runtime<State>, words: &str| {
+        let mut elements = rt.elements().into_iter();
+        elements.any(|e| e.text.as_deref() == Some(words))
+    };
+    assert!(shows(&rt, "Copy theme code"));
+    click(&mut rt, "settings-language-2");
+    assert_eq!(rt.state.connection.language, "de");
+    assert!(shows(&rt, "Design-Code kopieren"));
+    click(&mut rt, "settings-language-1");
+    assert_eq!(rt.state.connection.language, "en");
+    assert!(shows(&rt, "Copy theme code"));
+}
+
+#[test]
 fn the_picker_sets_a_fixed_accent() {
     let mut rt = runtime();
     click(&mut rt, "settings-accent-well");

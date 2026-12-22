@@ -4,6 +4,7 @@
 
 mod app;
 mod backend;
+mod i18n;
 mod model;
 mod mpv;
 #[cfg(test)]

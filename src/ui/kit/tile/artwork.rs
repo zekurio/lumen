@@ -5,6 +5,7 @@ use rune::{Anim, El, TextStyle, col, el, icon, row, text};
 
 use super::caption;
 use super::mark::{Mark, seen};
+use crate::i18n::trf;
 use crate::theme::{
     Theme,
     tok::{motion, radius},
@@ -191,7 +192,10 @@ impl Tile {
         }
         parts.extend(self.mark.as_ref().map(Mark::spoken));
         if let Some(p) = self.progress {
-            parts.push(format!("{}% played", (p.clamp(0.0, 1.0) * 100.0).round()));
+            parts.push(trf!(
+                "tile.played",
+                percent = (p.clamp(0.0, 1.0) * 100.0).round(),
+            ));
         }
         parts.join(", ")
     }

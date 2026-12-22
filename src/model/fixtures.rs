@@ -86,6 +86,7 @@ fn sections() -> Vec<Section> {
             id: "sec-featured".into(),
             section_type: SectionType::Featured,
             title: "Featured".into(),
+            title_key: None,
             library_id: None,
             item_ids: ids(&[BREAKWATER]),
             has_more: false,
@@ -94,6 +95,7 @@ fn sections() -> Vec<Section> {
             id: "sec-continue".into(),
             section_type: SectionType::ContinueWatching,
             title: "Continue watching".into(),
+            title_key: None,
             library_id: None,
             item_ids: ids(&[
                 "die-wache-s01e04",
@@ -110,6 +112,7 @@ fn sections() -> Vec<Section> {
             id: "sec-recent-movies".into(),
             section_type: SectionType::RecentlyAdded,
             title: "Recently added in Movies".into(),
+            title_key: None,
             library_id: Some(MOVIES.into()),
             item_ids: ids(&[
                 "movie-salt-road",
@@ -128,6 +131,7 @@ fn sections() -> Vec<Section> {
             id: "sec-recent-series".into(),
             section_type: SectionType::RecentlyAdded,
             title: "Recently added in Series".into(),
+            title_key: None,
             library_id: Some(SERIES.into()),
             item_ids: ids(&[
                 UNSTARTED_SERIES,
@@ -142,6 +146,7 @@ fn sections() -> Vec<Section> {
             id: "sec-recent-audiobooks".into(),
             section_type: SectionType::RecentlyAdded,
             title: "Recently added in Audiobooks".into(),
+            title_key: None,
             library_id: Some(AUDIOBOOKS.into()),
             item_ids: ids(&[
                 "audiobook-the-salt-archivist",

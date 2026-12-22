@@ -76,7 +76,7 @@ pub fn loader<S>(t: &Theme, cx: &Cx<S>, size: f32) -> El {
     let still = cx.is_reduced_motion();
     el().size(size, size)
         .role("progressbar")
-        .label("Loading")
+        .label(crate::i18n::tr("common.loading"))
         .children(
             rays([t.beam_1, t.beam_2, t.beam_3], size)
                 .enumerate()

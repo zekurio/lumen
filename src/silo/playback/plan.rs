@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::{Client, Error, Result};
+use crate::i18n::{tr, trf};
 use crate::model::{Id, PlayMethod, SubtitleTrack};
 
 #[derive(Deserialize)]
@@ -50,9 +51,7 @@ impl Decision {
                 } else {
                     terminal.message
                 };
-                Err(Error::Terminal(format!(
-                    "Silo could not play this title. {reason}"
-                )))
+                Err(Error::Terminal(trf!("player_error.refused", reason)))
             }
             _ => Err(Error::Response),
         }
@@ -212,9 +211,7 @@ impl Plan {
                 Ok(PlayMethod::DirectStream)
             }
             ("server_transcode_hls", "hls") => Ok(PlayMethod::Transcode),
-            _ => Err(Error::Message(
-                "Silo selected an unsupported stream format.".into(),
-            )),
+            _ => Err(Error::Message(tr("player_error.stream_format").into())),
         }
     }
 
@@ -240,9 +237,7 @@ impl Plan {
     pub fn media(&self, client: &Client) -> Result<Media> {
         let original = self.method()? == PlayMethod::DirectPlay;
         if !self.stream.headers.is_empty() || self.stream.header_refresh != "none" {
-            return Err(Error::Message(
-                "Silo requested an unsupported stream authentication method.".into(),
-            ));
+            return Err(Error::Message(tr("player_error.stream_auth").into()));
         }
         let url = client.resolve(&self.stream.url)?;
         let subtitle = match self.subtitle.mode.as_str() {
@@ -256,9 +251,7 @@ impl Plan {
                     artifact.format.as_str(),
                     "vtt" | "srt" | "ass" | "ssa" | "webvtt" | "subrip"
                 ) {
-                    return Err(Error::Message(
-                        "Silo sent a subtitle format Lumen cannot display.".into(),
-                    ));
+                    return Err(Error::Message(tr("player_error.subtitle_format").into()));
                 }
                 let bytes = client.bytes(client.resolve(&artifact.url)?, 16 * 1024 * 1024)?;
                 let content = String::from_utf8(bytes).map_err(|_| Error::Response)?;

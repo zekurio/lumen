@@ -10,6 +10,7 @@
 use rune::{Cx, El, KeyEvent, Tx};
 
 use crate::app::{Route, State};
+use crate::i18n::tr;
 use crate::theme::Theme;
 
 pub mod start;
@@ -67,7 +68,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                         .font(font::BODY),
                 )
                 .child(
-                    kit::Button::new("Try again")
+                    kit::Button::new(tr("common.try_again"))
                         .primary()
                         .build(t)
                         .key("page-retry")

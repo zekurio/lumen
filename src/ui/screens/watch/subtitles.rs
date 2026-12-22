@@ -6,6 +6,7 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
 use super::{NARROW_BELOW, routed};
 use crate::app::{State, online};
 use crate::backend::{Candidate, Error, SearchResults, playback::Replan};
+use crate::i18n::{tr, trf};
 use crate::model::{Id, format::language};
 use crate::player::Command;
 use crate::theme::{Theme, tok::space};
@@ -128,7 +129,7 @@ fn search(s: &mut State, _: &mut Tx) {
                 Ok(results) => finder.results = Some(results),
                 Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
                 Err(Error::Status(422, _)) => {
-                    finder.message = Some("Use a language code such as en, de or pt-BR.".into())
+                    finder.message = Some(tr("subtitle_search.bad_code").into())
                 }
                 Err(reason) => finder.message = Some(reason.message()),
             }
@@ -168,7 +169,7 @@ fn download(s: &mut State, index: usize) {
                 Ok(id) => {
                     finder.results = None;
                     finder.open = false;
-                    s.toasts.push(Toast::ok("Subtitle saved on the server"), tx);
+                    s.toasts.push(Toast::ok(tr("subtitle_search.saved")), tx);
                     if let Some(player) = &s.player {
                         player.send(Command::Plan(Replan::StoredSubtitle { file: target, id }));
                     }
@@ -176,8 +177,10 @@ fn download(s: &mut State, index: usize) {
                 Err(reason @ (Error::Expired | Error::Locked)) => online::error(s, reason, tx),
                 Err(reason) => {
                     let message = match reason {
-                        Error::Timeout | Error::Connection | Error::Response | Error::Status(500.., _) =>
-                            "Check the subtitle list before trying again. The server did not confirm the download.".into(),
+                        Error::Timeout
+                        | Error::Connection
+                        | Error::Response
+                        | Error::Status(500.., _) => tr("subtitle_search.unconfirmed").into(),
                         _ => reason.message(),
                     };
                     if !finder.open {
@@ -229,14 +232,14 @@ fn result_row(t: &Theme, found: &Candidate, index: usize, active: Option<usize>)
         )
         .child(
             Button::new(if active == Some(index) {
-                "Saving…"
+                tr("subtitle_search.saving")
             } else {
-                "Save & use"
+                tr("subtitle_search.save")
             })
             .sm()
             .disabled(active.is_some())
             .build(t)
-            .label(format!("Save and use {title}"))
+            .label(trf!("subtitle_search.save_name", title))
             .key(format!("subtitle-save-{index}"))
             .on_press(move |s: &mut State| download(s, index)),
         )
@@ -249,14 +252,14 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
         .w_full()
         .items_center()
         .child(
-            text("Find subtitles")
+            text(tr("subtitle_search.title"))
                 .font(font::HEAD_M)
                 .color(t.fg)
                 .grow(1.)
                 .role("heading"),
         )
         .child(
-            Button::new("Close")
+            Button::new(tr("common.close"))
                 .quiet()
                 .sm()
                 .build(t)
@@ -267,15 +270,15 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
         .w_full()
         .gap(space::S2)
         .items_center()
-        .child(text("Language").font(font::BODY).color(t.fg_2))
+        .child(text(tr("common.language")).font(font::BODY).color(t.fg_2))
         .child(
             TextField::new(
                 "subtitle-language",
-                "Language code",
+                tr("subtitle_search.code"),
                 &finder.language,
                 |s| &mut s.online.subtitles.language,
             )
-            .placeholder("en, de or pt-BR")
+            .placeholder(tr("subtitle_search.code_hint"))
             .disabled(busy)
             .on_submit(search)
             .on_change(|s, _| {
@@ -285,7 +288,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
             .build(t),
         )
         .child(
-            Button::new("Search")
+            Button::new(tr("common.search"))
                 .primary()
                 .icon(&icons::SEARCH)
                 .disabled(busy || finder.language.text.trim().is_empty())
@@ -306,9 +309,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
         .gap(space::S3)
         .child(header)
         .child(form)
-        .child(note(
-            "Saving adds the subtitle to this version on the server.",
-        ));
+        .child(note(tr("subtitle_search.save_help")));
     let mut list = col()
         .w_full()
         .max_h((h - 206.).clamp(100., 330.))
@@ -324,7 +325,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
     }
     if finder.searching {
         list = list.child(
-            note("Searching providers…")
+            note(tr("subtitle_search.searching"))
                 .key("subtitle-searching")
                 .role("status"),
         );
@@ -332,14 +333,14 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
     if let Some(results) = &finder.results {
         if !results.warnings.is_empty() {
             list = list.child(
-                note("Some providers did not respond.")
+                note(tr("subtitle_search.partial"))
                     .key("subtitle-warning")
                     .role("status"),
             );
         }
         if results.results.is_empty() {
             list = list.child(
-                note("No matches. Try another language.")
+                note(tr("subtitle_search.none"))
                     .key("subtitle-empty")
                     .role("status"),
             );
@@ -358,7 +359,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
     };
     overlay::dialog(
         t,
-        "Find subtitles",
+        tr("subtitle_search.title"),
         trigger,
         overlay::panel(t, body),
         dismiss,

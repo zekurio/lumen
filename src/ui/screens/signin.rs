@@ -9,6 +9,7 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use crate::app::{Pairing, Scene};
 use crate::app::{Route, Session, State};
 use crate::backend::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
+use crate::i18n::tr;
 use crate::model::{Catalog, Profile};
 use crate::ui::kit::overlay::Toast;
 
@@ -149,7 +150,7 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
         };
         let pin = std::mem::take(&mut page.pin);
         if pin.text.is_empty() || pin.text.len() > 72 {
-            page.problem = Some("Enter the PIN for this profile (up to 72 bytes).".into());
+            page.problem = Some(tr("signin.pin_help").into());
             tx.focus("signin-pin-input", true);
             return;
         }
@@ -234,9 +235,7 @@ fn load_profiles(s: &mut State, save: bool) {
             let page = &mut s.screens.signin;
             page.busy = false;
             match result {
-                Ok(list) if list.is_empty() => {
-                    page.problem = Some("No profiles are available for this account.".into())
-                }
+                Ok(list) if list.is_empty() => page.problem = Some(tr("signin.no_profiles").into()),
                 Ok(list) => {
                     page.profiles = list;
                     if page.choosing || page.profiles.len() > 1 {
@@ -394,15 +393,14 @@ fn open_browser(s: &mut State, tx: &mut Tx) {
         .as_ref()
         .and_then(|p| p.request.link(s.client.as_ref()?));
     if url.is_none_or(|url| tx.open_url_redacted(&url).is_err()) {
-        page.problem =
-            Some("Could not open the browser. Enter the code on a signed-in device.".into());
+        page.problem = Some(tr("signin.browser_failed").into());
     }
 }
 
 pub fn copy_code(s: &mut State, tx: &mut Tx) {
     if let Session::Pairing(pairing) = &s.session {
         tx.copy(pairing.user_code.clone());
-        s.toasts.push(Toast::ok("Code copied"), tx);
+        s.toasts.push(Toast::ok(tr("signin.code_copied")), tx);
     }
 }
 
@@ -476,7 +474,7 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     let now = Instant::now();
     if now >= pending.expires {
         cancel_code(s);
-        s.screens.signin.problem = Some("Code expired. Request a new one to try again.".into());
+        s.screens.signin.problem = Some(tr("signin.code_expired").into());
         return true;
     }
     if now < pending.due {

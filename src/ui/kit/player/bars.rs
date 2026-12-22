@@ -8,6 +8,7 @@ use super::lists::{list_panel, panel_content};
 use super::seek::{self, seek_bar};
 use super::{Action, Chrome, MarkerKind, NARROW_BELOW, OnAction, Panel, Playback};
 use crate::app::State;
+use crate::i18n::tr;
 use crate::theme::{
     Theme,
     tok::{motion, radius},
@@ -64,7 +65,7 @@ pub fn top_bar_with_insets(
     };
     let pad_top = 16.0 + insets.top;
     let back = press(
-        controls::sized(t, &icons::ARROW_LEFT, "Back", 40.0, 24.0, false),
+        controls::sized(t, &icons::ARROW_LEFT, tr("common.back"), 40.0, 24.0, false),
         on,
         Action::Back,
     )
@@ -164,8 +165,8 @@ pub fn bottom_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, narrow: bool, on:
 pub fn skip_intro(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> Option<El> {
     let at = c.shown(p);
     let (kind, label) = [
-        (MarkerKind::Intro, "Skip intro"),
-        (MarkerKind::Credits, "Skip credits"),
+        (MarkerKind::Intro, tr("player.skip_intro")),
+        (MarkerKind::Credits, tr("player.skip_credits")),
     ]
     .into_iter()
     .find(|(kind, _)| p.marker_at(*kind, at).is_some())?;

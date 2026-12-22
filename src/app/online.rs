@@ -9,6 +9,7 @@ use rune::Tx;
 
 use super::{Route, Session, State};
 use crate::backend::{Artwork, Change, Client, Error, FAVOURITES, Image, Previews, WATCHLIST};
+use crate::i18n::tr;
 use crate::model::{Id, Item, Library, LibraryKind, TimeOfDay};
 use crate::ui::kit::overlay::Toast;
 use crate::ui::screens::{detail, signin};
@@ -233,8 +234,10 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
                     }
                     match result {
                         Ok(mut home) => {
-                            for (id, name) in [(WATCHLIST, "Watchlist"), (FAVOURITES, "Favourites")]
-                            {
+                            for (id, name) in [
+                                (WATCHLIST, tr("common.watchlist")),
+                                (FAVOURITES, tr("common.favourites")),
+                            ] {
                                 home.libraries.push(Library {
                                     id: id.into(),
                                     name: name.into(),
@@ -640,9 +643,9 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                     s.online.invalidate(&Resource::Library(WATCHLIST.into()));
                     if value {
-                        "Added to your watchlist"
+                        tr("actions.watchlist_added")
                     } else {
-                        "Removed from your watchlist"
+                        tr("actions.watchlist_removed")
                     }
                 }
                 Change::Favourite(value) => {
@@ -651,24 +654,24 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                     s.online.invalidate(&Resource::Library(FAVOURITES.into()));
                     if value {
-                        "Added to favourites"
+                        tr("actions.favourite_added")
                     } else {
-                        "Removed from favourites"
+                        tr("actions.favourite_removed")
                     }
                 }
                 Change::Watched(value) => {
                     s.catalog.mark_group(&id, value);
                     if value {
-                        "Marked as watched"
+                        tr("actions.marked_watched")
                     } else {
-                        "Marked as unwatched"
+                        tr("actions.marked_unwatched")
                     }
                 }
                 Change::ClearProgress => {
                     if let Some(item) = s.catalog.item_mut(&id) {
                         item.user.position_seconds = None;
                     }
-                    "Progress cleared"
+                    tr("actions.progress_cleared")
                 }
             };
             if matches!(change, Change::Watched(_) | Change::ClearProgress) {

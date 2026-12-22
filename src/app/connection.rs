@@ -5,15 +5,17 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::later;
+
 pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("Play or pause", "k"),
-    ("Skip back", "j"),
-    ("Skip forward", "l"),
-    ("Mute", "m"),
-    ("Fullscreen", "f"),
-    ("Audio tracks", "a"),
-    ("Subtitles", "c"),
-    ("Skip intro or credits", "s"),
+    (later("shortcuts.play_pause"), "k"),
+    (later("shortcuts.skip_back"), "j"),
+    (later("shortcuts.skip_forward"), "l"),
+    (later("common.mute"), "m"),
+    (later("common.fullscreen"), "f"),
+    (later("shortcuts.audio_tracks"), "a"),
+    (later("common.subtitles"), "c"),
+    (later("shortcuts.skip_segment"), "s"),
 ];
 
 #[derive(Serialize, Deserialize)]
@@ -21,6 +23,9 @@ pub struct Connection {
     #[serde(default)]
     pub backend: crate::backend::Backend,
     pub device: String,
+    /// The code of the window's language, such as `de`. Empty follows the system.
+    #[serde(default)]
+    pub language: String,
     #[serde(default)]
     pub playback: crate::player::Preferences,
     pub server: Option<String>,
@@ -41,6 +46,7 @@ impl Default for Connection {
         Self {
             backend: Default::default(),
             device: uuid::Uuid::new_v4().to_string(),
+            language: String::new(),
             playback: Default::default(),
             server: None,
             shortcuts: Default::default(),
@@ -104,6 +110,13 @@ impl Connection {
         self.save();
     }
 
+    /// Switches the window's language and remembers it. An empty code follows the system.
+    pub fn set_language(&mut self, code: &str) {
+        self.language = code.to_owned();
+        crate::i18n::set(code);
+        self.save();
+    }
+
     pub fn save(&self) {
         let Some(path) = &self.path else { return };
         let Some(parent) = path.parent() else { return };
@@ -137,6 +150,10 @@ mod tests {
         let loaded: Connection = toml::from_str(&text).unwrap();
         assert_eq!(loaded.device, "stable-id");
         assert!(loaded.signed_out);
+        // Someone's own language code must not cost them the saved login.
+        let odd: Connection = toml::from_str("device = 'stable-id'\nlanguage = 'tlh'").unwrap();
+        assert_eq!(odd.device, "stable-id");
+        assert_eq!(loaded.language, "", "older files follow the system");
         // Never reinterpret another backend's saved login as Silo.
         assert!(toml::from_str::<Connection>(&text.replace("\"silo\"", "\"other\"")).is_err());
     }

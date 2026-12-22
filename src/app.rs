@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use rune::{Color, KeyEvent, TextEdit, Tx};
 
+use crate::i18n::tr;
 use crate::model::{self, Catalog};
 use crate::mpv;
 use crate::theme::file::{self as themefile, Loaded, Problem, Watch};
@@ -320,6 +321,7 @@ impl Boot {
         }
         themefile::import_preferences();
         let connection = connection::Connection::load();
+        crate::i18n::set(&connection.language);
         let loaded_themes = themefile::themes_dir().map(|dir| {
             let loaded = themefile::load_dir(&dir);
             (dir, loaded)
@@ -627,12 +629,8 @@ impl State {
                     move || client.logout(),
                     |s, result, tx| {
                         if result.is_err() {
-                            s.toasts.push(
-                                overlay::Toast::error(
-                                    "Signed out here. Silo could not confirm sign-out.",
-                                ),
-                                tx,
-                            );
+                            s.toasts
+                                .push(overlay::Toast::error(tr("app.sign_out_unconfirmed")), tx);
                         }
                     },
                 );
@@ -676,11 +674,15 @@ impl State {
     }
 
     /// Debug builds read `LUMEN_THEME` (a theme name) and `LUMEN_MODE` (`dark`, `light` or
-    /// `system`), so a headless render can show any scene in any theme.
+    /// `system`) and `LUMEN_LANG` (`de`), so a headless render can show any scene in any theme
+    /// and language.
     #[cfg(any(debug_assertions, test))]
     fn apply_env(&mut self) {
         if let Ok(name) = std::env::var("LUMEN_THEME") {
             self.use_theme(&name);
+        }
+        if let Ok(code) = std::env::var("LUMEN_LANG") {
+            crate::i18n::set(&code);
         }
         match std::env::var("LUMEN_MODE").as_deref() {
             Ok("dark") => self.appearance.mode = Mode::Dark,

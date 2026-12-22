@@ -3,6 +3,7 @@
 use rune::{Cx, El, Span, col, icon, rich, row, spacer, text};
 
 use crate::app::{Server, Session, State};
+use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
     tok::{radius, space},
@@ -26,9 +27,9 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     let busy = page.busy;
     let heading = |pairing: bool| {
         let title = if pairing {
-            "Approve sign-in".to_owned()
+            tr("signin.approve").to_owned()
         } else {
-            format!("Sign in to {}", server.name)
+            trf!("signin.title", server = server.name)
         };
         let mut block = col().w_full().child(
             text(title)
@@ -78,7 +79,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         .child(spacer());
     if !account {
         addr = addr.child(
-            link(t, "Change server")
+            link(t, tr("common.change_server"))
                 .key("signin-change-server")
                 .on_press(|s: &mut State| super::leave(s)),
         );
@@ -105,44 +106,51 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         let label = page
             .provider
             .as_deref()
-            .map(|name| format!("Continue with {name}"))
-            .unwrap_or_else(|| "Sign in with browser".into());
+            .map(|name| trf!("signin.continue_with", provider = name))
+            .unwrap_or_else(|| tr("signin.with_browser").into());
         return form
             .child(
-                text("Approve Lumen in your browser, then return here.")
+                text(tr("signin.approve_help"))
                     .font(if compact { font::BODY } else { font::BODY_L })
                     .color(t.fg_2)
                     .wrap()
                     .mb(space::S4),
             )
             .child(
-                Button::new(if busy { "Connecting…" } else { &label })
-                    .primary()
-                    .size(primary)
-                    .disabled(busy)
-                    .build(t)
-                    .w_full()
-                    .key("signin-browser")
-                    .on_mount(|s: &mut State, tx: &mut rune::Tx| {
-                        if !s.screens.signin.busy {
-                            tx.focus("signin-browser", false);
-                        }
-                    })
-                    .on_press(|s: &mut State, tx: &mut rune::Tx| super::start(s, tx, true)),
+                Button::new(if busy {
+                    tr("signin.connecting")
+                } else {
+                    &label
+                })
+                .primary()
+                .size(primary)
+                .disabled(busy)
+                .build(t)
+                .w_full()
+                .key("signin-browser")
+                .on_mount(|s: &mut State, tx: &mut rune::Tx| {
+                    if !s.screens.signin.busy {
+                        tx.focus("signin-browser", false);
+                    }
+                })
+                .on_press(|s: &mut State, tx: &mut rune::Tx| super::start(s, tx, true)),
             )
             .child(alternative(s, t, host, busy, short));
     }
 
-    let name = TextField::new("signin-name", "Username", &page.name, |s| {
+    let name = TextField::new("signin-name", tr("signin.username"), &page.name, |s| {
         &mut s.screens.signin.name
     })
     .height(if short { 40. } else { 44. })
     .disabled(busy)
     .on_change(|s, _| s.screens.signin.missing.name = false)
     .on_submit(super::submit);
-    let password = TextField::new("signin-password", "Password", &page.password, |s| {
-        &mut s.screens.signin.password
-    })
+    let password = TextField::new(
+        "signin-password",
+        tr("signin.password"),
+        &page.password,
+        |s| &mut s.screens.signin.password,
+    )
     .secret(true)
     .height(if short { 40. } else { 44. })
     .disabled(busy)
@@ -161,22 +169,30 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         .child(addr)
         .child(field(
             t,
-            "Username",
+            tr("signin.username"),
             name,
-            page.missing.name.then_some("Enter your username."),
+            page.missing.name.then_some(tr("signin.username_missing")),
             short,
         ))
         .child(field(
             t,
-            "Password",
+            tr("signin.password"),
             password,
-            page.missing.password.then_some("Enter your password."),
+            page.missing
+                .password
+                .then_some(tr("signin.password_missing")),
             short,
         ));
     if let Some(problem) = &page.problem {
         form = form.child(problem_note(t, problem));
     }
-    form = form.child(submit_button(t, cx, "Sign in", "Signing in", busy));
+    form = form.child(submit_button(
+        t,
+        cx,
+        tr("common.sign_in"),
+        tr("signin.busy"),
+        busy,
+    ));
     form = form.child(alternative(s, t, host, busy, short));
     if s.is_demo() {
         form = form.child(sample_note(t));
@@ -189,8 +205,8 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
     let title = page
         .locked
         .as_ref()
-        .map(|p| format!("Unlock {}", p.name))
-        .unwrap_or_else(|| "Who’s watching?".into());
+        .map(|p| trf!("signin.unlock_name", name = p.name))
+        .unwrap_or_else(|| tr("signin.who").into());
     let mut heading = row().w_full().gap(space::S3).items_center();
     if let Some(profile) = &page.locked {
         heading = heading.child(
@@ -226,24 +242,32 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         form = form.child(problem_note(t, problem));
     }
     if page.locked.is_some() {
-        let pin = TextField::new("signin-pin", "Profile PIN", &page.pin, |s| {
+        let pin = TextField::new("signin-pin", tr("signin.profile_pin"), &page.pin, |s| {
             &mut s.screens.signin.pin
         })
         .secret(true)
         .height(44.0)
-        .placeholder("PIN")
+        .placeholder(tr("signin.pin"))
         .disabled(page.busy)
         .on_submit(super::submit);
         form = form
-            .child(field(t, "Profile PIN", pin, None, short).on_mount(
-                |_: &mut State, tx: &mut rune::Tx| {
-                    tx.focus("signin-pin-input", false);
-                },
-            ))
-            .child(submit_button(t, cx, "Unlock", "Unlocking", page.busy));
+            .child(
+                field(t, tr("signin.profile_pin"), pin, None, short).on_mount(
+                    |_: &mut State, tx: &mut rune::Tx| {
+                        tx.focus("signin-pin-input", false);
+                    },
+                ),
+            )
+            .child(submit_button(
+                t,
+                cx,
+                tr("signin.unlock"),
+                tr("signin.unlocking"),
+                page.busy,
+            ));
         if page.profiles.len() > 1 {
             form = form.child(
-                Button::new("Choose another profile")
+                Button::new(tr("signin.other_profile"))
                     .quiet()
                     .disabled(page.busy)
                     .build(t)
@@ -262,8 +286,8 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         form = form.child(submit_button(
             t,
             cx,
-            "Try again",
-            "Loading profiles",
+            tr("common.try_again"),
+            tr("signin.loading_profiles"),
             page.busy,
         ));
     } else {
@@ -300,7 +324,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
                 choice = choice.child(
                     icon(&icons::LOCK, 18.)
                         .color(t.on_ink_2)
-                        .label("PIN required"),
+                        .label(tr("signin.pin_required")),
                 );
             }
             form = form.child(
@@ -312,7 +336,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         }
     }
     form.child(
-        Button::new("Sign out")
+        Button::new(tr("common.sign_out"))
             .quiet()
             .build(t)
             .key("signin-sign-out")
@@ -419,7 +443,7 @@ fn sample_note(t: &Theme) -> El {
         .mt(space::S2)
         .child(icon(&icons::INFO, 14.0).color(t.fg_3).a11y_hidden())
         .child(
-            text("Demo mode accepts any username and password.")
+            text(tr("signin.demo"))
                 .font(font::SMALL)
                 .color(t.fg_3)
                 .wrap()
@@ -442,9 +466,9 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
             if let Some(pending) = &s.screens.signin.pending {
                 section = section.child(
                     text(if pending.opened {
-                        "Waiting for approval. Check that the eight digits match in your browser."
+                        tr("signin.waiting")
                     } else {
-                        "Check that the eight digits match before you approve Lumen."
+                        tr("signin.check_code")
                     })
                     .key("signin-approval-status")
                     .role("status")
@@ -453,7 +477,7 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
                     .wrap(),
                 );
                 section = section.child(
-                    Button::new("Open browser")
+                    Button::new(tr("signin.open_browser"))
                         .primary()
                         .lg()
                         .build(t)
@@ -462,13 +486,13 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
                         .on_press(super::open_browser),
                 );
             }
-            let copy = Button::new("Copy code")
+            let copy = Button::new(tr("signin.copy_code"))
                 .ghost()
                 .icon(&icons::COPY)
                 .build(t)
                 .key("signin-copy-code")
                 .on_press(super::copy_code);
-            let cancel = Button::new("Cancel")
+            let cancel = Button::new(tr("common.cancel"))
                 .quiet()
                 .build(t)
                 .key("signin-cancel")
@@ -486,7 +510,7 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
             }
         }
         _ => {
-            let button = Button::new("Sign in with a code")
+            let button = Button::new(tr("signin.with_code"))
                 .lg()
                 .ghost()
                 .disabled(busy)
@@ -508,7 +532,7 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
 
 /// The pairing code, where to enter it and a button that copies it. `.si-code`.
 fn code(t: &Theme, digits: &str, host: &str) -> El {
-    let how = format!("Enter this code at {host} on a signed-in device.");
+    let how = trf!("signin.enter_code", host);
     let at = how.find(host).unwrap_or(0);
     let how = rich(
         how.clone(),

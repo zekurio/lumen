@@ -2,7 +2,9 @@
 Type=Application
 Name=Lumen
 GenericName=Media Player
+GenericName[de]=Mediaplayer
 Comment=Browse and play films and series from your media server
+Comment[de]=Filme und Serien von deinem Medienserver schauen
 Exec=lumen
 Icon=dev.zekurio.Lumen
 Terminal=false

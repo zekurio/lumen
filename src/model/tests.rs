@@ -37,6 +37,7 @@ fn repeated_home_cards_keep_progress_only_within_the_same_response() {
         id: "watching".into(),
         section_type: SectionType::ContinueWatching,
         title: "Continue Watching".into(),
+        title_key: None,
         library_id: None,
         item_ids: vec!["one".into()],
         has_more: false,

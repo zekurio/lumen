@@ -32,6 +32,10 @@ struct Shelf {
     section_type: String,
     featured: bool,
     title: String,
+    /// Absent once someone renames the row, and from servers before it.
+    title_key: Option<String>,
+    #[serde(default)]
+    title_args: HashMap<String, String>,
     library_id: Option<Id>,
     items: Vec<Card>,
     total_count: u32,
@@ -153,6 +157,7 @@ impl Home {
             id: row.id,
             section_type,
             title: row.title,
+            title_key: row.title_key.map(|key| (key, row.title_args)),
             library_id: row.library_id,
             has_more: row.has_more.unwrap_or(row.total_count as usize > count),
             item_ids: ids,
@@ -485,6 +490,27 @@ mod tests {
         assert_eq!(rest.sections[2].item_ids, ["film-23"]);
         assert_eq!(rest.sections[3].item_ids, ["film-26"]);
         assert!(!rest.sections[2].has_more);
+    }
+
+    #[test]
+    fn a_row_with_a_title_key_reads_in_the_windows_language() {
+        let client = Client::new("https://media.example.org", "device".into()).unwrap();
+        let mut home = Home::default();
+        let mut named = shelf("Recently added in Kino", "recently_added", &[1]);
+        named["title_key"] = json!("home.section.recentlyAddedIn");
+        named["title_args"] = json!({"library":"Kino"});
+        for row in [named, shelf("Movie night", "picks", &[2])] {
+            home.push(serde_json::from_value(row).unwrap(), &Artwork::new(&client));
+        }
+        let headings = || {
+            home.sections
+                .iter()
+                .map(Section::heading)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(headings(), ["Recently added in Kino", "Movie night"]);
+        crate::i18n::set("de");
+        assert_eq!(headings(), ["Neu in Kino", "Movie night"]);
     }
 
     #[test]
