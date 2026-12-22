@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use rune::{NativeSurface, el, native_surface::SurfaceFit};
 
-use crate::backend::playback::{Media, SubtitleSource};
+use lumen_media::{Media, SubtitleSource};
 
 /// Plays `LUMEN_BENCH_VIDEO`, an http address, and prints how it goes twice a second.
 /// `LUMEN_BENCH_DV` is the Dolby Vision profile Silo would report. `LUMEN_BENCH_BUSY` pauses,

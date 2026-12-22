@@ -11,28 +11,11 @@ use std::thread::{self, JoinHandle};
 use rune::{NativeSurface, Waker};
 use serde::{Deserialize, Serialize};
 
-use crate::backend::playback::{Media, Quality, Replan, Sample, Timeline};
-use crate::backend::{Artwork, Client, Error, Result};
-use crate::i18n::tr;
+use crate::backend::playback::{Quality, Replan, Sample};
+use crate::backend::{Client, Error};
+
 use crate::model::{Id, Item, PlayMethod, SubtitleTrack};
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SubtitleStyle {
-    pub font: String,
-    pub color: String,
-    pub edge: String,
-}
-
-impl Default for SubtitleStyle {
-    fn default() -> Self {
-        Self {
-            font: "sans-serif".into(),
-            color: "white".into(),
-            edge: "outline".into(),
-        }
-    }
-}
+use lumen_media::{Media, SubtitleStyle, Timeline};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -75,7 +58,6 @@ pub struct Request {
     pub volume: f32,
     pub muted: bool,
     pub speed: f32,
-    #[cfg(test)]
     pub disposable: bool,
 }
 
@@ -104,6 +86,15 @@ pub struct Info {
     pub timeline: Timeline,
 }
 
+/// Session failures and local worker failures have different recovery paths.
+#[derive(Debug)]
+pub enum Problem {
+    Server(Error),
+    WorkerStopped,
+    Stopped,
+    Connection,
+}
+
 pub enum Update {
     Ready(Box<Item>, Info),
     Loading,
@@ -113,7 +104,7 @@ pub enum Update {
         paused: bool,
         buffering: bool,
     },
-    Problem(Error),
+    Problem(Problem),
     Warning(String),
     End,
 }
@@ -156,6 +147,7 @@ impl Sink {
 }
 
 pub struct Player {
+    pub profile_generation: u64,
     pub id: Id,
     pub surface: NativeSurface,
     commands: Sender<Input>,
@@ -165,11 +157,17 @@ pub struct Player {
     pub loading: bool,
     pub buffered: f64,
     subtitle_position: u8,
-    worker: Option<JoinHandle<Result<()>>>,
+    worker: Option<JoinHandle<Result<(), Problem>>>,
 }
 
 impl Player {
-    pub fn spawn(client: Client, art: Artwork, request: Request, wake: Option<Waker>) -> Self {
+    pub fn spawn(
+        client: Client,
+
+        request: Request,
+        wake: Option<Waker>,
+        profile_generation: u64,
+    ) -> Self {
         let surface = NativeSurface::new();
         if let Some(wake) = &wake {
             surface.set_waker(wake.clone());
@@ -190,18 +188,19 @@ impl Player {
                 work,
                 &request,
             );
-            let session =
-                thread::spawn(move || transport::run(client, art, request, network, feedback));
+            let session = thread::spawn(move || transport::run(client, request, network, feedback));
             decoder.run(rx);
             let result = session
                 .join()
-                .unwrap_or_else(|_| Err(Error::Message(tr("player_error.worker_stopped").into())));
+                .map_err(|_| Problem::WorkerStopped)
+                .and_then(|result| result.map_err(Problem::Server));
             if let Some(wake) = wake {
                 wake();
             }
             result
         });
         Self {
+            profile_generation,
             id,
             surface,
             commands,
@@ -226,20 +225,20 @@ impl Player {
     pub fn take_update(&self) -> Option<Update> {
         match self.updates.try_recv() {
             Ok(msg) => Some(msg),
-            Err(mpsc::TryRecvError::Disconnected) if self.error.is_none() => Some(Update::Problem(
-                Error::Message(tr("player_error.stopped").into()),
-            )),
+            Err(mpsc::TryRecvError::Disconnected) if self.error.is_none() => {
+                Some(Update::Problem(Problem::Stopped))
+            }
             _ => None,
         }
     }
     pub fn finished(&self) -> bool {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)
     }
-    pub fn join(mut self) -> Result<()> {
+    pub fn join(mut self) -> Result<(), Problem> {
         self.send(Command::Stop);
         match self.worker.take().unwrap().join() {
             Ok(result) => result,
-            Err(_) => Err(Error::Message(tr("player_error.worker_stopped").into())),
+            Err(_) => Err(Problem::WorkerStopped),
         }
     }
 }

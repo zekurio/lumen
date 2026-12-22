@@ -1,23 +1,24 @@
 //! Serializes Silo operations. HTTP latency cannot delay local controls,
 //! frame delivery or libmpv event handling.
 
-use super::{Artwork, Client, Error, Info, Input, Item, Prepared, Request, Result, Work};
+use super::{Client, Error, Info, Input, Item, Prepared, Request, Work};
+use crate::backend::Result;
 use crate::backend::playback::{Replan, Session, Start};
 use crate::i18n::tr;
-use crate::model::format::language;
+use lumen_media::{Capabilities, language_code};
 use std::sync::mpsc::{Receiver, Sender};
 
 struct Transport {
     client: Client,
-    art: Artwork,
+
     request: Request,
     item: Item,
     session: Session,
 }
 
 impl Transport {
-    fn open(client: Client, art: Artwork, request: Request) -> Result<Self> {
-        let item = client.watch(&art, &request.id, &request.library, request.file.as_deref())?;
+    fn open(client: Client, request: Request) -> Result<Self> {
+        let item = client.watch(&request.id, &request.library, request.file.as_deref())?;
         let version = &item.versions[0];
         let prefs = &request.prefs;
         let audio = if prefs.audio_language.is_empty() {
@@ -26,17 +27,19 @@ impl Transport {
             version
                 .audio_tracks
                 .iter()
-                .position(|a| language(&a.language) == language(&prefs.audio_language))
+                .position(|a| language_code(&a.language) == language_code(&prefs.audio_language))
         };
         let mut session = Session::start(
             &client,
             &version.file_id,
             Start {
+                capabilities: Capabilities {
+                    keeps_hdr: crate::mpv::keeps_hdr(),
+                },
                 quality: prefs.quality.clone(),
                 fixed_file: request.file.is_some(),
                 position: request.restart.then_some(0.),
                 audio,
-                #[cfg(test)]
                 disposable: request.disposable,
             },
         )?;
@@ -48,7 +51,8 @@ impl Transport {
             )?;
         } else if !prefs.subtitle_language.is_empty()
             && let Some(index) = session.plan.subtitle.inventory.iter().position(|s| {
-                !s.unplayable && language(&s.language) == language(&prefs.subtitle_language)
+                !s.unplayable
+                    && language_code(&s.language) == language_code(&prefs.subtitle_language)
             })
             && session.plan.subtitle_index() != Some(index)
         {
@@ -59,7 +63,7 @@ impl Transport {
         }
         Ok(Self {
             client,
-            art,
+
             request,
             item,
             session,
@@ -77,12 +81,9 @@ impl Transport {
         {
             self.item.versions.swap(0, i);
         } else {
-            self.item = self.client.watch(
-                &self.art,
-                &self.request.id,
-                &self.request.library,
-                Some(effective),
-            )?;
+            self.item =
+                self.client
+                    .watch(&self.request.id, &self.request.library, Some(effective))?;
         }
         let mut item = self.item.clone();
         let duration = plan
@@ -121,6 +122,9 @@ impl Transport {
             &self.client,
             &previous.plan.effective_media_file_id,
             Start {
+                capabilities: Capabilities {
+                    keeps_hdr: crate::mpv::keeps_hdr(),
+                },
                 position: Some(position),
                 audio: previous
                     .plan
@@ -130,7 +134,6 @@ impl Transport {
                     .map(|t| t.index),
                 quality: previous.quality.clone(),
                 fixed_file: self.request.file.is_some(),
-                #[cfg(test)]
                 disposable: self.request.disposable,
             },
         )?;
@@ -162,12 +165,12 @@ fn transient(reason: &Error) -> bool {
 
 pub(super) fn run(
     client: Client,
-    art: Artwork,
+
     request: Request,
     rx: Receiver<Work>,
     tx: Sender<Input>,
 ) -> Result<()> {
-    let mut transport = match Transport::open(client, art, request) {
+    let mut transport = match Transport::open(client, request) {
         Ok(value) => value,
         Err(reason) => {
             let _ = tx.send(Input::Failed(reason));
@@ -229,7 +232,7 @@ pub(super) fn run(
                         | Replan::StoredSubtitle { .. }
                         | Replan::Audio(_)
                         | Replan::Quality(_)
-                ) && matches!(result, Err(Error::Message(_) | Error::Status(422, _)))
+                ) && matches!(result, Err(Error::Rejected(_) | Error::Status(422, _)))
                 {
                     let _ = tx.send(Input::Rejected(result.unwrap_err()));
                     continue;

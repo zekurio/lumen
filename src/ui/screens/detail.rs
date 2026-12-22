@@ -216,6 +216,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                             catalog_seq,
                         ),
                         Some("detail-sec-people") => related::people(
+                            s,
                             target.item,
                             &t,
                             width,

@@ -14,10 +14,14 @@ use rune::{Color, KeyEvent, TextEdit, Tx};
 use crate::i18n::tr;
 use crate::model::{self, Catalog};
 use crate::mpv;
+#[cfg(any(debug_assertions, test))]
+use crate::theme::Mode;
 use crate::theme::file::{self as themefile, Loaded, Problem, Watch};
-use crate::theme::{self, Mode, Theme, ThemeDef};
+use crate::theme::{self, Theme, ThemeDef};
+pub use crate::theme::{Appearance, ThemeChoice};
 use crate::ui::kit::overlay;
 use crate::ui::screens::Screens;
+pub use lumen_silo::Pairing;
 
 /// The least tint a page carries while it borrows its hue from artwork, so the borrowed
 /// colour shows even in a theme with no tint of its own.
@@ -45,15 +49,6 @@ impl Server {
             .map_or(self.url.as_str(), |(_, rest)| rest);
         rest.trim_end_matches('/')
     }
-}
-
-/// A device pairing in progress, from `POST /api/v2/auth/device/start`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pairing {
-    /// Eight digits. The window shows them four and four.
-    pub user_code: String,
-    /// Where the user enters the code, as the server returned it.
-    pub verification_uri: String,
 }
 
 /// Who is signed in. The profile itself is `catalog.profile()`.
@@ -94,107 +89,6 @@ pub enum Route {
     /// Playing one item, by id.
     Player(model::Id),
     Settings(SettingsPane),
-}
-
-/// A theme and the original family to reset to after editing its colours.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ThemeChoice {
-    pub theme: ThemeDef,
-    pub base: Option<String>,
-}
-
-impl ThemeChoice {
-    pub fn new(theme: ThemeDef) -> Self {
-        Self { theme, base: None }
-    }
-
-    pub fn card(&self) -> &str {
-        self.base.as_deref().unwrap_or(&self.theme.name)
-    }
-}
-
-/// The Appearance settings.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Appearance {
-    pub mode: Mode,
-    /// Both modes share one editable copy until the user pairs different cards.
-    pub primary: ThemeChoice,
-    pub light_override: Option<ThemeChoice>,
-    /// Preferred light and dark variants, by name so files can be reordered.
-    pub variants: [String; 2],
-    /// Detail pages borrow a colour from the poster.
-    pub tint_with_artwork: bool,
-    /// Fine noise over dark scrims. It hides banding in gradients.
-    pub grain: bool,
-}
-
-impl Appearance {
-    pub fn choice(&self, dark: bool) -> &ThemeChoice {
-        match &self.light_override {
-            Some(light) if !dark => light,
-            _ => &self.primary,
-        }
-    }
-
-    pub fn choice_mut(&mut self, dark: bool) -> &mut ThemeChoice {
-        match &mut self.light_override {
-            Some(light) if !dark => light,
-            _ => &mut self.primary,
-        }
-    }
-
-    pub fn index(&self, dark: bool) -> usize {
-        self.choice(dark)
-            .theme
-            .index(dark, &self.variants[dark as usize])
-    }
-
-    pub fn variant(&self, dark: bool) -> &theme::Variant {
-        &self.choice(dark).theme.variants[self.index(dark)]
-    }
-
-    /// A circle assigns just its own mode. Keep the other mode's edits intact.
-    pub fn select_variant(&mut self, choice: ThemeChoice, index: usize) {
-        let v = &choice.theme.variants[index];
-        let dark = v.dark();
-        self.variants[dark as usize] = v.name.clone();
-        if self.choice(dark).card() == choice.card() {
-            return;
-        }
-        if self.choice(!dark).card() == choice.card() {
-            self.primary = choice;
-            self.light_override = None;
-        } else if dark {
-            self.light_override = Some(self.choice(false).clone());
-            self.primary = choice;
-        } else {
-            self.light_override = Some(choice);
-        }
-    }
-
-    /// Clicking the card applies its family to both modes.
-    pub fn select_theme(&mut self, choice: ThemeChoice) {
-        for dark in [false, true] {
-            if self.choice(dark).card() != choice.card() {
-                self.variants[dark as usize].clear();
-            }
-        }
-        self.primary = choice;
-        self.light_override = None;
-    }
-}
-
-impl Default for Appearance {
-    fn default() -> Self {
-        Appearance {
-            mode: Mode::System,
-            primary: ThemeChoice::new(theme::presets().remove(0)),
-            light_override: None,
-            variants: Default::default(),
-            tint_with_artwork: false,
-            grain: true,
-        }
-    }
 }
 
 /// State for the debug galleries. A gallery keeps what its samples need here, a flag for a
@@ -262,6 +156,8 @@ pub struct State {
     pub online: online::Online,
     pub client: Option<crate::backend::Client>,
     pub artwork: Option<crate::backend::Artwork>,
+    /// Players can outlive the profile mailbox while finishing their last report.
+    pub profile_generation: u64,
     pub player: Option<crate::player::Player>,
     pub stopping: Vec<crate::player::Player>,
     pub server: Option<Server>,
@@ -319,7 +215,7 @@ impl Boot {
                 headless: true,
             };
         }
-        themefile::import_preferences();
+        crate::config::import_preferences();
         let connection = connection::Connection::load();
         crate::i18n::set(&connection.language);
         let loaded_themes = themefile::themes_dir().map(|dir| {
@@ -388,6 +284,7 @@ impl State {
             online: online::Online::default(),
             client: None,
             artwork: None,
+            profile_generation: 0,
             player: None,
             stopping: Vec::new(),
             server: None,
@@ -500,7 +397,7 @@ impl State {
         };
         let item = self.catalog.item(id)?;
         let subject = self.catalog.series_of(item).unwrap_or(item);
-        subject.poster.hue()
+        self.poster(&subject.poster).hue()
     }
 
     /// Switches to the theme with this name. False when there is none.
@@ -583,23 +480,21 @@ impl State {
     /// catalogue, opened on Home. Debug scenes and tests use it. Nothing here comes from a real server.
     #[cfg(any(debug_assertions, test))]
     pub fn enter_demo(&mut self) {
-        self.jobs.reset();
-        self.online = online::Online::default();
+        self.clear_profile();
         self.client = None;
-        self.artwork = None;
         self.server = State::demo_server();
         self.session = Session::SignedIn;
         self.catalog = model::fixtures::catalog();
         self.demo = true;
-        self.menus.close();
-        self.history.clear();
         self.route = Route::Home;
     }
 
     /// Discard profile-specific data and in-flight completions as one operation.
     pub fn clear_profile(&mut self) {
+        self.profile_generation = self.profile_generation.wrapping_add(1);
         self.jobs.reset();
         self.online = online::Online::default();
+        self.screens.subtitles = Default::default();
         self.artwork = None;
         self.catalog = Catalog::new(Vec::new(), Vec::new(), Vec::new(), Vec::new());
         self.menus.close();

@@ -4,7 +4,7 @@
 use rune::{Color, Drag, El, Key, KeyEvent, Phase, PointerEvent, Tx, col, el, text};
 
 use super::{Action, Chrome, OnAction, Playback, format_time, spoken_time};
-use crate::app::State;
+
 use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
@@ -31,7 +31,7 @@ const BUBBLE_GAP: f32 = 18.0;
 ///
 /// A drag reports [`Action::Scrubbing`] at every step and one [`Action::SeekTo`] on release.
 /// Left and Right seek by 5 seconds, by 30 with Shift. Home and End jump to the ends.
-pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> El {
+pub fn seek_bar<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction<S>) -> El {
     let duration = p.duration.max(0.0);
     let frac = |at: f64| {
         if duration > 0.0 {
@@ -118,15 +118,15 @@ pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> E
         .focusable(true)
         .focus_ring_radius(radius::FULL)
         .hover_motion(motion::SNAP, motion::SNAP)
-        .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {
+        .on_pointer_move_local(move |s: &mut S, e: PointerEvent, tx: &mut Tx| {
             on_move(s, Action::Hover(Some(time_at(e.x))), tx);
         })
-        .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
+        .on_hover_change(move |s: &mut S, inside: bool, tx: &mut Tx| {
             if !inside {
                 on_leave(s, Action::Hover(None), tx);
             }
         })
-        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+        .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             let at = time_at(d.x);
             match d.phase {
                 Phase::Down => {
@@ -143,7 +143,7 @@ pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> E
                 }
             }
         })
-        .on_key(move |s: &mut State, e: &KeyEvent, tx: &mut Tx| {
+        .on_key(move |s: &mut S, e: &KeyEvent, tx: &mut Tx| {
             let step = if e.mods.shift { STEP_BIG } else { STEP };
             let action = match e.key {
                 Key::Left => Action::SeekTo((position - step).max(0.0)),
@@ -155,7 +155,7 @@ pub fn seek_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &OnAction) -> E
             on_key(s, action, tx);
             true
         })
-        .on_set_value(move |s: &mut State, v: f64, tx: &mut Tx| {
+        .on_set_value(move |s: &mut S, v: f64, tx: &mut Tx| {
             on_set(s, Action::SeekTo(v.clamp(0.0, duration)), tx);
         })
         .child(track)

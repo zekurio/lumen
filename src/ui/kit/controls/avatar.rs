@@ -1,9 +1,6 @@
-//! Silo profile photos with initials while loading or when no photo is available.
+//! Profile photos with initials while loading or when no photo is available.
 
 use rune::{Color, El, Pixels, SurfaceFit, el, row, text};
-
-use crate::backend::Artwork;
-use crate::model::Profile;
 
 use crate::theme::{
     Lch, Theme,
@@ -45,19 +42,9 @@ impl<'a> Avatar<'a> {
         }
     }
 
-    pub fn profile(profile: &'a Profile, art: Option<&Artwork>) -> Self {
-        let pixels = profile
-            .avatar_url
-            .as_deref()
-            .zip(art)
-            .and_then(|(url, cache)| cache.image(url).pixels());
-        Avatar {
-            initials: profile.initials(),
-            pixels,
-            name: &profile.name,
-            look: AvatarLook::Plain,
-            size: size::AVATAR,
-        }
+    pub fn pixels(mut self, pixels: Option<Pixels>) -> Self {
+        self.pixels = pixels;
+        self
     }
 
     pub fn look(mut self, look: AvatarLook) -> Self {

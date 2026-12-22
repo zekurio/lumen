@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use rune::{El, Icon, Tx, icon, row, text};
 
 use super::{Lens, surface};
-use crate::app::State;
+
 use crate::theme::{
     Theme,
     tok::{motion, radius, space},
@@ -153,29 +153,29 @@ impl Toasts {
 
 /// A toast drawn in place, without behaviour. `action` presses nothing. For still renders.
 pub fn card(t: &Theme, toast: &Toast) -> El {
-    draw(t, toast, None)
+    draw::<()>(t, toast, None)
 }
 
 /// The toast on screen, pinned to the bottom centre of the window, or `None` when the queue is
 /// empty. Put it in the overlay layer. `lens` finds the [`Toasts`] in the state, and `on_action`
 /// receives the id of a pressed action after the toast closes.
-pub fn layer(
+pub fn layer<S: 'static>(
     t: &Theme,
     toasts: &Toasts,
-    lens: Lens<Toasts>,
-    on_action: impl Fn(&mut State, &str, &mut Tx) + 'static,
+    lens: Lens<S, Toasts>,
+    on_action: impl Fn(&mut S, &str, &mut Tx) + 'static,
 ) -> Option<El> {
     let toast = toasts.current()?;
     let press = toast.action.as_ref().map(|(_, id)| {
         let id = id.clone();
-        Box::new(move |s: &mut State, tx: &mut Tx| {
+        Box::new(move |s: &mut S, tx: &mut Tx| {
             lens(s).dismiss(tx);
             on_action(s, &id, tx);
-        }) as Press
+        }) as Press<S>
     });
     let card = draw(t, toast, press)
         .key("toast")
-        .on_hover_change(move |s: &mut State, on: bool, tx: &mut Tx| {
+        .on_hover_change(move |s: &mut S, on: bool, tx: &mut Tx| {
             let clock = tx.clock();
             lens(s).hold(on, clock, tx);
         })
@@ -189,9 +189,9 @@ pub fn layer(
     )
 }
 
-type Press = Box<dyn Fn(&mut State, &mut Tx)>;
+type Press<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
-fn draw(t: &Theme, toast: &Toast, press: Option<Press>) -> El {
+fn draw<S: 'static>(t: &Theme, toast: &Toast, press: Option<Press<S>>) -> El {
     let style = rune::TextStyle {
         size: 14.0,
         line_height: 14.0 * 1.3,
@@ -254,7 +254,7 @@ fn draw(t: &Theme, toast: &Toast, press: Option<Press>) -> El {
                     .hover_fill(t.line)
                     .press_fill(t.line_2)
                     .hover_motion(motion::SNAP, motion::SNAP)
-                    .on_press(move |s: &mut State, tx: &mut Tx| press(s, tx)),
+                    .on_press(move |s: &mut S, tx: &mut Tx| press(s, tx)),
                 t,
             ),
             None => action,

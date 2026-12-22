@@ -258,7 +258,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: build release binary
-        run: cargo build --release --locked
+        run: cargo build -p lumen --release --locked
 
       - name: validate desktop and AppStream metadata
         run: |
@@ -310,7 +310,7 @@ jobs:
 
       - name: build release binary
         shell: pwsh
-        run: cargo build --release --locked
+        run: cargo build -p lumen --release --locked
 
       - name: install Windows packaging tools
         shell: pwsh

@@ -8,7 +8,7 @@ use crate::theme::{
     Theme,
     tok::{radius, space},
 };
-use crate::ui::kit::controls::{Avatar, AvatarLook, TextField};
+use crate::ui::kit::controls::{AvatarLook, TextField};
 use crate::ui::kit::{self, Button, brand, button::Size};
 use crate::ui::{font, icons};
 
@@ -210,7 +210,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
     let mut heading = row().w_full().gap(space::S3).items_center();
     if let Some(profile) = &page.locked {
         heading = heading.child(
-            Avatar::profile(profile, s.artwork.as_ref())
+            s.avatar(profile)
                 .look(AvatarLook::OnArt)
                 .build(t)
                 .a11y_hidden(),
@@ -307,11 +307,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
                 .hover_fill(t.on_ink.alpha(0.20))
                 .focusable(true)
                 .disabled(page.busy)
-                .child(
-                    Avatar::profile(p, s.artwork.as_ref())
-                        .build(t)
-                        .a11y_hidden(),
-                )
+                .child(s.avatar(p).build(t).a11y_hidden())
                 .child(
                     text(p.name.clone())
                         .font(font::STRONG)

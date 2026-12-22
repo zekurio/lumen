@@ -7,10 +7,9 @@ use std::rc::Rc;
 use rune::{Color, El, Shadow, Tx, el, oklch, row};
 use rune_kit::headless;
 
-use crate::app::State;
 use crate::theme::{Theme, tok::radius};
 
-type OnChange = Rc<dyn Fn(&mut State, f32, &mut Tx)>;
+type OnChange<S> = Rc<dyn Fn(&mut S, f32, &mut Tx)>;
 
 /// What a slider's track shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,7 +30,7 @@ pub enum Track {
 ///
 /// `key` names it. `label` is what a screen reader says.
 #[must_use]
-pub struct Slider<'a> {
+pub struct Slider<'a, S> {
     key: &'a str,
     label: &'a str,
     value: f32,
@@ -39,10 +38,10 @@ pub struct Slider<'a> {
     value_text: Option<String>,
     step: f32,
     disabled: bool,
-    on_change: Option<OnChange>,
+    on_change: Option<OnChange<S>>,
 }
 
-impl<'a> Slider<'a> {
+impl<'a, S: 'static> Slider<'a, S> {
     pub fn new(key: &'a str, label: &'a str, value: f32) -> Self {
         Slider {
             key,
@@ -79,7 +78,7 @@ impl<'a> Slider<'a> {
     }
 
     /// Called with the new value, while dragging and on every key step.
-    pub fn on_change(mut self, f: impl Fn(&mut State, f32, &mut Tx) + 'static) -> Self {
+    pub fn on_change(mut self, f: impl Fn(&mut S, f32, &mut Tx) + 'static) -> Self {
         self.on_change = Some(Rc::new(f));
         self
     }
@@ -122,7 +121,7 @@ impl<'a> Slider<'a> {
             slider = slider.value_text(text);
         }
         if let Some(f) = self.on_change {
-            slider = slider.on_change_tx(move |s: &mut State, v, _done, tx| f(s, v, tx));
+            slider = slider.on_change_tx(move |s: &mut S, v, _done, tx| f(s, v, tx));
         }
         slider.build()
     }
@@ -171,4 +170,30 @@ fn paint_track(t: &Theme, kind: Track, value: f32) -> El {
             )
             .border(1.0, t.line_2),
     }
+}
+
+#[test]
+fn arrow_keys_update_a_standalone_value() {
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+    let mut rt = Runtime::new(
+        0.5_f32,
+        |value, _| {
+            let appearance = crate::theme::Appearance::default();
+            let theme = crate::theme::resolve(appearance.variant(true), true, None);
+            Slider::new("value", "Value", *value)
+                .on_change(|v: &mut f32, next, _| *v = next)
+                .build(&theme)
+        },
+        (200., 80.),
+        Env::default(),
+    );
+    rt.frame(0.);
+    rt.update(|_, tx| tx.focus("value", false));
+    rt.frame(0.01);
+    rt.key(KeyEvent {
+        key: Key::Right,
+        mods: Mods::default(),
+    });
+    rt.frame(0.02);
+    assert!((rt.state - 0.55).abs() < 0.001);
 }

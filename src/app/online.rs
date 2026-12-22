@@ -8,7 +8,8 @@ use std::time::Duration;
 use rune::Tx;
 
 use super::{Route, Session, State};
-use crate::backend::{Artwork, Change, Client, Error, FAVOURITES, Image, Previews, WATCHLIST};
+use crate::backend::ErrorMessage;
+use crate::backend::{Change, Client, Error, FAVOURITES, Previews, WATCHLIST};
 use crate::i18n::tr;
 use crate::model::{Id, Item, Library, LibraryKind, TimeOfDay};
 use crate::ui::kit::overlay::Toast;
@@ -53,8 +54,6 @@ pub struct Online {
     pub dashboard: crate::backend::dashboard::Dashboard,
     pub refreshing_dashboard: bool,
     pub next_activity: f64,
-    pub notifications: crate::ui::shell::Notifications,
-    pub subtitles: crate::ui::screens::watch::Finder,
     requests: HashMap<Resource, Load>,
     ticket: u64,
     query: String,
@@ -73,7 +72,7 @@ pub struct Online {
 }
 
 impl Online {
-    pub fn preview(&self, file: &str, at: f64) -> Option<Image> {
+    pub fn preview(&self, file: &str, at: f64) -> Option<lumen_silo::Preview> {
         self.previews
             .as_ref()
             .filter(|p| p.current(file))
@@ -209,7 +208,7 @@ fn failed(s: &mut State, key: Resource, reason: Error, tx: &mut Tx) {
     }
 }
 
-fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
+fn request(s: &mut State, client: Client, key: Resource) {
     let Some(ticket) = s.online.begin(&key) else {
         return;
     };
@@ -218,7 +217,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
         Resource::Home => {
             s.jobs.run(
                 move || {
-                    let mut home = client.home(&art)?;
+                    let mut home = client.home()?;
                     // First launch streams the rows. A refresh swaps the complete
                     // layout at once so the bottom shelves never disappear.
                     if refreshing && let Some(remaining) = home.remaining.take() {
@@ -281,7 +280,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
             let cursor = s.online.requests[&key].cursor.clone();
             let first = cursor.is_none();
             s.jobs.run(
-                move || client.browse(&art, &library, cursor.as_deref(), None),
+                move || client.browse(&library, cursor.as_deref(), None),
                 move |s, result, tx| {
                     if !s.online.finish(&key, ticket, result.is_ok()) {
                         return;
@@ -336,7 +335,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
             let library = item.map(|i| i.library_id.clone()).unwrap_or_default();
             let known_series = item.is_some_and(|i| i.kind == crate::model::Kind::Series);
             s.jobs.run(
-                move || client.detail_with_hint(&art, &id, &library, known_series),
+                move || client.detail_with_hint(&id, &library, known_series),
                 move |s, result, tx| {
                     complete_items(s, key, ticket, result, tx);
                 },
@@ -347,7 +346,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
                 return;
             };
             s.jobs.run(
-                move || client.episodes(&art, &season),
+                move || client.episodes(&season),
                 move |s, result, tx| {
                     complete_items(s, key, ticket, result, tx);
                 },
@@ -357,7 +356,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
             let id = id.clone();
             let subject = id.clone();
             s.jobs.run(
-                move || client.person(&art, &subject),
+                move || client.person(&subject),
                 move |s, result, tx| {
                     if !s.online.finish(&key, ticket, result.is_ok()) {
                         return;
@@ -379,7 +378,7 @@ fn request(s: &mut State, client: Client, art: Artwork, key: Resource) {
         Resource::Similar(id) => {
             let subject = id.clone();
             s.jobs.run(
-                move || client.similar(&art, &subject),
+                move || client.similar(&subject),
                 move |s, result, tx| {
                     if !s.online.finish(&key, ticket, result.is_ok()) {
                         return;
@@ -432,11 +431,9 @@ fn complete_items(
                 if s.player
                     .as_ref()
                     .is_some_and(|p| p.id == item.id && p.info.is_some())
-                    && let Some(current) = s.catalog.item_mut(&item.id)
+                    && s.catalog.item(&item.id).is_some()
                 {
-                    current.season_id = item.season_id;
-                    current.series_id = item.series_id;
-                    current.series_title = item.series_title;
+                    s.catalog.update_episode_links(&item);
                 } else {
                     s.catalog.insert(item, true);
                 }
@@ -446,7 +443,7 @@ fn complete_items(
     }
 }
 
-fn search(s: &mut State, client: &Client, art: &Artwork, now: f64, tx: &mut Tx) -> bool {
+fn search(s: &mut State, client: &Client, now: f64, tx: &mut Tx) -> bool {
     let typed = if s.shell.jump {
         s.search.text.trim()
     } else {
@@ -469,9 +466,9 @@ fn search(s: &mut State, client: &Client, art: &Artwork, now: f64, tx: &mut Tx) 
         let ticket = s.online.search_ticket;
         let term = s.online.query.clone();
         let client = client.clone();
-        let art = art.clone();
+
         s.jobs.run(
-            move || client.browse(&art, "", None, Some(&term)),
+            move || client.browse("", None, Some(&term)),
             move |s, result, tx| {
                 if ticket != s.online.search_ticket {
                     return;
@@ -494,7 +491,7 @@ fn search(s: &mut State, client: &Client, art: &Artwork, now: f64, tx: &mut Tx) 
 
 /// Home and search can jump straight to a watch id. Only fetch this
 /// episode's season and the two adjacent seasons for Previous and Next.
-fn neighbours(s: &mut State, client: Client, art: Artwork) {
+fn neighbours(s: &mut State, client: Client) {
     let Some(player) = s.player.as_ref().filter(|p| p.info.is_some()) else {
         return;
     };
@@ -507,7 +504,7 @@ fn neighbours(s: &mut State, client: Client, art: Artwork) {
     let seasons = s.catalog.seasons(series);
     if seasons.is_empty() {
         let series = series.clone();
-        request(s, client, art, Resource::Detail(series));
+        request(s, client, Resource::Detail(series));
         return;
     }
     let Some(at) = seasons
@@ -523,13 +520,13 @@ fn neighbours(s: &mut State, client: Client, art: Artwork) {
         .map(|(_, season)| season.id.clone())
         .collect();
     for season in neighbours {
-        request(s, client.clone(), art.clone(), Resource::Episodes(season));
+        request(s, client.clone(), Resource::Episodes(season));
     }
 }
 
 /// Wait for a hover or drag before requesting a signed manifest. While
 /// waiting or after an error, the seek bar can still show chapter times.
-fn previews(s: &mut State, client: &Client, art: &Artwork, now: f64) {
+fn previews(s: &mut State, client: &Client, now: f64) {
     let chrome = &s.screens.watch.chrome;
     if chrome.hover.is_none() && chrome.scrub.is_none() {
         return;
@@ -557,9 +554,9 @@ fn previews(s: &mut State, client: &Client, art: &Artwork, now: f64) {
     let id = player.id.clone();
     let file = file.clone();
     s.online.preview_request = Some((file.clone(), f64::INFINITY));
-    let (client, art, request) = (client.clone(), art.clone(), file.clone());
+    let (client, request) = (client.clone(), file.clone());
     s.jobs.run(
-        move || client.previews(&art, &id, &request),
+        move || client.previews(&id, &request),
         move |s, result, tx| {
             if !s
                 .online
@@ -583,10 +580,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.is_demo() || s.session != Session::SignedIn {
         return false;
     }
-    let (Some(client), Some(art)) = (s.client.clone(), s.artwork.clone()) else {
+    let Some(client) = s.client.clone() else {
         return false;
     };
-    let mut changed = search(s, &client, &art, now, tx);
+    let mut changed = search(s, &client, now, tx);
     let utc = time::OffsetDateTime::now_utc();
     let minute = utc.unix_timestamp() / 60;
     if s.online.minute != Some(minute) {
@@ -597,22 +594,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     tx.wake_after(Duration::from_secs(60 - u64::from(utc.second())));
     if matches!(s.route, Route::Player(_)) {
-        previews(s, &client, &art, now);
-        neighbours(s, client, art);
+        previews(s, &client, now);
+        neighbours(s, client);
     } else if let Some(key) = current(s) {
         if let Resource::Detail(id) = &key
             && s.catalog.item(id).is_some_and(|item| item.kind.is_video())
         {
-            request(
-                s,
-                client.clone(),
-                art.clone(),
-                Resource::Similar(id.clone()),
-            );
+            request(s, client.clone(), Resource::Similar(id.clone()));
         }
-        request(s, client.clone(), art.clone(), key);
+        request(s, client.clone(), key);
         if let Some(season) = detail::selected_season(s) {
-            request(s, client, art, Resource::Episodes(season));
+            request(s, client, Resource::Episodes(season));
         }
     }
     changed
@@ -638,8 +630,8 @@ pub fn change(s: &mut State, id: Id, change: Change) {
             }
             let message = match change {
                 Change::Watchlist(value) => {
-                    if let Some(item) = s.catalog.item_mut(&id) {
-                        item.user.in_watchlist = value;
+                    if let Some(user) = s.catalog.user_mut(&id) {
+                        user.in_watchlist = value;
                     }
                     s.online.invalidate(&Resource::Library(WATCHLIST.into()));
                     if value {
@@ -649,8 +641,8 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                 }
                 Change::Favourite(value) => {
-                    if let Some(item) = s.catalog.item_mut(&id) {
-                        item.user.is_favorite = value;
+                    if let Some(user) = s.catalog.user_mut(&id) {
+                        user.is_favorite = value;
                     }
                     s.online.invalidate(&Resource::Library(FAVOURITES.into()));
                     if value {
@@ -668,8 +660,8 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     }
                 }
                 Change::ClearProgress => {
-                    if let Some(item) = s.catalog.item_mut(&id) {
-                        item.user.position_seconds = None;
+                    if let Some(user) = s.catalog.user_mut(&id) {
+                        user.position_seconds = None;
                     }
                     tr("actions.progress_cleared")
                 }
@@ -702,7 +694,7 @@ mod tests {
     fn returning_from_playback_keeps_visible_pages_through_refresh_and_failure() {
         let mut s = State::demo();
         s.demo = false;
-        s.client = Some(Client::new("http://127.0.0.1", "device".into()).unwrap());
+        s.client = Some(crate::backend::client("http://127.0.0.1", "device".into()).unwrap());
         for route in [
             Route::Home,
             Route::Detail(TIDEWATER.into()),

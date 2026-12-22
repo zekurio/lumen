@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::i18n::tr;
+use super::Error;
 use rune::NativeSurface;
 use rune::native_surface::{ByteFrame, Format, PlaneRecycler};
 
@@ -119,7 +119,7 @@ impl Renderer {
         surface: NativeSurface,
         generation: u64,
         gpu: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, Error> {
         let shared = Arc::new(Shared {
             target: Mutex::new((0, None)),
             frames: AtomicU64::new(0),
@@ -144,11 +144,8 @@ impl Renderer {
                     }
                 }
             })
-            .map_err(|_| tr("player_error.renderer"))?;
-        let gpu = started
-            .recv()
-            .map_err(|_| tr("player_error.renderer"))
-            .map_err(String::from)??;
+            .map_err(|_| Error::Renderer)?;
+        let gpu = started.recv().map_err(|_| Error::Renderer)??;
         Ok(Self {
             shared,
             surface,
@@ -184,7 +181,6 @@ impl Renderer {
         self.worker.thread().unpark();
     }
 
-    #[cfg(any(test, all(debug_assertions, not(windows))))]
     pub fn frames(&self) -> u64 {
         self.shared.frames.load(Ordering::Acquire)
     }

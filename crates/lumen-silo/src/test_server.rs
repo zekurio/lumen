@@ -76,3 +76,18 @@ impl Drop for Server {
         }
     }
 }
+
+impl crate::Client {
+    pub fn create_test_profile(&self, name: &str, pin: &str) -> crate::Result<String> {
+        #[derive(serde::Deserialize)]
+        struct Created {
+            id: String,
+        }
+        let profile: Created =
+            self.post(&["profiles"], serde_json::json!({"name":name,"pin":pin}))?;
+        Ok(profile.id)
+    }
+    pub fn delete_test_profile(&self, id: &str) -> crate::Result<()> {
+        self.mutate(reqwest::Method::DELETE, &["profiles", id], None)
+    }
+}

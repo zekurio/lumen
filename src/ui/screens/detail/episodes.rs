@@ -1,6 +1,7 @@
 //! The selected season in viewing order. Keep watched episodes reachable
 //! on the left and open the row at the current episode.
 
+use crate::model::ItemText;
 use rune::{Cx, El, Tx, col, el, icon, memo, row, text};
 
 use super::Target;
@@ -239,12 +240,12 @@ pub fn section(
             .or_else(|| episodes.iter().position(|ep| Some(&ep.id) == next.as_ref()))
             .unwrap_or(0);
         let x = ((w + gap) * selected.saturating_sub(1) as f32).round();
-        shelf = shelf.paging(paging).tiles(
-            episodes
-                .into_iter()
-                .enumerate()
-                .map(|(i, ep)| episode(t, ep, Some(&ep.id) == next.as_ref(), (lane.width(i), h))),
-        );
+        shelf =
+            shelf
+                .paging(paging)
+                .tiles(episodes.into_iter().enumerate().map(|(i, ep)| {
+                    episode(s, t, ep, Some(&ep.id) == next.as_ref(), (lane.width(i), h))
+                }));
         out.child(
             col()
                 .w_full()
@@ -257,7 +258,7 @@ pub fn section(
     })
 }
 
-fn episode(t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -> El {
+fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -> El {
     let playable = ep.availability == Availability::Available;
     let title = match ep.episode_number {
         Some(number) => format!("{number}. {}", ep.title),
@@ -269,7 +270,11 @@ fn episode(t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -> El {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("  ·  ");
-    let picture = ep.still.clone().unwrap_or_else(|| Picture::still(&ep.id));
+    let picture = ep
+        .still
+        .as_ref()
+        .map(|p| s.still(p))
+        .unwrap_or_else(|| Picture::still(&ep.id));
     let mut image = el()
         .size(w, h)
         .clip_rounded(radius::R3)

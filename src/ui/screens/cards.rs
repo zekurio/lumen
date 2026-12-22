@@ -1,19 +1,20 @@
 //! The same gestures on a title everywhere it appears. Keep one stop
 //! in the arrow-key grid, with shortcuts for the two hover actions.
 
+use crate::model::ItemText;
 use rune::{Align, Cx, El, Key, KeyEvent, PointerPress, Side, Tx};
 
 use super::library;
 use crate::app::{Route, State, online};
 use crate::backend::Change;
 use crate::i18n::{tr, trf};
-use crate::model::{Catalog, Id, Item};
+use crate::model::{Catalog, Id, Item, Kind};
 use crate::theme::Theme;
 use crate::ui::{
     icons,
     kit::{
         overlay::{Entry, Item as MenuItem, Menu, menu},
-        tile::{Tile, more_button, play_button},
+        tile::{Lane, Mark, Tile, more_button, play_button},
     },
 };
 
@@ -179,10 +180,10 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         .build(
             t,
             &s.menus,
-            |s| &mut s.menus,
+            |s: &mut State| &mut s.menus,
             move |s, action, tx| {
                 let is_demo = s.is_demo();
-                let Some(item) = s.catalog.item_mut(&id) else {
+                let Some(item) = s.catalog.item(&id) else {
                     return;
                 };
                 let change = match action {
@@ -195,13 +196,63 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
                 if !is_demo {
                     return online::change(s, id.clone(), change);
                 }
+                let Some(user) = s.catalog.user_mut(&id) else {
+                    return;
+                };
                 match change {
-                    Change::Watchlist(on) => item.user.in_watchlist = on,
-                    Change::Favourite(on) => item.user.is_favorite = on,
+                    Change::Watchlist(on) => user.in_watchlist = on,
+                    Change::Favourite(on) => user.is_favorite = on,
                     Change::Watched(on) => s.catalog.mark_group(&id, on),
                     Change::ClearProgress => unreachable!(),
                 }
             },
         )
         .map(|menu| menu.focus_return(&selected.tile))
+}
+pub(super) fn poster(s: &State, item: &Item, t: &Theme, (lane, i): (Lane, usize), key: &str) -> El {
+    let tile = match item.kind {
+        Kind::Audiobook | Kind::Podcast => Tile::square(s.poster(&item.poster), &item.title),
+        _ => Tile::poster(s.poster(&item.poster), item.heading()),
+    };
+    let meta = match item.kind {
+        Kind::Episode => item
+            .episode_code()
+            .map(|code| format!("{code}  {}", item.title)),
+        _ => item.year.map(|y| y.to_string()),
+    };
+    build(
+        tile.lane(lane, i)
+            .meta(meta)
+            .progress(item.progress())
+            .mark(mark(item)),
+        &s.catalog,
+        item,
+        key,
+        t,
+    )
+}
+
+/// A watched flag takes precedence over a stale unplayed count.
+pub(super) fn mark(item: &Item) -> Option<Mark> {
+    if item.is_played() {
+        return Some(Mark::Watched);
+    }
+    match (item.kind, item.user.unplayed_count) {
+        (Kind::Series | Kind::Season, Some(n)) if n > 0 => Some(Mark::Unplayed(n)),
+        _ => None,
+    }
+}
+
+#[test]
+fn watched_mark_precedes_an_unplayed_count_across_pages() {
+    for kind in [Kind::Series, Kind::Season] {
+        let mut item = Item::new("id", kind, "lib", "Title");
+        item.user.unplayed_count = Some(3);
+        assert_eq!(mark(&item), Some(Mark::Unplayed(3)));
+        item.user.played = true;
+        assert_eq!(mark(&item), Some(Mark::Watched));
+        item.user.played = false;
+        item.user.unplayed_count = Some(0);
+        assert_eq!(mark(&item), None);
+    }
 }

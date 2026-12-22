@@ -36,7 +36,7 @@ pub(super) fn pictured_catalog() -> (Catalog, Artwork, ConcurrentServer) {
         };
         (200, set[n % set.len()].clone())
     });
-    let client = Client::new(&server.url(), "bench-device".into())
+    let client = crate::backend::client(&server.url(), "bench-device".into())
         .unwrap()
         .as_profile("bench-profile", None);
     let art = Artwork::new(&client);
@@ -44,8 +44,14 @@ pub(super) fn pictured_catalog() -> (Catalog, Artwork, ConcurrentServer) {
     let old = large_catalog();
     let mut items = old.items().to_vec();
     for item in &mut items {
-        item.poster.remote = Some(art.image(&format!("/api/v2/artwork/poster/{}", item.id)));
-        item.backdrop.remote = Some(art.image(&format!("/api/v2/artwork/backdrop/{}", item.id)));
+        item.poster.remote = Some(crate::model::ImageRef::new(format!(
+            "/api/v2/artwork/poster/{}",
+            item.id
+        )));
+        item.backdrop.remote = Some(crate::model::ImageRef::new(format!(
+            "/api/v2/artwork/backdrop/{}",
+            item.id
+        )));
     }
     let catalog = Catalog::new(
         old.libraries().to_vec(),

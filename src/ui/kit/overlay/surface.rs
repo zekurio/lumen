@@ -3,7 +3,6 @@
 
 use rune::{Align, El, Side, col, el, row, text};
 
-use crate::app::State;
 use crate::theme::{
     Theme,
     tok::{motion, radius, space},
@@ -34,13 +33,13 @@ pub fn panel(t: &Theme, content: El) -> El {
 /// aligned, flipped when it would leave the window. Escape and a press outside call `dismiss`.
 /// Focus moves into it on open and returns to the anchor on close. Put it in the overlay layer
 /// while it is open.
-pub fn popover(
+pub fn popover<S: 'static>(
     t: &Theme,
     key: &str,
     anchor: &str,
     label: &str,
     content: El,
-    dismiss: impl Fn(&mut State) + 'static,
+    dismiss: impl Fn(&mut S) + 'static,
 ) -> El {
     panel(t, content)
         .key(key.to_owned())
@@ -95,12 +94,12 @@ pub fn dialog_card(t: &Theme, title: &str, body: &str, buttons: El) -> El {
 /// A modal confirmation centred over a scrim that covers the window. Escape and a press on the
 /// scrim call `dismiss`. Give the safe button `.autofocus()` so it holds focus on open; focus
 /// returns to the element keyed `return_to` on close. Put it last in the overlay layer.
-pub fn dialog(
+pub fn dialog<S: 'static>(
     t: &Theme,
     key: &str,
     return_to: &str,
     card: El,
-    dismiss: impl Fn(&mut State) + 'static,
+    dismiss: impl Fn(&mut S) + 'static,
 ) -> El {
     let label = key.to_owned();
     el().key(format!("{key}-scrim"))

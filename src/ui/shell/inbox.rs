@@ -3,6 +3,7 @@
 
 use super::bar;
 use crate::app::{Route, Session, State, online};
+use crate::backend::ErrorMessage;
 use crate::backend::Inbox;
 use crate::i18n::tr;
 use crate::theme::{
@@ -28,7 +29,7 @@ pub struct Notifications {
 
 #[cfg(any(debug_assertions, test))]
 pub(super) fn sample(s: &mut State) {
-    let n = &mut s.online.notifications;
+    let n = &mut s.shell.notifications;
     n.unread = 1;
     n.inbox=serde_json::from_value(serde_json::json!({"read_cutoff":"snapshot","items":[
         {"id":"a","type":"episode.available","series_title":"Tidewater","season_number":2,"episode_number":7,"episode_title":"The Breakwater","created_at":"2026-12-20"},
@@ -40,7 +41,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
     if s.is_demo() || s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
         return;
     }
-    let n = &mut s.online.notifications;
+    let n = &mut s.shell.notifications;
     if n.counting {
         return;
     }
@@ -56,7 +57,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
     s.jobs.run(
         move || client.unread(),
         move |s, result, tx| {
-            let n = &mut s.online.notifications;
+            let n = &mut s.shell.notifications;
             n.counting = false;
             if generation == n.generation {
                 n.next_count = tx.clock() + 120.;
@@ -83,7 +84,7 @@ fn load(s: &mut State) {
     let Some(client) = s.client.clone() else {
         return;
     };
-    let n = &mut s.online.notifications;
+    let n = &mut s.shell.notifications;
     if n.loading {
         return;
     }
@@ -92,7 +93,7 @@ fn load(s: &mut State) {
     s.jobs.run(
         move || client.inbox(),
         |s, result, tx| {
-            let n = &mut s.online.notifications;
+            let n = &mut s.shell.notifications;
             n.loading = false;
             match result {
                 Ok(inbox) => n.inbox = inbox,
@@ -129,7 +130,7 @@ fn mark(s: &mut State, id: Option<String>, hide: bool) {
     let Some(client) = s.client.clone() else {
         return;
     };
-    let n = &mut s.online.notifications;
+    let n = &mut s.shell.notifications;
     if n.loading {
         return;
     }
@@ -145,7 +146,7 @@ fn mark(s: &mut State, id: Option<String>, hide: bool) {
             {
                 dismiss(s, [id]);
             }
-            let n = &mut s.online.notifications;
+            let n = &mut s.shell.notifications;
             n.loading = false;
             n.next_count = 0.;
             match result {
@@ -158,7 +159,7 @@ fn mark(s: &mut State, id: Option<String>, hide: bool) {
 }
 
 pub fn view(s: &State, t: &Theme, h: f32) -> El {
-    let n = &s.online.notifications;
+    let n = &s.shell.notifications;
     let mut header = row()
         .gap(space::S2)
         .items_center()
@@ -199,7 +200,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                 .key("inbox-dismiss-read")
                 .on_press(|s: &mut State| {
                     let ids = s
-                        .online
+                        .shell
                         .notifications
                         .inbox
                         .items
@@ -318,4 +319,61 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         );
     }
     body.child(list)
+}
+
+trait NotificationText {
+    fn event(&self) -> String;
+    fn label(&self) -> String;
+    fn detail(&self) -> String;
+}
+impl NotificationText for lumen_silo::Notification {
+    fn event(&self) -> String {
+        match self.kind.as_str() {
+            "episode.available" => tr("inbox.new_episode"),
+            "watchlist.available" => tr("inbox.from_watchlist"),
+            "request.fulfilled" => tr("inbox.now_available"),
+            "request.approved" => tr("inbox.request_approved"),
+            "request.declined" => tr("inbox.request_declined"),
+            "issue.resolved" => tr("inbox.issue_resolved"),
+            "issue.dismissed" => tr("inbox.issue_dismissed"),
+            "issue.reply" => tr("inbox.new_reply"),
+            "webhook.auto_disabled" => tr("inbox.webhook_disabled"),
+            "plugin_destination.auto_disabled" => tr("inbox.destination_disabled"),
+            _ => return self.kind.replace(['_', '.'], " "),
+        }
+        .to_owned()
+    }
+
+    fn label(&self) -> String {
+        self.series_title
+            .clone()
+            .filter(|v| !v.is_empty())
+            .or_else(|| self.flag("title").map(str::to_owned))
+            .unwrap_or_else(|| self.event())
+    }
+
+    fn detail(&self) -> String {
+        let mut words = Vec::new();
+        let event = self.event();
+        if self.label() != event {
+            words.push(event);
+        }
+        if self.kind == "request.declined"
+            && let Some(reason) = self.flag("reason")
+        {
+            words.push(reason.to_owned());
+        }
+        if let (Some(season), Some(episode)) = (self.season_number, self.episode_number) {
+            words.push(format!("S{season} E{episode}"));
+        }
+        if let Some(title) = &self.episode_title
+            && !title.is_empty()
+        {
+            words.push(title.clone());
+        }
+        if let Some(date) = self.created_at.get(..10) {
+            words.push(date.to_owned());
+        }
+        words.join(" · ")
+    }
 }

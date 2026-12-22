@@ -1,0 +1,25 @@
+[package]
+name = "lumen-silo"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+lumen-catalog = { path = "../lumen-catalog" }
+lumen-media = { path = "../lumen-media" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "gzip", "rustls-tls-native-roots"] }
+uuid = { version = "1", features = ["v4"] }
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "apple-native", "windows-native"] }
+time = { version = "0.3", features = ["local-offset", "parsing"] }
+
+[target.'cfg(windows)'.dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+sha2 = "0.10"
+
+[features]
+test-support = []

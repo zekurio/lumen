@@ -3,18 +3,17 @@
 //! the same title subsequently arrives through search or another shelf.
 
 mod home;
+pub use home::{Home, Remaining};
 
 use serde::Deserialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::{Artwork, Client, Error, Result};
-use crate::backend::{Change, FAVOURITES, WATCHLIST};
-use crate::i18n::tr;
-use crate::model::{
-    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, Item, Kind, Marker,
-    MediaVersion, Rating, ShowStatus, SubtitleTrack, UserData, VideoRange,
+use super::{Client, Error, Result};
+use crate::{Change, FAVOURITES, WATCHLIST};
+use lumen_catalog::{
+    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, ImageRef, Item, Kind,
+    Marker, MediaVersion, PictureRef, Rating, ShowStatus, SubtitleTrack, UserData, VideoRange,
 };
-use crate::ui::picture::Picture;
 
 #[derive(Deserialize)]
 struct Rows<T> {
@@ -187,7 +186,7 @@ fn video_range(range: &str, hdr: bool) -> VideoRange {
 }
 
 impl Version {
-    fn build(self, art: &Artwork, seed: &str) -> MediaVersion {
+    fn build(self, seed: &str) -> MediaVersion {
         let range = match self.video_tracks.first() {
             Some(video) if video.dv_config_present => VideoRange::DolbyVision,
             Some(video) if video.hdr10_plus => VideoRange::Hdr10Plus,
@@ -233,8 +232,8 @@ impl Version {
             .chapters
             .into_iter()
             .map(|c| {
-                let mut thumbnail = Picture::still(seed);
-                thumbnail.remote = c.thumbnail_url.map(|url| art.image(&url));
+                let mut thumbnail = PictureRef::new(seed);
+                thumbnail.remote = c.thumbnail_url.map(ImageRef::new);
                 Chapter {
                     index: c.index,
                     title: c.title,
@@ -269,7 +268,7 @@ fn seconds(value: f64) -> Option<u32> {
 }
 
 impl Card {
-    fn build(self, library: &str, art: &Artwork, kind: Option<Kind>) -> Option<Item> {
+    fn build(self, library: &str, kind: Option<Kind>) -> Option<Item> {
         let kind = kind.or_else(|| self.r#type.as_deref().and_then(Kind::parse))?;
         let mut item = Item::new(&self.content_id, kind, library, &self.title);
         item.year = self.year.filter(|n| *n != 0);
@@ -307,7 +306,7 @@ impl Card {
         item.studios = self.studios;
         item.networks = self.networks;
         item.genres = self.genres;
-        let photo = |url: String| (!url.trim().is_empty()).then(|| art.image(&url));
+        let photo = |url: String| (!url.trim().is_empty()).then(|| ImageRef::new(url));
         item.cast = self
             .cast
             .into_iter()
@@ -350,21 +349,21 @@ impl Card {
         item.episode_number = self.episode_number;
         item.play_content_id = self.play_content_id.filter(|v| !v.is_empty());
         let poster = self.series_poster_url.or(self.poster_url);
-        item.poster.remote = poster.map(|url| art.image(&url));
+        item.poster.remote = poster.map(ImageRef::new);
         let still = self.still_url.or_else(|| {
             self.backdrop_is_episode_still
                 .then(|| self.backdrop_url.clone())
                 .flatten()
         });
         item.still = still.map(|url| {
-            let mut image = Picture::still(&self.title);
-            image.remote = Some(art.image(&url));
+            let mut image = PictureRef::new(&self.title);
+            image.remote = Some(ImageRef::new(url));
             image
         });
         item.backdrop.remote = self
             .series_backdrop_url
             .or(self.backdrop_url)
-            .map(|url| art.image(&url));
+            .map(ImageRef::new);
         let user = self.user_state.unwrap_or_default();
         let data = self.user_data.unwrap_or_default();
         item.user = UserData {
@@ -395,7 +394,7 @@ impl Card {
             .versions
             .into_iter()
             .map(|v| {
-                let mut version = v.build(art, &self.title);
+                let mut version = v.build(&self.title);
                 version.intro = version.intro.or(self.intro);
                 version.credits = version.credits.or(self.credits);
                 version
@@ -429,7 +428,7 @@ impl Card {
                 }],
                 ..Default::default()
             }
-            .build(art, &self.title);
+            .build(&self.title);
             version.video_range = video_range(&overlay.hdr.unwrap_or_default(), false);
             item.card_quality = version.quality_labels();
             item.summary_badges = version.badges();
@@ -445,7 +444,7 @@ pub struct Batch {
 }
 
 impl Client {
-    pub fn person(&self, art: &Artwork, id: &str) -> Result<(crate::model::Person, Vec<Item>)> {
+    pub fn person(&self, id: &str) -> Result<(lumen_catalog::Person, Vec<Item>)> {
         #[derive(Deserialize)]
         struct Bio {
             name: String,
@@ -470,11 +469,7 @@ impl Client {
                 query.push(("cursor", value));
             }
             let page: Rows<Card> = self.get(&["catalog"], &query)?;
-            items.extend(
-                page.items
-                    .into_iter()
-                    .filter_map(|c| c.build("", art, None)),
-            );
+            items.extend(page.items.into_iter().filter_map(|c| c.build("", None)));
             let Some(Page {
                 has_more: true,
                 next_cursor,
@@ -489,16 +484,13 @@ impl Client {
             );
         }
         items.sort_by_key(|item| std::cmp::Reverse(item.year));
-        let person = crate::model::Person {
+        let person = lumen_catalog::Person {
             name: bio.name,
             bio: bio.bio,
             birthplace: bio.birthplace,
             birth_date: bio.birth_date,
             death_date: bio.death_date,
-            photo: bio
-                .photo_url
-                .filter(|v| !v.is_empty())
-                .map(|url| art.image(&url)),
+            photo: bio.photo_url.filter(|v| !v.is_empty()).map(ImageRef::new),
             titles: items.iter().map(|item| item.id.clone()).collect(),
         };
         Ok((person, items))
@@ -506,7 +498,7 @@ impl Client {
 
     pub fn browse(
         &self,
-        art: &Artwork,
+
         library: &str,
         cursor: Option<&str>,
         search: Option<&str>,
@@ -553,7 +545,7 @@ impl Client {
             items: page
                 .items
                 .into_iter()
-                .filter_map(|c| c.build(library, art, None))
+                .filter_map(|c| c.build(library, None))
                 .collect(),
             total: page.total,
             next,
@@ -562,7 +554,7 @@ impl Client {
 
     /// Recommendations are profile-scoped, may span libraries and are
     /// optional even when the title itself is accessible.
-    pub fn similar(&self, art: &Artwork, id: &str) -> Result<Vec<Item>> {
+    pub fn similar(&self, id: &str) -> Result<Vec<Item>> {
         let page: Rows<Card> = self.get(
             &["recommendations", "similar", id],
             &[("poster_width", "320"), ("limit", "20")],
@@ -574,20 +566,20 @@ impl Client {
             .filter(|c| {
                 !c.content_id.is_empty() && c.content_id != id && seen.insert(c.content_id.clone())
             })
-            .filter_map(|c| c.build("", art, None))
+            .filter_map(|c| c.build("", None))
             .collect())
     }
 
-    #[cfg(test)]
-    pub fn detail(&self, art: &Artwork, id: &str, library: &str) -> Result<Vec<Item>> {
-        self.detail_with_hint(art, id, library, false)
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn detail(&self, id: &str, library: &str) -> Result<Vec<Item>> {
+        self.detail_with_hint(id, library, false)
     }
 
     /// When the caller already knows from the summary card that `id` is a series, fetch its
     /// seasons alongside the item detail to save a full network round trip.
     pub fn detail_with_hint(
         &self,
-        art: &Artwork,
+
         id: &str,
         library: &str,
         known_series: bool,
@@ -611,7 +603,7 @@ impl Client {
         } else {
             (self.get::<Card>(&["catalog", "items", id], &query), None)
         };
-        let root = card?.build(library, art, None).ok_or(Error::Response)?;
+        let root = card?.build(library, None).ok_or(Error::Response)?;
         let mut items = Vec::new();
         if root.kind == Kind::Series {
             let seasons: Rows<Card> = match prefetched_seasons {
@@ -620,7 +612,7 @@ impl Client {
             };
             for season in seasons.items {
                 let mut season = season
-                    .build(library, art, Some(Kind::Season))
+                    .build(library, Some(Kind::Season))
                     .ok_or(Error::Response)?;
                 season.series_id = Some(root.id.clone());
                 season.series_title = Some(root.title.clone());
@@ -631,7 +623,7 @@ impl Client {
         Ok(items)
     }
 
-    pub fn episodes(&self, art: &Artwork, season: &Item) -> Result<Vec<Item>> {
+    pub fn episodes(&self, season: &Item) -> Result<Vec<Item>> {
         let series = season.series_id.as_deref().ok_or(Error::Response)?;
         let number = season.season_number.ok_or(Error::Response)?.to_string();
         let mut query = vec![("still_width", "480")];
@@ -648,7 +640,7 @@ impl Client {
             .items
             .into_iter()
             .filter_map(|card| {
-                let mut item = card.build(&season.library_id, art, Some(Kind::Episode))?;
+                let mut item = card.build(&season.library_id, Some(Kind::Episode))?;
                 item.series_id = Some(series.into());
                 item.series_title = season.series_title.clone();
                 item.season_id = Some(season.id.clone());
@@ -664,13 +656,7 @@ impl Client {
             .collect())
     }
 
-    pub fn watch(
-        &self,
-        art: &Artwork,
-        id: &str,
-        library: &str,
-        file: Option<&str>,
-    ) -> Result<Item> {
+    pub fn watch(&self, id: &str, library: &str, file: Option<&str>) -> Result<Item> {
         let mut query = Vec::new();
         if !library.is_empty() {
             query.push(("library_id", library));
@@ -679,17 +665,17 @@ impl Client {
             query.push(("file_id", file));
         }
         let card: Card = self.get(&["watch", id], &query)?;
-        let mut item = card.build(library, art, None).ok_or(Error::Response)?;
+        let mut item = card.build(library, None).ok_or(Error::Response)?;
         if let Some(file) = file {
             let i = item
                 .versions
                 .iter()
                 .position(|v| v.file_id == file)
-                .ok_or_else(|| Error::Message(tr("server_error.version_gone").into()))?;
+                .ok_or(Error::Rejected(crate::Rejection::VersionGone))?;
             item.versions.swap(0, i);
         }
         if item.versions.is_empty() {
-            return Err(Error::Message(tr("server_error.no_file").into()));
+            return Err(Error::Rejected(crate::Rejection::NoFile));
         }
         Ok(item)
     }
@@ -723,7 +709,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::silo::test_server::Server;
+    use crate::test_server::Server;
     use serde_json::json;
 
     #[test]
@@ -746,10 +732,10 @@ mod tests {
             };
             (200, serde_json::to_vec(&body).unwrap())
         });
-        let client = Client::new(&server.url(), "device".into())
+        let client = Client::for_test(&server.url(), "device".into())
             .unwrap()
             .as_profile("viewer", None);
-        let (person, items) = client.person(&Artwork::new(&client), "actor").unwrap();
+        let (person, items) = client.person("actor").unwrap();
         assert_eq!(person.name, "Alex");
         assert!(person.photo.is_some());
         assert_eq!(person.titles, ["a", "b"]);
@@ -789,18 +775,18 @@ mod tests {
             };
             (200, serde_json::to_vec(&body).unwrap())
         });
-        let client = Client::new(&server.url(), "device".into())
+        let client = Client::for_test(&server.url(), "device".into())
             .unwrap()
             .as_profile("viewer", None);
-        let art = Artwork::new(&client);
-        let detail = client.detail(&art, "film", "movies").unwrap();
+
+        let detail = client.detail("film", "movies").unwrap();
         let film = &detail[0];
         assert!(film.cast[0].photo.is_some() && film.crew[0].photo.is_some());
         assert_eq!(film.cast[0].character, "Sam");
         assert_eq!(film.crew[0].job, "Director");
         assert_eq!(film.tagline.as_deref(), Some("At the drive-in."));
         assert!(film.original_title.is_none());
-        let cards = client.similar(&art, "film").unwrap();
+        let cards = client.similar("film").unwrap();
         assert_eq!(cards.len(), 2);
         assert_eq!(cards[0].id, "second");
         assert_eq!(cards[0].quality_labels(), ["1080P", "ATMOS"]);
@@ -810,8 +796,6 @@ mod tests {
 
     #[test]
     fn normalizes_native_scores_and_legacy_columns_on_the_same_ten_point_scale() {
-        let client = Client::new("http://127.0.0.1", "device".into()).unwrap();
-        let art = Artwork::new(&client);
         let score = |data: serde_json::Value| {
             let mut item = json!({"content_id":"movie", "type":"movie", "title":"Film"});
             item.as_object_mut()
@@ -819,7 +803,7 @@ mod tests {
                 .extend(data.as_object().unwrap().clone());
             serde_json::from_value::<Card>(item)
                 .unwrap()
-                .build("", &art, None)
+                .build("", None)
                 .unwrap()
                 .rating()
         };

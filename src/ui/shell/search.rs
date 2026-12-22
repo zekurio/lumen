@@ -1,6 +1,7 @@
 //! Search in the header: the field, and the jump list under it with what the catalogue finds.
 //! Up and Down move the highlight, Enter opens the highlighted result, Escape closes the list.
 
+use crate::model::CatalogText;
 use rune::{Align, Cx, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
 
 use super::bar;
@@ -235,7 +236,7 @@ fn result_row(s: &State, t: &Theme, item: &Item, index: usize, lit: bool) -> El 
     let picture = el()
         .size(32.0, 48.0)
         .clip_rounded(radius::R1)
-        .child(item.poster.el(t, 32.0, 48.0))
+        .child(s.poster(&item.poster).el(t, 32.0, 48.0))
         .a11y_hidden();
     let words = col()
         .gap(2.0)

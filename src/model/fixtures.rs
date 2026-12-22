@@ -4,12 +4,12 @@
 //! It also holds the awkward cases a real server sends: a very long title, a film with no
 //! year, a series nobody started, a series watched to the end and an empty library.
 
+use super::PictureRef;
 use super::{
     AudioTrack, Availability, CastCredit, Catalog, Chapter, CrewCredit, Date, Item, Kind, Library,
     LibraryKind, Marker, MediaVersion, Profile, Rating, Section, SectionType, ShowStatus,
     SubtitleTrack, VideoRange,
 };
-use crate::ui::picture::Picture;
 
 /// Library ids, for views and tests that open one.
 pub const MOVIES: &str = "lib-movies";
@@ -162,7 +162,7 @@ fn profiles() -> Vec<Profile> {
     let p = |id: &str, name: &str, hue: f32, is_primary, is_child, has_pin| Profile {
         id: id.to_owned(),
         name: name.to_owned(),
-        avatar_url: None,
+        avatar: None,
         hue,
         is_primary,
         is_child,
@@ -465,7 +465,7 @@ fn movies(items: &mut Vec<Item>) {
         )]);
         item.cast = cast(&[("Leila Haddad", "Marit"), ("Per Aaltonen", "Sander")]);
         if let Some(scene) = film.scene {
-            item.backdrop = Picture::still(title).scene(scene);
+            item.backdrop = PictureRef::new(title).scene(scene);
         }
         let range = if film.dv {
             VideoRange::DolbyVision
@@ -583,8 +583,8 @@ fn episode(
     item.overview = ep.overview.map(str::to_owned);
     item.poster = series.poster.clone();
     item.backdrop = series.backdrop.clone();
-    item.still =
-        still_scene.map(|s| Picture::still(&format!("{} {sn}x{number:02}", series.title)).scene(s));
+    item.still = still_scene
+        .map(|s| PictureRef::new(&format!("{} {sn}x{number:02}", series.title)).scene(s));
     item.content_rating = series.content_rating.clone();
     if ep.minutes > 0 {
         item.runtime_seconds = Some(ep.minutes * 60);
@@ -606,7 +606,7 @@ fn season(series: &Item, number: u32, year: u16) -> Item {
     item.series_title = Some(series.title.clone());
     item.season_number = Some(number);
     item.year = Some(year);
-    item.poster = Picture::poster(&format!("{} {title}", series.title));
+    item.poster = PictureRef::new(&format!("{} {title}", series.title));
     item.backdrop = series.backdrop.clone();
     item
 }
@@ -646,7 +646,7 @@ fn tidewater(items: &mut Vec<Item>) {
         ("Bram Okafor", "Pastor Jelle"),
     ]);
     s.show_status = Some(ShowStatus::Continuing);
-    s.backdrop = Picture::still("Tidewater").scene(0);
+    s.backdrop = PictureRef::new("Tidewater").scene(0);
     s.user.in_watchlist = false;
 
     let s1 = season(&s, 1, 2021);
@@ -826,7 +826,7 @@ fn breakwater(mut item: Item) -> Item {
     let len = 47 * 60 + 56;
     item.availability = Availability::Available;
     item.runtime_seconds = Some(len);
-    item.still = Some(Picture::still("Tidewater 2x07").scene(1));
+    item.still = Some(PictureRef::new("Tidewater 2x07").scene(1));
     item.user.position_seconds = Some(29 * 60 + 44);
     item.user.played = false;
     item.user.progress_updated_at = Some(STAMP);
@@ -846,9 +846,9 @@ fn breakwater(mut item: Item) -> Item {
         .map(|(i, &(start, title))| {
             let end = starts.get(i + 1).map_or(len, |n| n.0);
             let thumbnail = if title == "The causeway" {
-                Picture::still("Tidewater harbour").scene(0)
+                PictureRef::new("Tidewater harbour").scene(0)
             } else {
-                Picture::still(&format!("Tidewater 2x07 {title}")).scene(i as u8 % 6)
+                PictureRef::new(&format!("Tidewater 2x07 {title}")).scene(i as u8 % 6)
             };
             Chapter {
                 index: i as u32,
@@ -906,7 +906,7 @@ fn plain_series(
     } else {
         ShowStatus::Continuing
     });
-    s.backdrop = Picture::still(title).scene(scene);
+    s.backdrop = PictureRef::new(title).scene(scene);
     s.crew = crew(&[("Creator", "Odo Kessler")]);
     s.cast = cast(&[("Tomasz Oren", "Kai"), ("Anke Mertens", "Femke")]);
     // The last episode played gets `stamp_base`, earlier ones a day apart before it.

@@ -6,7 +6,7 @@ Lumen connects to a Silo server, browses a profile's catalogue and plays films a
 
 ## Invariants
 
-- `#![deny(unsafe_code)]` is set at the crate root ([src/main.rs](src/main.rs)). Only [src/mpv.rs](src/mpv.rs) and its submodules opt out. Every `unsafe` block there carries a `SAFETY` comment, and the module exposes a safe API to the rest of the crate.
+- The desktop, media, catalogue and Silo crates forbid unsafe code. [lumen-mpv](crates/lumen-mpv/src/lib.rs) denies it by default. Only [the FFI module](crates/lumen-mpv/src/mpv.rs) and its children opt out. Each unsafe block needs a `SAFETY` comment.
 - Lumen talks to Silo through the native API under `/api/v2`, playback first.
 - The server decides how media plays. Lumen reports what the device can do and follows the returned plan. See [Silo](#silo).
 - Keep network and decoder work off the Rune thread. Reset profile-scoped work when changing profiles. Never log credentials, PINs, verification links or signed media URLs.
@@ -23,7 +23,7 @@ The dev shell provides:
 
 - The Rust toolchain (`cargo`, `rustc`, `clippy`, `rustfmt`, `cargo-nextest`), `pkg-config`, and `mold` (on Linux, wired as the default linker).
 - `xdg-open`, `desktop-file-utils`, and `appstream` on Linux.
-- libmpv from `mpv-unwrapped` with an FFmpeg that has the `libplacebo` filter for Dolby Vision profile 5. The filter needs Vulkan. On macOS that is MoltenVK, which Nix's Vulkan loader finds by itself and the app bundle ships. `#[link(name = "mpv")]` in [src/mpv.rs](src/mpv.rs) links it, and the Nix linker wrapper records its store path in the binary.
+- libmpv from `mpv-unwrapped` with an FFmpeg that has the `libplacebo` filter for Dolby Vision profile 5. The filter needs Vulkan. On macOS that is MoltenVK, which Nix's Vulkan loader finds by itself and the app bundle ships. `#[link(name = "mpv")]` in [crates/lumen-mpv/src/mpv.rs](crates/lumen-mpv/src/mpv.rs) links it, and the Nix linker wrapper records its store path in the binary.
 - `LD_LIBRARY_PATH` with the libraries Rune and the video renderer load at runtime with `dlopen` (`dbus`, `fontconfig`, `libgbm`, `libGL`, `libx11`, `libxcb`, `libxkbcommon`, `vulkan-loader`, `wayland`).
 - `LAVAPIPE_ICD`, the path to Mesa's software Vulkan driver, for rendering without a GPU or display.
 
@@ -31,27 +31,31 @@ Build conventions:
 
 - Pass `--locked` to Cargo commands. Override parallelism with `-j` only on low-RAM machines.
 - `Cargo.toml` pins `rune` and `rune-kit` (plus any `[patch.crates-io]` entries Rune requires) to one git revision. To bump Rune, update the revision on all Rune entries, run `python3 scripts/check-rune-pins.py --require-rune-manifest` to confirm Rune's root `Cargo.toml` patch list matches, then update `runeHash` in [flake.nix](flake.nix). `nix build` prints the expected hash when the old one no longer matches.
-- [build.rs](build.rs) lets non-Nix builds locate `libmpv` via `LUMEN_MPV_LIB_DIR` (or Homebrew prefixes on macOS).
-- [flake.nix](flake.nix) uses [Crane](https://crane.dev) to cache dependency compilation separately from `src/`, and builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
+- [The mpv build script](crates/lumen-mpv/build.rs) lets non-Nix builds locate `libmpv` via `LUMEN_MPV_LIB_DIR` (or Homebrew prefixes on macOS).
+- [flake.nix](flake.nix) uses [Crane](https://crane.dev) to cache dependency compilation separately from `src/`, and builds from `Cargo.toml`, `Cargo.lock`, `build.rs`, `src`, `crates`, `assets` and `packaging`. A flake sees only the files git tracks, so `git add` a new file before `nix build` or `nix flake check`.
 - `[profile.dev]` sets `debug = 0` to keep debug builds small.
 
 `nix build` produces the release package with a desktop launcher and the app icon. `nix run .` starts it. `nix build .#renders` builds the devtools binary and runs the headless Lavapipe scene suite.
 
 ## Module map
 
+See the [workspace boundaries](docs/architecture.md) for dependency direction and ownership. [config.rs](src/config.rs) resolves platform paths and imports preferences. [appearance.rs](src/theme/appearance.rs) owns theme selection.
+
 | File | Responsibility |
 | --- | --- |
 | [src/main.rs](src/main.rs) | Entry point, the app ID `dev.zekurio.Lumen`, the window and title bar, the fixed debug scenes and the headless `rune::Runtime` tests. |
 | [src/app.rs](src/app.rs) | `State` holds the appearance, the server, the session, the catalogue and the route with its history. `poll` and `on_key` run between frames. |
 | [src/app/](src/app/) | [connection.rs](src/app/connection.rs) persists non-secret preferences. [jobs.rs](src/app/jobs.rs) returns worker results to Rune. [online.rs](src/app/online.rs) loads pages, searches, handles catalogue changes and manages retries. |
-| [src/backend.rs](src/backend.rs) | The saved server type, discovery, sign-in options, virtual libraries and catalogue actions. Views use this module. The Silo implementation owns the wire protocol. |
-| [src/silo.rs](src/silo.rs) | Native API client. [http.rs](src/silo/http.rs) handles requests, refresh and keyring access. [auth.rs](src/silo/auth.rs) handles server discovery, device and password sign-in and profile PINs. |
-| [src/silo/catalog.rs](src/silo/catalog.rs) | Catalogue projections, details, episodes, playback metadata and writes. [home.rs](src/silo/catalog/home.rs) reads the profile’s layout and fills the remaining rows after the first page. [artwork.rs](src/silo/artwork.rs) loads images into a bounded per-profile cache. [notifications.rs](src/silo/notifications.rs) backs the inbox. |
-| [src/silo/playback.rs](src/silo/playback.rs) | Start, replan, report progress and stop. [capabilities.rs](src/silo/playback/capabilities.rs) describes the device. [plan.rs](src/silo/playback/plan.rs) checks decisions and maps player time to source time. |
-| [src/silo/trickplay.rs](src/silo/trickplay.rs) | Signed preview sheets and thumbnail coordinates. [subtitles.rs](src/silo/subtitles.rs) queries configured subtitle providers and saves a viewer's selection. |
+| [src/backend.rs](src/backend.rs) | The saved server type, application identity, discovery, localized errors and re-exports of the Silo API. Views use this module. The Silo implementation owns the wire protocol. |
+| [crates/lumen-silo/src/lib.rs](crates/lumen-silo/src/lib.rs) | Native API client. [http.rs](crates/lumen-silo/src/http.rs) handles requests, refresh and keyring access. [auth.rs](crates/lumen-silo/src/auth.rs) handles server discovery, device and password sign-in and profile PINs. |
+| [crates/lumen-silo/src/catalog.rs](crates/lumen-silo/src/catalog.rs) | Catalogue projections, details, episodes, playback metadata and writes. [home.rs](crates/lumen-silo/src/catalog/home.rs) reads the profile’s layout and fills the remaining rows after the first page. [artwork.rs](src/artwork.rs) loads images into a bounded per-profile cache. [notifications.rs](crates/lumen-silo/src/notifications.rs) backs the inbox. |
+| [crates/lumen-silo/src/playback.rs](crates/lumen-silo/src/playback.rs) | Start, replan, report progress and stop. [capabilities.rs](crates/lumen-silo/src/playback/capabilities.rs) describes the device. [plan.rs](crates/lumen-silo/src/playback/plan.rs) checks decisions and maps player time to source time. |
+| [crates/lumen-silo/src/trickplay.rs](crates/lumen-silo/src/trickplay.rs) | Signed preview sheets and thumbnail coordinates. [subtitles.rs](crates/lumen-silo/src/subtitles.rs) queries configured subtitle providers and saves a viewer's selection. |
 | [src/player.rs](src/player.rs) | [transport.rs](src/player/transport.rs) owns a Silo session and [decoder.rs](src/player/decoder.rs) drives libmpv. [live.rs](src/ui/screens/watch/live.rs) joins the controls to both workers. |
-| [src/mpv.rs](src/mpv.rs) | Safe wrapper around libmpv. One core owns its renderer, which stops before the core is destroyed. [render.rs](src/mpv/render.rs) is the thread that publishes frames to a Rune `NativeSurface`. [gpu.rs](src/mpv/gpu.rs) draws them with OpenGL, into dmabufs on [Linux](src/mpv/gpu/linux.rs) and IOSurfaces on [macOS](src/mpv/gpu/macos.rs). `prepare_process` sets what glibc and Rune only read when the process starts. |
-| [src/model.rs](src/model.rs) | Plain data shaped after Silo's `/api/v2` responses. [catalog.rs](src/model/catalog.rs) answers what a page asks, [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
+| [crates/lumen-mpv/src/mpv.rs](crates/lumen-mpv/src/mpv.rs) | Safe wrapper around libmpv. One core owns its renderer, which stops before the core is destroyed. [render.rs](crates/lumen-mpv/src/mpv/render.rs) is the thread that publishes frames to a Rune `NativeSurface`. [gpu.rs](crates/lumen-mpv/src/mpv/gpu.rs) draws them with OpenGL, into dmabufs on [Linux](crates/lumen-mpv/src/mpv/gpu/linux.rs) and IOSurfaces on [macOS](crates/lumen-mpv/src/mpv/gpu/macos.rs). `prepare_process` sets what glibc and Rune only read when the process starts. |
+| [lumen-media](crates/lumen-media/src/lib.rs) | Media input, track types, language matching, capabilities and timeline conversions shared by the adapters. |
+| [lumen-catalog](crates/lumen-catalog/src/lib.rs) | Plain data, artwork references and [indexed queries](crates/lumen-catalog/src/catalog.rs). |
+| [src/model.rs](src/model.rs) | Desktop presentation. [format.rs](src/model/format.rs) writes runtimes and episode labels, [fixtures.rs](src/model/fixtures.rs) is the sample library. |
 | [src/video_bench.rs](src/video_bench.rs) | Plays one video in an otherwise empty window and prints how it goes. Debug builds and tests only. See [Video output](#video-output). |
 | [src/theme.rs](src/theme.rs) | Turns a theme's four seeds into every colour role in OKLCH, for dark and light. Holds the presets and the `tok` tokens for spacing, radius, sizes and motion. [file.rs](src/theme/file.rs) reads theme files and saves the Appearance settings. |
 | [src/i18n.rs](src/i18n.rs) | The window's language. `tr` and `trf!` look up a text by its key in the lists in [assets/lang/](assets/lang). |
@@ -102,11 +106,11 @@ Run all checks with `nix flake check` (which runs `fmt`, `clippy --all-targets`,
 
 ```sh
 python3 scripts/check-rune-pins.py --require-rune-manifest
-cargo fmt --check
-cargo nextest run --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo check --release --locked
-cargo check --release --tests --locked
+cargo fmt --all --check
+cargo nextest run --workspace --locked
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo check --release --workspace --locked
+cargo check --release --tests --workspace --locked
 tests/render.sh
 nix flake check
 ```
@@ -151,7 +155,7 @@ LUMEN_BENCH_VIDEO=http://127.0.0.1:8000/film.mp4 target/release/lumen
 
 With `--features devtools`, a debug build also takes `--snap` along with `LUMEN_BENCH_VIDEO`. It draws the picture at `LUMEN_BENCH_START` seconds as Rune shows it, without a window.
 
-`the_gpu_keeps_every_code_and_draws_upright` in [render.rs](src/mpv/render.rs) checks the drawn colours and skips itself without a GPU, so run the tests on a machine with one after changing the renderer.
+`the_gpu_keeps_every_code_and_draws_upright` in [render.rs](crates/lumen-mpv/src/mpv/render.rs) checks the drawn colours and skips itself without a GPU, so run the tests on a machine with one after changing the renderer.
 
 ### Optional Silo integration checks
 

@@ -424,8 +424,10 @@ fn sliders(s: &State, t: &Theme) -> El {
         ),
         line(
             "Ends",
-            Slider::new("slider-zero", "Empty", 0.0).build(t),
-            Slider::new("slider-full", "Full", 1.0).build(t).w(120.0),
+            Slider::<State>::new("slider-zero", "Empty", 0.0).build(t),
+            Slider::<State>::new("slider-full", "Full", 1.0)
+                .build(t)
+                .w(120.0),
         ),
     ]);
     kit::specimen(t, "Slider", body)

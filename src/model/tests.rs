@@ -20,41 +20,6 @@ fn pcm_badges_do_not_claim_lossless_compression() {
 }
 
 #[test]
-fn repeated_home_cards_keep_progress_only_within_the_same_response() {
-    let mut catalog = Catalog::new(vec![], vec![], vec![], vec![]);
-    let added = Item::new("one", Kind::Movie, MOVIES, "Signal Garden");
-    let mut watching = added.clone();
-    watching.runtime_seconds = Some(120);
-    watching.user.position_seconds = Some(30);
-    for pair in [
-        vec![watching.clone(), added.clone()],
-        vec![added.clone(), watching],
-    ] {
-        catalog.replace_home(vec![], vec![], pair);
-        assert_eq!(catalog.item("one").unwrap().progress(), Some(0.25));
-    }
-    let rows = vec![Section {
-        id: "watching".into(),
-        section_type: SectionType::ContinueWatching,
-        title: "Continue Watching".into(),
-        title_key: None,
-        library_id: None,
-        item_ids: vec!["one".into()],
-        has_more: false,
-    }];
-    catalog.replace_home(
-        vec![],
-        rows.clone(),
-        vec![catalog.item("one").unwrap().clone()],
-    );
-    catalog.finish_home(rows.clone(), vec![added.clone()]);
-    assert_eq!(catalog.sections(), rows);
-    assert_eq!(catalog.item("one").unwrap().progress(), Some(0.25));
-    catalog.replace_home(vec![], vec![], vec![added]);
-    assert_eq!(catalog.item("one").unwrap().progress(), None);
-}
-
-#[test]
 fn every_reference_resolves() {
     let c = fixtures::catalog();
     let mut seen = std::collections::HashSet::new();
@@ -701,4 +666,23 @@ fn formatting_matches_the_board() {
     assert_eq!(jump_letter("Mühle"), 'M');
     assert_eq!(jump_letter("Ärger"), 'A');
     assert_eq!(jump_letter("1917 Tapes"), '#');
+}
+
+#[test]
+fn shelf_titles_follow_the_window_language() {
+    let section = Section {
+        id: "recent".into(),
+        section_type: SectionType::Featured,
+        title: "Recently added in Kino".into(),
+        title_key: Some((
+            "home.section.recentlyAddedIn".into(),
+            std::collections::HashMap::from([("library".into(), "Kino".into())]),
+        )),
+        library_id: None,
+        item_ids: vec![],
+        has_more: false,
+    };
+    assert_eq!(section.heading(), "Recently added in Kino");
+    crate::i18n::set("de");
+    assert_eq!(section.heading(), "Neu in Kino");
 }

@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use rune::{Cx, El, Tx};
 
+#[cfg(any(debug_assertions, test))]
 use crate::app::State;
 use crate::i18n::tr;
 use crate::theme::Theme;
@@ -349,10 +350,10 @@ pub enum Action {
 }
 
 /// The one handler the controls report through.
-pub type OnAction = Rc<dyn Fn(&mut State, Action, &mut Tx)>;
+pub type OnAction<S> = Rc<dyn Fn(&mut S, Action, &mut Tx)>;
 
 /// Wraps a closure as an [`OnAction`].
-pub fn on_action(f: impl Fn(&mut State, Action, &mut Tx) + 'static) -> OnAction {
+pub fn on_action<S>(f: impl Fn(&mut S, Action, &mut Tx) + 'static) -> OnAction<S> {
     Rc::new(f)
 }
 

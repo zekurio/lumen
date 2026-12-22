@@ -9,6 +9,7 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use crate::app::{Pairing, Scene};
 use crate::app::{Route, Session, State};
 use crate::backend::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
+use crate::backend::{ErrorMessage, KeyringMessage};
 use crate::i18n::tr;
 use crate::model::{Catalog, Profile};
 use crate::ui::kit::overlay::Toast;
@@ -113,7 +114,7 @@ pub fn connect(s: &mut State, address: String) {
                         let image = art.image(&url);
                         (art, image)
                     });
-                    s.server = Some(found.server);
+                    s.server = Some(found.server.into());
                     s.client = Some(client);
                     match saved {
                         Err(error) => page.fail(error),
@@ -831,7 +832,8 @@ mod tests {
         let mut rt = runtime("signin-profiles");
         let id = rt.state.screens.signin.profiles[0].id.clone();
         rt.update(|s, _| {
-            s.client = Some(Client::new("https://media.example.org", String::new()).unwrap());
+            s.client =
+                Some(crate::backend::client("https://media.example.org", String::new()).unwrap());
             s.demo = false;
             s.screens.signin.profiles[0].has_pin = false;
             select(s, &id);
@@ -852,7 +854,7 @@ mod tests {
 
     #[test]
     fn a_temporary_outage_keeps_the_current_device_request() {
-        use crate::silo::test_server::Server;
+        use lumen_silo::test_server::Server;
         use serde_json::json;
         let mut polls = 0;
         let server = Server::new(move |path, _, body| {
@@ -893,7 +895,9 @@ mod tests {
         });
         let mut rt = runtime("signin-browser");
         rt.poll = Some(crate::app::poll);
-        rt.update(|s, _| s.client = Some(Client::new(&server.url(), String::new()).unwrap()));
+        rt.update(|s, _| {
+            s.client = Some(crate::backend::client(&server.url(), String::new()).unwrap())
+        });
         rt.frame(0.05);
         rt.click("signin-use-code");
         let wait = |rt: &mut Runtime<State>, done: fn(&Screen) -> bool| {

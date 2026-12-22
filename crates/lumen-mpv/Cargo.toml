@@ -1,0 +1,16 @@
+[package]
+name = "lumen-mpv"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+lumen-media = { path = "../lumen-media" }
+rune.workspace = true
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
+
+[features]
+test-support = []

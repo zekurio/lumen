@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
 use crate::app::{Route, State};
-use crate::backend::Image;
 use crate::i18n::{job, tr, trf};
+use crate::model::ImageRef;
 use crate::model::Item;
 use crate::theme::{
     Theme,
@@ -18,7 +18,7 @@ use crate::ui::{
         self,
         tile::{Lane, Shelf, poster_target},
     },
-    screens::home,
+    screens::cards,
     shell,
 };
 
@@ -29,7 +29,7 @@ struct Person<'a> {
     id: &'a str,
     name: &'a str,
     roles: Vec<&'a str>,
-    photo: Option<&'a Image>,
+    photo: Option<&'a ImageRef>,
 }
 
 /// Directors and creators lead, then cast in billing order. Someone
@@ -77,8 +77,8 @@ fn credits(item: &Item) -> Vec<Person<'_>> {
     people
 }
 
-fn portrait(t: &Theme, person: &Person, (w, h): (f32, f32), key: String) -> El {
-    let pixels = person.photo.and_then(Image::pixels);
+fn portrait(s: &State, t: &Theme, person: &Person, (w, h): (f32, f32), key: String) -> El {
+    let pixels = person.photo.and_then(|photo| s.image(photo)?.pixels());
     let mut image = el()
         .size(w, h)
         .center()
@@ -204,6 +204,7 @@ pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool
 }
 
 pub(super) fn people(
+    s: &State,
     item: &Item,
     t: &Theme,
     win_w: f32,
@@ -237,10 +238,9 @@ pub(super) fn people(
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(
-                people
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| portrait(t, p, (lane.width(i), h), format!("detail-person-{i}"))),
+                people.iter().enumerate().map(|(i, p)| {
+                    portrait(s, t, p, (lane.width(i), h), format!("detail-person-{i}"))
+                }),
             )
             .build(t)
             .mt(space::S5)
@@ -299,13 +299,7 @@ pub(super) fn similar(
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
-                home::poster(
-                    &s.catalog,
-                    item,
-                    t,
-                    (lane, i),
-                    &format!("detail-similar-{i}"),
-                )
+                cards::poster(s, item, t, (lane, i), &format!("detail-similar-{i}"))
             }))
             .build(t)
             .mt(space::S5)
@@ -392,7 +386,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             );
         }
         let mut top = rune::row().items_start().w_full().gap(space::S5);
-        if let Some(photo) = p.photo.as_ref().and_then(Image::pixels) {
+        if let Some(photo) = p.photo.as_ref().and_then(|photo| s.image(photo)?.pixels()) {
             let w = (win * 0.22).min(220.);
             top = top.child(
                 el().size(w, w * 1.4)
@@ -414,7 +408,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
                 )
                 .child(rune::row().w_full().flex_wrap().gap(lane.gap).children(
                     titles.enumerate().map(|(i, item)| {
-                        home::poster(&s.catalog, item, t, (lane, i), &format!("person-title-{i}"))
+                        cards::poster(s, item, t, (lane, i), &format!("person-title-{i}"))
                     }),
                 ));
         }

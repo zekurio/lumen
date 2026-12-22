@@ -3,6 +3,7 @@
 //! Live routes display libmpv frames and time samples. Only the sample
 //! catalogue uses the stand-in clock and still artwork.
 
+use crate::model::ItemText;
 use std::borrow::Cow;
 use std::cell::Cell;
 #[cfg(any(debug_assertions, test))]
@@ -231,11 +232,11 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
         let file = version?;
         if let Some(image) = s.online.preview(&file.file_id, at) {
             let mut picture = crate::ui::picture::Picture::still(&item.title);
-            picture.remote = Some(image);
+            picture.remote = Some(s.artwork.as_ref()?.preview(image));
             return Some(picture);
         }
         let thumbnail = &file.chapter_at(at as f32)?.thumbnail;
-        (s.is_demo() || thumbnail.remote.is_some()).then(|| thumbnail.clone())
+        (s.is_demo() || thumbnail.remote.is_some()).then(|| s.still(thumbnail))
     });
     let now = s.catalog.now;
     let info = s.player.as_ref().and_then(|p| p.info.as_ref());
@@ -328,7 +329,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .child(if let Some(p) = &s.player {
             live::picture(p, t, cx, w, h)
         } else {
-            picture(t, item, w, h)
+            picture(s, t, item, w, h)
         })
         .child(drag_band(w, insets.top))
         .child(
@@ -349,7 +350,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             corner(t, cx, if s.is_demo() { &badges } else { &[] }, w),
             c.visible,
         ));
-    if s.online.subtitles.open {
+    if s.screens.subtitles.open {
         return root.child(subtitles::dialog(s, t, w, h));
     }
     if !c.visible {
@@ -367,13 +368,13 @@ fn night(s: &State) -> Theme {
 
 /// The still, as large as a 16 by 9 picture fits the window, with black bars around it as a
 /// video would have.
-fn picture(t: &Theme, item: &Item, w: f32, h: f32) -> El {
+fn picture(s: &State, t: &Theme, item: &Item, w: f32, h: f32) -> El {
     let (pw, ph) = if w * 9.0 > h * 16.0 {
         ((h * 16.0 / 9.0).round(), h)
     } else {
         (w, (w * 9.0 / 16.0).round())
     };
-    let still = item.still.clone().unwrap_or_else(|| item.backdrop.clone());
+    let still = s.still(item.still.as_ref().unwrap_or(&item.backdrop));
     row()
         .key("watch-picture")
         .size(w, h)
@@ -721,7 +722,7 @@ fn finish(s: &mut State, id: &str, tx: &mut Tx) {
 
 /// Keys no focused control took while this page is open. True when the key was used.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.online.subtitles.open {
+    if s.screens.subtitles.open {
         if key.key == Key::Escape {
             subtitles::dismiss(s);
             return true;
@@ -868,7 +869,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             paused: w.paused,
             ..Playback::default()
         };
-        let keep = w.over_controls || w.chrome.volume_active() || s.online.subtitles.open;
+        let keep = w.over_controls || w.chrome.volume_active() || s.screens.subtitles.open;
         if !keep && w.chrome.should_hide(&rest, idle) {
             w.chrome.visible = false;
             w.chrome.hover = None;

@@ -264,9 +264,10 @@ mod tests {
 
     #[test]
     fn the_code_and_the_english_list_name_the_same_texts() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut paths = Vec::new();
-        sources(&root, &mut paths);
+        sources(&root.join("src"), &mut paths);
+        sources(&root.join("crates"), &mut paths);
         let used: HashSet<String> = paths
             .iter()
             .filter(|path| !path.ends_with("i18n.rs"))

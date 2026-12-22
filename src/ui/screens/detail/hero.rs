@@ -1,6 +1,7 @@
 //! The hero, `.sc-hero`: the backdrop under its scrim, the title in the display face, the facts
 //! line with the star score, the technical badges and the actions.
 
+use crate::model::{CatalogText, ItemText};
 use rune::{El, TextStyle, Tx, col, el, icon, memo, row, text};
 
 use super::Target;
@@ -182,16 +183,13 @@ pub fn hero(
         }));
 
         let backdrop_h = BACKDROP_H.max(hero_h + 8.0);
-        item.backdrop.prioritize(t, width, backdrop_h);
+        let picture = s.still(&item.backdrop);
+        picture.prioritize(t, width, backdrop_h);
         let backdrop = el()
             .size(width, hero_h - art::scrim::DETAIL_INSET)
             .fill(t.bg)
             .clip_rounded(0.)
-            .child(
-                item.backdrop
-                    .el_on(t, width, backdrop_h, t.bg)
-                    .absolute(0., -8.),
-            );
+            .child(picture.el_on(t, width, backdrop_h, t.bg).absolute(0., -8.));
         let mut scrim = art::scrim::detail_hero(page, width, hero_h);
         if s.appearance.grain && t.dark {
             scrim = art::scrim::with_grain(scrim, width, hero_h);
@@ -246,8 +244,8 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
                 .truncate(),
         );
     }
-    let poster = item
-        .poster
+    let poster = s
+        .poster(&item.poster)
         .el(t, 32., 48.)
         .clip_rounded(radius::R1)
         .a11y_hidden();

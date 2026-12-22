@@ -3,7 +3,7 @@
 use rune::{Color, Drag, El, Icon, Key, KeyEvent, Phase, Tx, el, icon, row, text};
 
 use super::{Action, Chrome, OnAction, Panel, Playback, clock_time, format_time};
-use crate::app::State;
+
 use crate::i18n::{decimal, tr, trf};
 use crate::theme::{
     Theme,
@@ -81,14 +81,14 @@ fn dress(t: &Theme, el: El, open: bool) -> El {
     kit::focus_ring(el, t)
 }
 
-fn press(el: El, on: &OnAction, action: Action) -> El {
+fn press<S: 'static>(el: El, on: &OnAction<S>, action: Action) -> El {
     let on = on.clone();
-    el.on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
+    el.on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
 }
 
 /// Play or pause, skip back, skip forward, then previous and next when there are episodes on
 /// either side. Play is the largest, as the board draws it.
-pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
+pub fn transport<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
     let (glyph, label) = if p.paused {
         (&icons::PLAY, tr("common.play"))
     } else {
@@ -157,7 +157,13 @@ pub fn transport(t: &Theme, p: &Playback, on: &OnAction) -> El {
 
 /// The elapsed time over the total, or over what is left. Pressing it switches. With a wall
 /// clock and `ends` set, "Ends at 22:14" follows.
-pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnAction) -> El {
+pub fn time_labels<S: 'static>(
+    t: &Theme,
+    p: &Playback,
+    c: &Chrome,
+    ends: bool,
+    on: &OnAction<S>,
+) -> El {
     let shown = c.shown(p);
     let rest = if c.remaining {
         format!(" / -{}", format_time(p.duration - shown))
@@ -216,7 +222,7 @@ pub fn time_labels(t: &Theme, p: &Playback, c: &Chrome, ends: bool, on: &OnActio
 
 /// The speaker and rail stay put. Only the thumb and contrast change on
 /// hover or focus, so moving to mute never puts the rail under the pointer.
-pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
+pub fn volume<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction<S>) -> El {
     let level = p.audible();
     let label = if p.muted {
         tr("player.unmute")
@@ -230,22 +236,20 @@ pub fn volume(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
         Action::ToggleMute,
     )
     .key("mute")
-    .on_focus_change(move |s: &mut State, f: bool, tx: &mut Tx| {
-        focus(s, Action::VolumeFocus(f), tx)
-    });
+    .on_focus_change(move |s: &mut S, f: bool, tx: &mut Tx| focus(s, Action::VolumeFocus(f), tx));
     let hover = on.clone();
     row()
         .key("volume")
         .gap(2.0)
         .items_center()
-        .on_hover_change(move |s: &mut State, inside: bool, tx: &mut Tx| {
+        .on_hover_change(move |s: &mut S, inside: bool, tx: &mut Tx| {
             hover(s, Action::VolumeHover(inside), tx)
         })
         .child(mute)
         .child(slider(t, level, c.volume_active(), on))
 }
 
-fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
+fn slider<S: 'static>(t: &Theme, level: f32, active: bool, on: &OnAction<S>) -> El {
     const INSET: f32 = VOL_KNOB / 2.0;
     let x = level.clamp(0.0, 1.0) * VOL_W;
     let (on_drag, on_key, on_set, on_focus) = (on.clone(), on.clone(), on.clone(), on.clone());
@@ -260,13 +264,13 @@ fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
         .a11y_value(format!("{}%", (level * 100.0).round()))
         .focusable(true)
         .focus_ring_radius(radius::FULL)
-        .on_drag(move |s: &mut State, d: &mut Drag, tx: &mut Tx| {
+        .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             on_drag(s, Action::SetVolume(at(d.x)), tx);
             if d.phase == Phase::Move {
                 tx.instant();
             }
         })
-        .on_key(move |s: &mut State, e: &KeyEvent, tx: &mut Tx| {
+        .on_key(move |s: &mut S, e: &KeyEvent, tx: &mut Tx| {
             let to = match e.key {
                 Key::Left | Key::Down => level - VOL_STEP,
                 Key::Right | Key::Up => level + VOL_STEP,
@@ -277,10 +281,10 @@ fn slider(t: &Theme, level: f32, active: bool, on: &OnAction) -> El {
             on_key(s, Action::SetVolume(to.clamp(0.0, 1.0)), tx);
             true
         })
-        .on_set_value(move |s: &mut State, v: f64, tx: &mut Tx| {
+        .on_set_value(move |s: &mut S, v: f64, tx: &mut Tx| {
             on_set(s, Action::SetVolume(v.clamp(0.0, 1.0) as f32), tx)
         })
-        .on_focus_change(move |s: &mut State, f: bool, tx: &mut Tx| {
+        .on_focus_change(move |s: &mut S, f: bool, tx: &mut Tx| {
             on_focus(s, Action::VolumeFocus(f), tx)
         })
         .child(
@@ -318,13 +322,13 @@ pub(super) fn speed_label(speed: f32) -> String {
     format!("{}×", decimal(s))
 }
 
-fn panel_button(
+fn panel_button<S: 'static>(
     t: &Theme,
     c: &Chrome,
     glyph: &'static Icon,
     label: &str,
     panel: Panel,
-    on: &OnAction,
+    on: &OnAction<S>,
 ) -> El {
     let open = c.open == Some(panel);
     press(button(t, glyph, label, open), on, Action::Open(Some(panel)))
@@ -333,7 +337,7 @@ fn panel_button(
 }
 
 /// Track and playback menus, followed by fullscreen.
-pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
+pub fn cluster<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction<S>) -> El {
     let speed_open = c.open == Some(Panel::Speed);
     let speed = dress(
         t,
@@ -428,6 +432,6 @@ pub fn cluster(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> El {
 }
 
 /// The cluster folded into one button, for a narrow window. It opens [`Panel::More`].
-pub fn more_button(t: &Theme, c: &Chrome, on: &OnAction) -> El {
+pub fn more_button<S: 'static>(t: &Theme, c: &Chrome, on: &OnAction<S>) -> El {
     panel_button(t, c, &icons::MORE, tr("player.more"), Panel::More, on).key("more")
 }

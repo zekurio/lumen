@@ -1,6 +1,7 @@
 //! The hero: the backdrop of what to continue, or of the first featured item, with its title,
 //! a line about it, the played part, Play and the secondary actions.
 
+use crate::model::{CatalogText, ItemText};
 use rune::{Cx, El, TextStyle, Tx, col, el, icon, memo, row, text};
 
 use crate::app::{Route, State, online};
@@ -47,7 +48,7 @@ fn info_target(c: &Catalog, item: &Item) -> Item {
 }
 
 /// The hero's backdrop: the series' for an episode, so the hero shows the show, not a frame.
-fn backdrop<'a>(c: &'a Catalog, item: &'a Item) -> &'a crate::ui::picture::Picture {
+fn backdrop<'a>(c: &'a Catalog, item: &'a Item) -> &'a crate::model::PictureRef {
     match item.kind {
         Kind::Episode | Kind::Season => c
             .series_of(item)
@@ -60,7 +61,7 @@ fn backdrop<'a>(c: &'a Catalog, item: &'a Item) -> &'a crate::ui::picture::Pictu
 /// The picture under the hero with its scrim and grain, clipped to the hero. It sits behind
 /// the page at the top left and does not take part in layout.
 pub fn art(s: &State, item: &Item, t: &Theme, m: &Metrics, theme_rev: u64) -> El {
-    let picture = backdrop(&s.catalog, item).clone();
+    let picture = s.still(backdrop(&s.catalog, item));
     let (w, h) = (m.width, m.hero_h + m.section_gap);
     let version = (
         theme_rev,
@@ -385,11 +386,11 @@ fn pick(s: &mut State, id: &str, tx: &mut Tx) {
             if !s.is_demo() {
                 return online::change(s, target.id, Change::Watchlist(!target.user.in_watchlist));
             }
-            let Some(it) = s.catalog.item_mut(&target.id) else {
+            let Some(user) = s.catalog.user_mut(&target.id) else {
                 return;
             };
-            it.user.in_watchlist = !it.user.in_watchlist;
-            let message = if it.user.in_watchlist {
+            user.in_watchlist = !user.in_watchlist;
+            let message = if user.in_watchlist {
                 trf!("home.watchlist_added", title = target.title)
             } else {
                 trf!("home.watchlist_removed", title = target.title,)

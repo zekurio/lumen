@@ -4,7 +4,6 @@
 //! native HDR output, hardware decode or audio passthrough.
 
 use super::{Client, Error, Result};
-use crate::i18n::tr;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -63,7 +62,7 @@ const CONTAINERS: &[&str] = &[
     "hls",
 ];
 
-fn delivery(original: bool, embedded: bool) -> Value {
+fn delivery(original: bool, embedded: bool, keeps_hdr: bool) -> Value {
     let mut subtitles = json!({
         "embedded_text":original, "sidecar_text":true, "ass_styling":original,
         "embedded_bitmap":original,"sidecar_bitmap":false,"font_attachments":original,
@@ -79,7 +78,7 @@ fn delivery(original: bool, embedded: bool) -> Value {
     let mut claims = Vec::new();
     if original {
         claims.push("client_selected_audio_track_v1");
-        if crate::mpv::keeps_hdr() {
+        if keeps_hdr {
             claims.push("client_managed_dynamic_range_v1");
         }
     }
@@ -92,12 +91,10 @@ fn delivery(original: bool, embedded: bool) -> Value {
     })
 }
 
-pub(super) fn negotiate(client: &Client) -> Result<Value> {
+pub(super) fn negotiate(client: &Client, device: lumen_media::Capabilities) -> Result<Value> {
     let caps: Capabilities = client.get(&["playback", "capabilities"], &[])?;
     if caps.state != "available" || caps.allowed == Some(false) {
-        return Err(Error::Message(
-            tr("player_error.profile_unavailable").into(),
-        ));
+        return Err(Error::Rejected(crate::Rejection::ProfileUnavailable));
     }
     let features: Vec<_> = FEATURES
         .iter()
@@ -108,7 +105,7 @@ pub(super) fn negotiate(client: &Client) -> Result<Value> {
         || !caps.protocol_versions.contains(&3)
         || !features.contains(&"playback_plan_v3")
     {
-        return Err(Error::Message(tr("player_error.protocol").into()));
+        return Err(Error::Rejected(crate::Rejection::Protocol));
     }
     let embedded = features.contains(&"embedded_subtitles_v1");
     Ok(json!({
@@ -120,13 +117,13 @@ pub(super) fn negotiate(client: &Client) -> Result<Value> {
             "containers":CONTAINERS, "max_resolution":"2160p", "hdr":false,
         },
         "client_playback_context":{
-            "protocol_version":3, "form_factor":"desktop", "app_version":env!("CARGO_PKG_VERSION"),
+            "protocol_version":3, "form_factor":"desktop", "app_version":client.application().version,
             "device": {"platform":std::env::consts::OS,"model":std::env::consts::ARCH},
             "output":{"output_context_id":"desktop"},
             "deliveries":{
-                "original_http":delivery(true,embedded),
-                "progressive":delivery(false,false),
-                "hls":delivery(false,false),
+                "original_http":delivery(true,embedded,device.keeps_hdr),
+                "progressive":delivery(false,false,false),
+                "hls":delivery(false,false,false),
             },
         },
     }))

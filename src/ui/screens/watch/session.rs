@@ -1,6 +1,7 @@
 //! What the player reads from the catalogue and what it writes back: which item plays, its
 //! tracks and chapters, its neighbours in the series, and where playback stopped.
 
+use crate::model::SubtitleTrackText;
 use crate::model::{Availability, Catalog, Id, Item, Kind, MediaVersion, SubtitleTrack};
 use crate::ui::kit::player::{Chapter, Marker, MarkerKind, Track};
 

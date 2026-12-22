@@ -149,29 +149,28 @@ pub fn airs(d: Date) -> String {
     trf!("time.airs", day = d.day, month = tr(month))
 }
 
-/// The language name a menu shows for an ISO 639 code, in that language. Unknown codes come
-/// back in capitals.
+/// The native name of a track language, falling back to its code.
 pub fn language(code: &str) -> &str {
-    match code {
-        "eng" | "en" => "English",
-        "deu" | "ger" | "de" => "Deutsch",
-        "fra" | "fre" | "fr" => "Français",
-        "spa" | "es" => "Español",
-        "ita" | "it" => "Italiano",
-        "nld" | "dut" | "nl" => "Nederlands",
-        "swe" | "sv" => "Svenska",
-        "dan" | "da" => "Dansk",
-        "nor" | "nb" | "no" => "Norsk",
-        "fin" | "fi" => "Suomi",
-        "pol" | "pl" => "Polski",
-        "jpn" | "ja" => "日本語",
-        "kor" | "ko" => "한국어",
-        "zho" | "chi" | "zh" => "中文",
-        "por" | "pt" => "Português",
-        "rus" | "ru" => "Русский",
-        "tur" | "tr" => "Türkçe",
-        "ara" | "ar" => "العربية",
-        "und" | "" => tr("item.unknown"),
+    match lumen_media::language_code(code) {
+        "en" => "English",
+        "de" => "Deutsch",
+        "fr" => "Français",
+        "es" => "Español",
+        "it" => "Italiano",
+        "nl" => "Nederlands",
+        "sv" => "Svenska",
+        "da" => "Dansk",
+        "no" => "Norsk",
+        "fi" => "Suomi",
+        "pl" => "Polski",
+        "ja" => "日本語",
+        "ko" => "한국어",
+        "zh" => "中文",
+        "pt" => "Português",
+        "ru" => "Русский",
+        "tr" => "Türkçe",
+        "ar" => "العربية",
+        "und" => tr("item.unknown"),
         other => other,
     }
 }
@@ -184,23 +183,6 @@ pub fn video_codec(codec: &str) -> String {
         "av1" => "AV1".to_owned(),
         "vp9" => "VP9".to_owned(),
         "mpeg2video" => "MPEG-2".to_owned(),
-        other => other.to_uppercase(),
-    }
-}
-
-/// An audio codec as the version card writes it: "TrueHD", "DD+", "DTS-HD MA".
-pub fn audio_codec(codec: &str) -> String {
-    match codec.trim().to_ascii_lowercase().as_str() {
-        name if name.starts_with("pcm_") => "PCM".to_owned(),
-        "truehd" => "TrueHD".to_owned(),
-        "eac3" => "DD+".to_owned(),
-        "ac3" => "DD".to_owned(),
-        "dts" => "DTS".to_owned(),
-        "dtshd" | "dts-hd ma" => "DTS-HD MA".to_owned(),
-        "aac" => "AAC".to_owned(),
-        "flac" => "FLAC".to_owned(),
-        "opus" => "Opus".to_owned(),
-        "mp3" => "MP3".to_owned(),
         other => other.to_uppercase(),
     }
 }

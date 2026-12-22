@@ -7,7 +7,7 @@ use super::controls::{self, SIDE};
 use super::lists::{list_panel, panel_content};
 use super::seek::{self, seek_bar};
 use super::{Action, Chrome, MarkerKind, NARROW_BELOW, OnAction, Panel, Playback};
-use crate::app::State;
+
 use crate::i18n::tr;
 use crate::theme::{
     Theme,
@@ -32,25 +32,25 @@ const ROW_MIN: f32 = 120.0;
 /// How far below the window's top edge an open list may reach.
 const LIST_TOP: f32 = 56.0;
 
-fn press(el: El, on: &OnAction, action: Action) -> El {
+fn press<S: 'static>(el: El, on: &OnAction<S>, action: Action) -> El {
     let on = on.clone();
-    el.on_press(move |s: &mut State, tx: &mut Tx| on(s, action, tx))
+    el.on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
 }
 
 /// The bar over the top of the picture: back, the title over the episode line, then the
 /// technical badges. `w` is the window's width.
-pub fn top_bar(t: &Theme, p: &Playback, w: f32, on: &OnAction) -> El {
+pub fn top_bar<S: 'static>(t: &Theme, p: &Playback, w: f32, on: &OnAction<S>) -> El {
     top_bar_with_insets(t, p, w, rune::ChromeInsets::default(), on)
 }
 
 /// [`top_bar`] with window chrome insets for native controls (macOS traffic lights) and the
 /// revealed macOS full-screen menu bar.
-pub fn top_bar_with_insets(
+pub fn top_bar_with_insets<S: 'static>(
     t: &Theme,
     p: &Playback,
     w: f32,
     insets: rune::ChromeInsets,
-    on: &OnAction,
+    on: &OnAction<S>,
 ) -> El {
     let narrow = w < NARROW_BELOW;
     let pad_left = if insets.leading > 0.0 {
@@ -123,7 +123,14 @@ pub fn top_bar_with_insets(
 /// The frosted control bar: the seek bar over transport, times, volume and the cluster. `w`
 /// is the bar's own width. Below [`NARROW_BELOW`] the end time goes and the cluster folds into
 /// one "more" button.
-pub fn bottom_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, narrow: bool, on: &OnAction) -> El {
+pub fn bottom_bar<S: 'static>(
+    t: &Theme,
+    p: &Playback,
+    c: &Chrome,
+    w: f32,
+    narrow: bool,
+    on: &OnAction<S>,
+) -> El {
     let seek_w = w - 2.0 * PAD.1 - 2.0 * SEEK_INSET;
     let right = if narrow {
         controls::more_button(t, c, on)
@@ -162,7 +169,7 @@ pub fn bottom_bar(t: &Theme, p: &Playback, c: &Chrome, w: f32, narrow: bool, on:
 }
 
 /// "Skip intro" or "Skip credits", while the playhead is inside that marker. `None` outside.
-pub fn skip_intro(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction) -> Option<El> {
+pub fn skip_intro<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction<S>) -> Option<El> {
     let at = c.shown(p);
     let (kind, label) = [
         (MarkerKind::Intro, tr("player.skip_intro")),
@@ -206,19 +213,26 @@ fn button_from_right(p: &Playback, panel: Panel) -> f32 {
 ///
 /// The app fades the bars by setting `c.visible`: false once [`Chrome::should_hide`] holds,
 /// true on [`Action::Activity`] and on any key.
-pub fn chrome(t: &Theme, p: &Playback, c: &Chrome, w: f32, h: f32, on: &OnAction) -> El {
+pub fn chrome<S: 'static>(
+    t: &Theme,
+    p: &Playback,
+    c: &Chrome,
+    w: f32,
+    h: f32,
+    on: &OnAction<S>,
+) -> El {
     chrome_with_insets(t, p, c, w, h, rune::ChromeInsets::default(), on)
 }
 
 /// [`chrome`] with window chrome insets for native controls and the macOS full-screen menu bar.
-pub fn chrome_with_insets(
+pub fn chrome_with_insets<S: 'static>(
     t: &Theme,
     p: &Playback,
     c: &Chrome,
     w: f32,
     h: f32,
     insets: rune::ChromeInsets,
-    on: &OnAction,
+    on: &OnAction<S>,
 ) -> El {
     let narrow = w < NARROW_BELOW;
     let bar_w = w - 2.0 * INSET;
@@ -233,10 +247,10 @@ pub fn chrome_with_insets(
     let mut root = el()
         .key("chrome")
         .size(w, h)
-        .on_pointer_move_local(move |s: &mut State, _: PointerEvent, tx: &mut Tx| {
+        .on_pointer_move_local(move |s: &mut S, _: PointerEvent, tx: &mut Tx| {
             activity(s, Action::Activity, tx)
         })
-        .on_key(move |s: &mut State, _: &rune::KeyEvent, tx: &mut Tx| {
+        .on_key(move |s: &mut S, _: &rune::KeyEvent, tx: &mut Tx| {
             keys(s, Action::Activity, tx);
             false
         })

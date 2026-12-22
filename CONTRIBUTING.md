@@ -50,11 +50,11 @@ Run `nix flake check` to execute the full CI check suite (`fmt`, `clippy --all-t
 
 ```sh
 python3 scripts/check-rune-pins.py
-cargo fmt --check
-cargo nextest run --locked
-cargo clippy --locked --all-targets -- -D warnings
-cargo check --release --locked
-cargo check --release --tests --locked
+cargo fmt --all --check
+cargo nextest run --workspace --locked
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo check --release --workspace --locked
+cargo check --release --tests --workspace --locked
 nix flake check
 ```
 
@@ -127,13 +127,14 @@ LUMEN_TEST_PASSWORD=secret \
 
 ## Code rules
 
-- `#![deny(unsafe_code)]` is set at the crate root. Only [src/mpv.rs](src/mpv.rs) opts out, and every `unsafe` block needs a `SAFETY` comment.
+- The desktop, media, catalogue and Silo crates forbid unsafe code. [lumen-mpv](crates/lumen-mpv/src/lib.rs) denies it by default. Only [the FFI module](crates/lumen-mpv/src/mpv.rs) and its children opt out. Each unsafe block needs a `SAFETY` comment.
 - Keep network and decoder work off the Rune UI thread, and reset profile-scoped state on profile switches.
 - Views read colours from `Theme` and spacing or radii from `theme::tok`. Do not hardcode colours or radii in a view.
 - Never log passwords, PINs, refresh tokens, verification links, or signed media URLs.
 - Put debug scenes and galleries behind `#[cfg(any(debug_assertions, test))]` so release builds and `nix build` stay green.
 
-[AGENTS.md](AGENTS.md) maps every module and points to the upstream Silo playback protocol docs.
+[AGENTS.md](AGENTS.md) maps the current modules and points to the upstream Silo playback protocol docs.
+The [architecture guide](docs/architecture.md) maps the workspace dependencies and explains where to add code and tests.
 
 ## Pull requests
 
