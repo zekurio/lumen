@@ -1,66 +1,67 @@
-//! Desktop preference locations and first-launch migration.
+//! The one folder Lumen keeps its settings and themes in, and first-launch migration.
+//!
+//! | Path | Contents |
+//! | --- | --- |
+//! | `connection.toml` | Server, playback preferences and shortcuts |
+//! | `appearance.toml` | The Appearance settings |
+//! | `themes/` | Theme files, watched while Lumen runs |
+//!
+//! Artwork goes to the system's cache folder instead. See `artwork.rs`.
 use std::io;
 use std::path::{Path, PathBuf};
-/// Resolves Lumen's configuration directory:
+
+fn absolute(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+/// Lumen's folder. Everything worth keeping goes in here, apart from the login in the keyring.
 /// - On Windows: `%APPDATA%\lumen`, falling back to `%USERPROFILE%\AppData\Roaming\lumen`.
-/// - On Unix: `$XDG_CONFIG_HOME/lumen` when `XDG_CONFIG_HOME` is explicitly set to an absolute path.
-/// - On macOS: `~/Library/Application Support/dev.zekurio.Lumen`, falling back to an existing
-///   `~/.config/lumen` directory so prior dev setups keep working until migrated.
-/// - Elsewhere: `~/.config/lumen`.
-pub(crate) fn config_dir() -> Option<PathBuf> {
-    let absolute = |var: &str| {
-        std::env::var_os(var)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    #[cfg(target_os = "windows")]
-    {
-        config_dir_windows(absolute("APPDATA"), absolute("USERPROFILE"))
+/// - On macOS: `~/Library/Application Support/dev.zekurio.Lumen`. It does not read
+///   `XDG_CONFIG_HOME`, which a terminal has and the Dock does not.
+/// - Elsewhere: `$XDG_CONFIG_HOME/lumen`, falling back to `~/.config/lumen`.
+pub(crate) fn app_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        windows_dir(absolute("APPDATA"), absolute("USERPROFILE"))
+    } else if cfg!(target_os = "macos") {
+        absolute("HOME").map(|home| macos_dir(&home))
+    } else {
+        xdg_dir(absolute("XDG_CONFIG_HOME"), absolute("HOME"))
     }
-    #[cfg(not(target_os = "windows"))]
-    resolve_config_dir(
-        absolute("XDG_CONFIG_HOME"),
-        absolute("HOME"),
-        cfg!(target_os = "macos"),
-    )
 }
 
-#[cfg(any(not(target_os = "windows"), test))]
-fn resolve_config_dir(
-    xdg_config_home: Option<PathBuf>,
-    home: Option<PathBuf>,
-    macos: bool,
-) -> Option<PathBuf> {
-    if let Some(xdg) = xdg_config_home {
-        return Some(xdg.join("lumen"));
-    }
-    let home = home?;
-    if macos {
-        let app_support = home
-            .join("Library")
-            .join("Application Support")
-            .join(crate::ID);
-        let legacy = home.join(".config").join("lumen");
-        if !app_support.exists() && legacy.is_dir() {
-            return Some(legacy);
-        }
-        return Some(app_support);
-    }
-    Some(home.join(".config").join("lumen"))
-}
-
-#[cfg(any(target_os = "windows", test))]
-fn config_dir_windows(appdata: Option<PathBuf>, userprofile: Option<PathBuf>) -> Option<PathBuf> {
+fn windows_dir(appdata: Option<PathBuf>, userprofile: Option<PathBuf>) -> Option<PathBuf> {
     appdata
         .or_else(|| userprofile.map(|home| home.join("AppData").join("Roaming")))
+        .map(|dir| dir.join("lumen"))
+}
+
+fn macos_dir(home: &Path) -> PathBuf {
+    home.join("Library")
+        .join("Application Support")
+        .join(crate::ID)
+}
+
+fn xdg_dir(xdg_config_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    xdg_config_home
+        .or_else(|| home.map(|home| home.join(".config")))
         .map(|dir| dir.join("lumen"))
 }
 
 /// Only the real desktop launch imports preferences. Headless scenes may
 /// display the settings path, but must never copy or save anything.
 pub(crate) fn import_preferences() {
-    if let Some(dir) = config_dir()
-        && let Err(error) = import_previous(&dir)
+    let Some(dir) = app_dir() else { return };
+    let mut sources = Vec::new();
+    if cfg!(target_os = "macos") {
+        // Earlier builds also used these folders on macOS.
+        sources.extend(xdg_dir(absolute("XDG_CONFIG_HOME"), None));
+        sources.extend(xdg_dir(None, absolute("HOME")));
+    }
+    sources.push(dir.with_file_name("korn"));
+    if let Some(source) = sources.iter().find(|source| source.is_dir())
+        && let Err(error) = import_previous(source, &dir)
     {
         eprintln!("lumen: could not import previous preferences: {error}");
     }
@@ -68,10 +69,12 @@ pub(crate) fn import_preferences() {
 
 /// Publish all known preferences together. Leave the old directory untouched
 /// and never merge stale settings into an existing installation.
-fn import_previous(dest: &Path) -> io::Result<()> {
-    let source = dest.with_file_name("korn");
+fn import_previous(source: &Path, dest: &Path) -> io::Result<()> {
     if dest.try_exists()? || !source.is_dir() {
         return Ok(());
+    }
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
     }
 
     let stage = dest.with_file_name(format!(".lumen-{}", uuid::Uuid::new_v4()));
@@ -150,7 +153,7 @@ pub(crate) mod tests {
         let home = TempDir::new("migration");
         let old = home.0.join("korn");
         let new = home.0.join("lumen");
-        import_previous(&new).unwrap();
+        import_previous(&old, &new).unwrap();
         assert!(!new.exists());
 
         fs::create_dir_all(old.join("themes")).unwrap();
@@ -159,7 +162,7 @@ pub(crate) mod tests {
         fs::write(old.join("appearance.toml"), "mode = 'light'").unwrap();
         fs::write(old.join("connection.toml"), "device = 'desktop'").unwrap();
         fs::write(old.join("unrelated"), "ignored").unwrap();
-        import_previous(&new).unwrap();
+        import_previous(&old, &new).unwrap();
         assert_eq!(
             fs::read_to_string(new.join("appearance.toml")).unwrap(),
             "mode = 'light'"
@@ -176,7 +179,7 @@ pub(crate) mod tests {
         assert!(!new.join("unrelated").exists());
 
         fs::write(new.join("connection.toml"), "signed_out = true").unwrap();
-        import_previous(&new).unwrap();
+        import_previous(&old, &new).unwrap();
         assert_eq!(
             fs::read_to_string(new.join("connection.toml")).unwrap(),
             "signed_out = true"
@@ -188,62 +191,52 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn macos_config_dir_uses_application_support_with_xdg_override_and_legacy_fallback() {
-        let root = TempDir::new("macos-config");
-        let home = root.0.clone();
-        let xdg = home.join("custom-xdg");
-        let app_support = home
-            .join("Library")
-            .join("Application Support")
-            .join(crate::ID);
-        let legacy = home.join(".config").join("lumen");
-
-        // Fresh macOS install uses Application Support.
+    fn each_system_has_one_folder() {
+        let home = PathBuf::from("/home/lena");
+        let xdg = PathBuf::from("/custom");
         assert_eq!(
-            resolve_config_dir(None, Some(home.clone()), true),
-            Some(app_support.clone())
+            xdg_dir(None, Some(home.clone())),
+            Some(home.join(".config").join("lumen"))
         );
-
-        // Explicit XDG_CONFIG_HOME override wins on both macOS and Linux.
         assert_eq!(
-            resolve_config_dir(Some(xdg.clone()), Some(home.clone()), true),
+            xdg_dir(Some(xdg.clone()), Some(home.clone())),
             Some(xdg.join("lumen"))
         );
+        assert_eq!(xdg_dir(None, None), None);
+
+        // The folder keeps its name in every language of the window.
+        crate::i18n::set("de");
         assert_eq!(
-            resolve_config_dir(Some(xdg.clone()), Some(home.clone()), false),
-            Some(xdg.join("lumen"))
+            macos_dir(&home),
+            home.join("Library")
+                .join("Application Support")
+                .join("dev.zekurio.Lumen")
         );
 
-        // Existing ~/.config/lumen on macOS is preserved when Application Support does not exist.
-        std::fs::create_dir_all(&legacy).unwrap();
-        assert_eq!(
-            resolve_config_dir(None, Some(home.clone()), true),
-            Some(legacy.clone())
-        );
-
-        // Once Application Support exists, macOS prefers it over legacy ~/.config/lumen.
-        std::fs::create_dir_all(&app_support).unwrap();
-        assert_eq!(
-            resolve_config_dir(None, Some(home.clone()), true),
-            Some(app_support)
-        );
-
-        // Non-macOS keeps ~/.config/lumen.
-        assert_eq!(resolve_config_dir(None, Some(home), false), Some(legacy));
-    }
-
-    #[test]
-    fn windows_config_dir_prefers_appdata_and_falls_back_to_userprofile() {
         let appdata = PathBuf::from(r"C:\Users\Alice\AppData\Roaming");
         let profile = PathBuf::from(r"C:\Users\Alice");
         assert_eq!(
-            config_dir_windows(Some(appdata.clone()), Some(profile.clone())),
+            windows_dir(Some(appdata.clone()), Some(profile.clone())),
             Some(appdata.join("lumen"))
         );
         assert_eq!(
-            config_dir_windows(None, Some(profile.clone())),
+            windows_dir(None, Some(profile.clone())),
             Some(profile.join("AppData").join("Roaming").join("lumen"))
         );
-        assert_eq!(config_dir_windows(None, None), None);
+        assert_eq!(windows_dir(None, None), None);
+    }
+
+    #[test]
+    fn preferences_move_into_a_folder_whose_parent_is_missing() {
+        let home = TempDir::new("macos-migration");
+        let old = xdg_dir(None, Some(home.0.clone())).unwrap();
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("connection.toml"), "device = 'desktop'").unwrap();
+        let new = macos_dir(&home.0);
+        import_previous(&old, &new).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(new.join("connection.toml")).unwrap(),
+            "device = 'desktop'"
+        );
     }
 }

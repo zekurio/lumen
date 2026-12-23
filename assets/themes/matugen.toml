@@ -1,0 +1,38 @@
+# matugen template for Lumen. docs/themes.md explains the setup.
+#
+# Lumen derives every other colour from the accent. Delete the two roles tables to let it derive
+# these as well and take only the accent from your wallpaper.
+
+name = "Matugen"
+
+[[variants]]
+name = "Light"
+mode = "light"
+accent = "{{colors.primary.light.hex}}"
+
+[variants.roles]
+sunken = "{{colors.surface_container.light.hex}}"
+bg = "{{colors.surface.light.hex}}"
+surface-1 = "{{colors.surface_container_lowest.light.hex}}"
+surface-2 = "{{colors.surface_container_lowest.light.hex}}"
+surface-3 = "{{colors.surface_container_highest.light.hex}}"
+fg = "{{colors.on_surface.light.hex}}"
+fg-2 = "{{colors.on_surface_variant.light.hex}}"
+fg-3 = "{{colors.outline.light.hex}}"
+danger = "{{colors.error.light.hex}}"
+
+[[variants]]
+name = "Dark"
+mode = "dark"
+accent = "{{colors.primary.dark.hex}}"
+
+[variants.roles]
+sunken = "{{colors.surface_container_lowest.dark.hex}}"
+bg = "{{colors.surface.dark.hex}}"
+surface-1 = "{{colors.surface_container_low.dark.hex}}"
+surface-2 = "{{colors.surface_container_high.dark.hex}}"
+surface-3 = "{{colors.surface_container_highest.dark.hex}}"
+fg = "{{colors.on_surface.dark.hex}}"
+fg-2 = "{{colors.on_surface_variant.dark.hex}}"
+fg-3 = "{{colors.outline.dark.hex}}"
+danger = "{{colors.error.dark.hex}}"

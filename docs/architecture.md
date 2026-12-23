@@ -24,7 +24,7 @@ Give shared types a single owner. Keep server JSON and request policy inside Sil
 
 ## Desktop components
 
-- [Configuration](../src/config.rs) resolves platform directories and imports old preferences. [Appearance](../src/theme/appearance.rs) owns editable theme choices. [Theme files](../src/theme/file.rs) handle parsing, saving and watching.
+- [Configuration](../src/config.rs) resolves the one folder for settings and themes, and imports old preferences. [Appearance](../src/theme/appearance.rs) owns editable theme choices. [Theme files](../src/theme/file.rs) handle parsing, saving and watching.
 - The [shell](../src/ui/shell.rs) owns notifications. The [watch feature](../src/ui/screens/watch/subtitles.rs) keeps its finder beside the playback snapshot in [Screens](../src/ui/screens.rs). Cloning the snapshot leaves the editable field and pending search in place.
 - [Cards](../src/ui/screens/cards.rs) owns shared gestures, poster construction for Home and Detail, and mark selection for all three catalogue pages. A watched flag takes priority over an unplayed count. [Library](../src/ui/screens/library/grid.rs) keeps grid layout, memoization and focus behaviour.
 - [Controls](../src/ui/kit/controls.rs) receive presentation values. The avatar takes optional pixels. The slider, overlay handlers and player callbacks are generic over host state. The shell and shelves use the same [margin function](../src/theme.rs). Keep debug galleries and tests in sibling files.
