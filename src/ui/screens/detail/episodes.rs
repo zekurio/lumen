@@ -2,10 +2,9 @@
 //! on the left and open the row at the current episode.
 
 use crate::model::ItemText;
-use rune::{Cx, El, Tx, col, el, icon, memo, row, text};
+use rune::{Cx, El, Tx, col, el, memo, row, text};
 
 use super::Target;
-use super::actions;
 use crate::app::{Route, State, online};
 use crate::i18n::{tr, trf};
 use crate::model::{Availability, Item, format};
@@ -18,8 +17,9 @@ use crate::ui::kit;
 use crate::ui::kit::Button;
 use crate::ui::kit::controls::Segmented;
 use crate::ui::kit::overlay::Toast;
-use crate::ui::kit::tile::{Lane, Shape, Shelf, on_hover, play_button};
-use crate::ui::{icons, picture::Picture};
+use crate::ui::kit::tile::{Lane, Mark, Shape, Shelf, on_hover, play_button, seen};
+use crate::ui::picture::Picture;
+use crate::ui::screens::cards::Selection;
 
 pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
     online::season_state(s, id)
@@ -271,6 +271,8 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
         .as_ref()
         .map(|p| s.still(p))
         .unwrap_or_else(|| Picture::still(&ep.id));
+    let key = format!("detail-ep-{}", ep.id);
+    let menu = Selection::episode(&ep.id, &key);
     let mut image = el()
         .size(w, h)
         .clip_rounded(radius::R3)
@@ -279,28 +281,6 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
         .child(picture.el(t, w, h).a11y_hidden());
     if playable {
         let played = ep.is_played();
-        let id = ep.id.clone();
-        let label = if played {
-            tr("actions.mark_unwatched")
-        } else {
-            tr("actions.mark_watched")
-        };
-        let status = row()
-            .key(format!("detail-ep-watched-{id}"))
-            .absolute(w - 40., 8.)
-            .size(32., 32.)
-            .center()
-            .role("button")
-            .label(label)
-            .help(label)
-            .focusable(true)
-            .radius(radius::FULL)
-            .fill(if played { t.accent } else { t.scrim })
-            .hover_scale(1.08)
-            .press_scale(0.95)
-            .child(icon(&icons::CHECK, 18.).color(if played { t.on_accent } else { t.on_ink }))
-            .on_press(move |s: &mut State, tx: &mut Tx| actions::toggle_episode(s, &id, tx));
-        let status = if played { status } else { on_hover(status) };
         image = image
             .child(on_hover(
                 el().absolute(0., 0.)
@@ -310,23 +290,12 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
                     .child(play_button(t, false))
                     .a11y_hidden(),
             ))
-            .child(kit::focus_ring(status, t));
-        if s.screens.party.available() {
-            let id = ep.id.clone();
-            let button = row()
-                .key(format!("detail-ep-party-{id}"))
-                .absolute(w - 40., h - 50.)
-                .size(32., 32.)
-                .center()
-                .role("button")
-                .label(tr("party.title"))
-                .help(tr("party.title"))
-                .focusable(true)
-                .radius(radius::FULL)
-                .fill(t.scrim)
-                .child(icon(&icons::USERS, 18.).color(t.on_ink))
-                .on_press(move |s: &mut State| crate::ui::screens::party::episode(s, id.clone()));
-            image = image.child(kit::focus_ring(on_hover(button), t));
+            .child(on_hover(
+                menu.button(t)
+                    .absolute(w - 34. - space::S2, h - 34. - space::S4),
+            ));
+        if played {
+            image = image.child(seen(t, &Mark::Watched).absolute(w - 24. - space::S2, space::S2));
         }
         if current && !played {
             let label = if ep.is_in_progress() {
@@ -353,13 +322,17 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
             );
         }
     }
+    let mut spoken = format!("{title}, {facts}");
+    if playable && ep.is_played() {
+        spoken = format!("{spoken}, {}", Mark::Watched.spoken());
+    }
     let mut card = col()
-        .key(format!("detail-ep-{}", ep.id))
+        .key(key)
         .min_h(card_height(h))
         .w(w)
         .hover_group()
         .role("button")
-        .label(format!("{title}, {facts}"))
+        .label(spoken)
         .focusable(true)
         .radius(radius::R3)
         .child(image)
@@ -394,7 +367,8 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
     let card = kit::focus_ring(card, t);
     if playable {
         let id = ep.id.clone();
-        card.on_press(move |s: &mut State| s.go(Route::Player(id.clone())))
+        menu.context(card)
+            .on_press(move |s: &mut State| s.go(Route::Player(id.clone())))
     } else {
         let message = if ep.availability == Availability::Upcoming {
             trf!("detail.not_out", when = ep.row_length(),)

@@ -178,6 +178,11 @@ favourite_add = "Zu den Favoriten"
 mark_unwatched = "Als ungesehen markieren"
 mark_watched = "Als gesehen markieren"
 title = "Aktionen zum Titel"
+history = "Wiedergabeverlauf anzeigen"
+metadata_refresh = "Metadaten aktualisieren"
+metadata_refreshing = "Metadaten werden aktualisiert…"
+metadata_refreshed = "Metadaten aktualisiert"
+metadata_failed = "Die Metadaten ließen sich nicht aktualisieren."
 
 [tile]
 played = "{percent} % geschaut"

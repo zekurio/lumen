@@ -322,14 +322,6 @@ fn toggle_watched(s: &mut State, _tx: &mut Tx) {
     online::change(s, target.item.id.clone(), Change::Watched(!watched));
 }
 
-/// Marks one episode watched or not, from its row.
-pub fn toggle_episode(s: &mut State, id: &str, _tx: &mut Tx) {
-    let Some(played) = s.catalog.item(id).map(|e| e.is_played()) else {
-        return;
-    };
-    online::change(s, id.to_owned(), Change::Watched(!played));
-}
-
 fn toggle_season(s: &mut State, _tx: &mut Tx) {
     let Some(target) = target(s) else { return };
     let Some(season) = target.season else { return };

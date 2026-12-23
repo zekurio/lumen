@@ -179,6 +179,11 @@ favourite_add = "Add to favourites"
 mark_unwatched = "Mark as unwatched"
 mark_watched = "Mark as watched"
 title = "Title actions"
+history = "View playback history"
+metadata_refresh = "Refresh metadata"
+metadata_refreshing = "Refreshing the metadata…"
+metadata_refreshed = "Metadata refreshed"
+metadata_failed = "The metadata could not be refreshed."
 
 [tile]
 played = "{percent}% played"

@@ -696,13 +696,18 @@ impl Client {
     }
 
     pub fn item_link(&self, id: &str) -> Result<String> {
+        Ok(self.web_page(&["item", id])?.into())
+    }
+
+    /// The address of a page in Silo's web client.
+    pub(crate) fn web_page(&self, path: &[&str]) -> Result<reqwest::Url> {
         let mut url = self.endpoint(&[])?;
         url.path_segments_mut()
             .map_err(|_| Error::Address)?
             .pop()
             .pop()
-            .extend(["item", id]);
-        Ok(url.into())
+            .extend(path);
+        Ok(url)
     }
 }
 
