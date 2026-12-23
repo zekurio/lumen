@@ -34,10 +34,65 @@ fn note(t: &Theme, label: &str) -> El {
         .wrap()
 }
 
+fn group(t: &Theme, label: &str, control: El) -> El {
+    line()
+        .child(
+            text(label.to_owned())
+                .color(t.fg_2)
+                .font(font::BODY)
+                .grow(1.),
+        )
+        .child(control)
+}
+
+fn mode(t: &Theme, voting: bool, busy: bool, select: impl Fn(&mut State, bool) + 'static) -> El {
+    let control = Segmented::new(
+        "party-mode",
+        tr("party.selection"),
+        &[tr("party.host_pick"), tr("party.voting")],
+        usize::from(voting),
+    )
+    .tight(true)
+    .on_select(move |s, i, _| {
+        if !busy && (i == 1) != voting {
+            select(s, i == 1);
+        }
+    })
+    .build(t);
+    group(t, tr("party.selection"), control)
+}
+
 fn hub(p: &Party, t: &Theme) -> El {
+    let heading = |label: &str| {
+        text(label.to_owned())
+            .font(font::HEAD_M)
+            .color(t.fg)
+            .role("heading")
+    };
     col()
         .w_full()
         .gap(space::S3)
+        .child(heading(tr("party.new_room")))
+        .child(mode(t, p.create_with_vote, p.busy, |s, vote| {
+            s.screens.party.create_with_vote = vote;
+        }))
+        .child(
+            Button::new(tr("party.create"))
+                .primary()
+                .icon(&icons::USERS)
+                .disabled(p.busy)
+                .build(t)
+                .key("party-create")
+                .on_press(|s: &mut State| enter(s, None, s.screens.party.create_with_vote)),
+        )
+        .child(
+            rune::el()
+                .h(1.)
+                .fill(t.line)
+                .my(space::S1)
+                .role("separator"),
+        )
+        .child(heading(tr("party.join_room")))
         .child(
             line()
                 .child(
@@ -58,25 +113,6 @@ fn hub(p: &Party, t: &Theme) -> El {
                         .on_press(join),
                 ),
         )
-        .child(note(t, tr("party.host_help")))
-        .child(
-            line()
-                .child(
-                    Button::new(tr("party.create"))
-                        .icon(&icons::USERS)
-                        .disabled(p.busy)
-                        .build(t)
-                        .key("party-create")
-                        .on_press(|s: &mut State| enter(s, None, false)),
-                )
-                .child(
-                    Button::new(tr("party.vote_room"))
-                        .disabled(p.busy)
-                        .build(t)
-                        .key("party-create-vote")
-                        .on_press(|s: &mut State| enter(s, None, true)),
-                ),
-        )
 }
 
 fn lobby(s: &State, t: &Theme, r: &Room) -> El {
@@ -86,10 +122,12 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
     let voting = r.selection_mode == "vote";
     let playing = r.phase == "playing";
     let busy = p.busy || !p.connected;
+    // Keep the button styling during a room update. change() serializes requests.
     let action = |label: &str, key: String, op: Action, primary: bool| {
-        let b = Button::new(label).sm().disabled(busy);
+        let b = Button::new(label).sm().disabled(!p.connected);
         (if primary { b.primary() } else { b })
             .build(t)
+            .aria_disabled(busy)
             .key(key)
             .on_press(move |s: &mut State| change(s, op.clone()))
     };
@@ -128,9 +166,6 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
                     })
             })),
     );
-    if !p.connected {
-        body = body.child(note(t, tr("party.connecting")));
-    }
     let me = r.members.iter().find(|m| m.is_self);
     if let Some(id) = &r.selected_content_id {
         let title = if playing {
@@ -138,11 +173,13 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
         } else {
             p.title.as_deref()
         };
+        let title = title.unwrap_or(tr("common.loading"));
         body = body.child(
-            text(title.unwrap_or(tr("common.loading")).to_owned())
+            text(title.to_owned())
+                .help(title.to_owned())
                 .font(font::HEAD_L)
                 .color(t.fg)
-                .wrap()
+                .truncate()
                 .w_full(),
         );
         let mut controls = line();
@@ -329,7 +366,15 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
         }
     }
     let mut people = col().w_full().gap(space::S2);
-    for m in r.members.iter().filter(|m| m.connected) {
+    // The HTTP snapshot can omit us until the socket joins the room.
+    if !p.connected {
+        people = people.child(note(t, tr("party.connecting")));
+    }
+    for m in r
+        .members
+        .iter()
+        .filter(|m| m.connected && (p.connected || !m.is_self))
+    {
         let status = if playing && m.is_buffering {
             tr("party.buffering")
         } else if playing && m.is_syncing {
@@ -367,16 +412,6 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
             options.push(tr("party.all_controls"));
         }
         let current = if seek { 2 } else { usize::from(play) };
-        let group = |label: &str, control: El| {
-            line()
-                .child(
-                    text(label.to_owned())
-                        .color(t.fg_2)
-                        .font(font::BODY)
-                        .grow(1.),
-                )
-                .child(control)
-        };
         let policy = Segmented::new("party-policy", tr("party.controls"), &options, current)
             .tight(true)
             .on_select(move |s, i, _| {
@@ -391,30 +426,19 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
                 }
             })
             .build(t);
-        body = body.child(group(tr("party.controls"), policy));
+        body = body.child(group(t, tr("party.controls"), policy));
         if !playing && caps.selection_mode_switch {
-            let mode = Segmented::new(
-                "party-mode",
-                tr("party.selection"),
-                &[tr("party.host_pick"), tr("party.voting")],
-                usize::from(voting),
-            )
-            .tight(true)
-            .on_select(move |s, i, _| {
-                if !busy && (i == 1) != voting {
-                    change(s, Action::Mode(i == 1))
-                }
-            })
-            .build(t);
-            body = body.child(group(tr("party.selection"), mode));
+            body = body.child(mode(t, voting, busy, |s, vote| {
+                change(s, Action::Mode(vote))
+            }));
         }
     }
     body.child(if host {
         Button::new(tr("party.end"))
             .sm()
             .danger()
-            .disabled(p.busy)
             .build(t)
+            .aria_disabled(p.busy)
             .key("party-end")
             .on_press(|s: &mut State| change(s, Action::Close))
     } else {
