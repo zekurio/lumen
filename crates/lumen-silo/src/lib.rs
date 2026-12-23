@@ -6,6 +6,8 @@ mod artwork;
 pub use artwork::ArtworkRequest;
 mod auth;
 mod catalog;
+mod curation;
+pub use curation::{Grants, Job};
 pub mod dashboard;
 mod http;
 mod notifications;

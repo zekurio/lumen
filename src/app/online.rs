@@ -54,6 +54,7 @@ pub struct Online {
     pub dashboard: crate::backend::dashboard::Dashboard,
     pub refreshing_dashboard: bool,
     pub next_activity: f64,
+    pub curation: super::curation::Curation,
     requests: HashMap<Resource, Load>,
     ticket: u64,
     query: String,
@@ -579,6 +580,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let Some(client) = s.client.clone() else {
         return false;
     };
+    super::curation::poll(s, &client, now, tx);
     let mut changed = search(s, &client, now, tx);
     let utc = time::OffsetDateTime::now_utc();
     let minute = utc.unix_timestamp() / 60;
@@ -604,6 +606,22 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     changed
+}
+
+/// Reads a title's page again, with the episodes when it belongs to a series. What is on
+/// screen stays until the answer arrives.
+pub(super) fn reload(s: &mut State, id: &str) {
+    let root = s
+        .catalog
+        .item(id)
+        .and_then(|i| i.series_id.clone())
+        .unwrap_or_else(|| id.to_owned());
+    s.online.invalidate(&Resource::Detail(root));
+    for (key, load) in &mut s.online.requests {
+        if matches!(key, Resource::Episodes(_)) {
+            load.invalidate();
+        }
+    }
 }
 
 /// Silo's watched mutations also affect history. Submit exactly once, and
@@ -663,17 +681,7 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                 }
             };
             if matches!(change, Change::Watched(_) | Change::ClearProgress) {
-                let root = s
-                    .catalog
-                    .item(&id)
-                    .and_then(|i| i.series_id.clone())
-                    .unwrap_or_else(|| id.clone());
-                s.online.invalidate(&Resource::Detail(root));
-                for (key, load) in &mut s.online.requests {
-                    if matches!(key, Resource::Episodes(_)) {
-                        load.invalidate();
-                    }
-                }
+                reload(s, &id);
             }
             s.online.dirty_home();
             s.toasts.push(Toast::ok(message), tx);

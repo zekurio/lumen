@@ -339,6 +339,21 @@ pub static EYE: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></g>"##,
 };
+pub static EYE_OFF: Icon = Icon {
+    name: "eye-off",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.700 5.800A8.600 8.600 0 0 1 12 5.500C18 5.500 21.500 12 21.500 12A15.500 15.500 0 0 1 18.900 15.300M6.300 7.300C3.900 9.100 2.500 12 2.500 12S6 18.500 12 18.500A8.800 8.800 0 0 0 16.700 17.100"/><path d="M10 10.050A2.800 2.800 0 0 0 13.950 14"/><path d="m4 4 16 16"/></g>"##,
+};
+pub static RESTART: Icon = Icon {
+    name: "restart",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.500 12A7.500 7.500 0 1 0 7 6.400L4.500 8"/><path d="M4.500 4v4H8.500"/></g>"##,
+};
+pub static HISTORY: Icon = Icon {
+    name: "history",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4.500 12A7.500 7.500 0 1 0 7 6.400L4.500 8"/><path d="M4.500 4v4H8.500"/><path d="M12 8v4.300l2.800 1.700"/></g>"##,
+};
 
 /// The speaker with a cross: muted.
 pub static VOLUME_OFF: Icon = Icon {
@@ -456,6 +471,9 @@ pub static ALL: &[&Icon] = &[
     &COPY,
     &REFRESH,
     &EYE,
+    &EYE_OFF,
+    &RESTART,
+    &HISTORY,
     &VOLUME_OFF,
     &VOLUME_SILENT,
     &VOLUME_LOW,

@@ -2,6 +2,7 @@
 //! which page is open.
 
 pub mod connection;
+pub mod curation;
 mod jobs;
 pub mod menu;
 pub mod online;

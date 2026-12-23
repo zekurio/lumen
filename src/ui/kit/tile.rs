@@ -15,6 +15,6 @@ pub use artwork::{Pose, Shape, Tile, card, more_button, on_hover, play_button};
 pub use grid::{
     COL_GAP, Lane, POSTER_W, ROW_GAP, columns, grid, poster_target, settled, virtual_grid,
 };
-pub use mark::Mark;
+pub use mark::{Mark, seen};
 pub use row::{Lead, ListRow, folded, rows};
 pub use shelf::Shelf;
