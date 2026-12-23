@@ -283,7 +283,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
 fn message(t: &Theme, key: &str, heading: String, body: String, action: Option<El>) -> El {
     let mut block = col()
         .key(key.to_owned())
-        .max_w(440.0)
+        .max_w(520.0)
         .gap(space::S2)
         .items_center()
         .child(

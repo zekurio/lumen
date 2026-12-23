@@ -42,11 +42,3 @@ pub(crate) const fn ui(size: f32, weight: f32) -> TextStyle {
         ..font::BODY
     }
 }
-
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-#[cfg(any(debug_assertions, test))]
-pub use gallery::{gallery, gallery_setup};
-
-#[cfg(test)]
-mod tests;

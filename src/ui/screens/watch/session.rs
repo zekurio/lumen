@@ -1,22 +1,8 @@
-//! What the player reads from the catalogue and what it writes back: which item plays, its
-//! tracks and chapters, its neighbours in the series, and where playback stopped.
+//! What the player reads from the catalogue: its tracks, chapters, and neighbours in the series.
 
 use crate::model::SubtitleTrackText;
-use crate::model::{Availability, Catalog, Id, Item, Kind, MediaVersion, SubtitleTrack};
+use crate::model::{Availability, Catalog, Id, Item, MediaVersion, SubtitleTrack};
 use crate::ui::kit::player::{Chapter, Marker, MarkerKind, Track};
-
-/// A share of the length after which an item without a credits marker counts as played.
-const PLAYED_AT: f64 = 0.9;
-
-/// The item the id names, when the player can play it: a film or an episode the server has,
-/// with a length.
-pub fn playable<'a>(catalog: &'a Catalog, id: &str) -> Option<&'a Item> {
-    catalog.item(id).filter(|item| {
-        matches!(item.kind, Kind::Movie | Kind::Episode)
-            && item.availability == Availability::Available
-            && item.duration_seconds().is_some_and(|d| d > 0)
-    })
-}
 
 /// The length in seconds.
 pub fn duration(item: &Item) -> f64 {
@@ -133,29 +119,4 @@ pub fn markers(version: Option<&MediaVersion>) -> Vec<Marker> {
         })
     })
     .collect()
-}
-
-/// Whether stopping at `position` counts as watched: inside the credits when the server marks
-/// them, else past nine tenths of the length.
-pub fn finished(item: &Item, position: f64) -> bool {
-    let length = duration(item);
-    let credits = version(item)
-        .and_then(|v| v.credits)
-        .map(|m| f64::from(m.start));
-    match credits {
-        Some(start) if start > 0.0 && start < length => position >= start,
-        _ => position >= length * PLAYED_AT,
-    }
-}
-
-/// Writes where playback stopped into the item's user data, as Silo would after
-/// `POST /api/v2/playback/stop`: near the end the item is played and loses its resume point,
-/// otherwise the position becomes the resume point. The change is stamped newest, so Continue
-/// watching lists the item first.
-pub fn record(catalog: &mut Catalog, id: &str, position: f64) {
-    let Some(item) = catalog.item(id) else {
-        return;
-    };
-    let done = finished(item, position);
-    catalog.set_progress(id, position.max(0.0).floor() as u32, done);
 }

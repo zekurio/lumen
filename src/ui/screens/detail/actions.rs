@@ -8,7 +8,7 @@ use super::{Target, target};
 use crate::app::{Route, State, online};
 use crate::backend::Change;
 use crate::i18n::{mid_sentence, tr, trf};
-use crate::model::{Availability, Kind, format};
+use crate::model::{Kind, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::icons;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu, Toast, menu};
@@ -194,24 +194,10 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
             .into(),
     );
     out.push(
-        MenuItem::new(
-            "refresh",
-            if s.is_demo() {
-                tr("detail.refresh_metadata")
-            } else {
-                tr("detail.refresh")
-            },
-        )
-        .icon(&icons::REFRESH)
-        .into(),
+        MenuItem::new("refresh", tr("detail.refresh"))
+            .icon(&icons::REFRESH)
+            .into(),
     );
-    if s.is_demo() {
-        out.push(
-            MenuItem::new("download", tr("detail.download"))
-                .icon(&icons::DOWNLOAD)
-                .into(),
-        );
-    }
     if item.kind != Kind::Series && item.is_in_progress() {
         out.push(Entry::Separator);
         out.push(
@@ -277,7 +263,7 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
         "restart" => restart(s, tx),
         "party" => crate::ui::screens::party::open(s),
         "season-watched" => toggle_season(s, tx),
-        "copy-link" if !s.is_demo() => {
+        "copy-link" => {
             if let Some(client) = s.client.as_ref()
                 && let Some(id) = subject(s)
                 && let Ok(url) = client.item_link(&id)
@@ -286,31 +272,20 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
                 s.toasts.push(Toast::ok(tr("detail.link_copied")), tx);
             }
         }
-        "refresh" if !s.is_demo() => s.online.refresh(),
-        "copy-link" => toast(s, tx, tr("detail.link_needs_server")),
-        "refresh" => toast(s, tx, tr("detail.refresh_needs_server")),
-        "download" => toast(s, tx, tr("detail.download_needs_server")),
+        "refresh" => s.online.refresh(),
         "forget" => forget(s, tx),
         _ => {}
     }
 }
 
 fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
-    if !s.is_demo() {
-        if let Ok(index) = id.parse::<usize>()
-            && let Some(item_id) = target(s).and_then(|t| s.catalog.play_id(t.item))
-            && let Some(file) = s.catalog.select_version(&item_id, index)
-        {
-            s.online.versions.insert(item_id, file);
-            s.toasts.push(Toast::ok(tr("detail.version_selected")), tx);
-        }
-    } else if id != "0" {
-        toast(s, tx, tr("detail.version_needs_server"));
+    if let Ok(index) = id.parse::<usize>()
+        && let Some(item_id) = target(s).and_then(|t| s.catalog.play_id(t.item))
+        && let Some(file) = s.catalog.select_version(&item_id, index)
+    {
+        s.online.versions.insert(item_id, file);
+        s.toasts.push(Toast::ok(tr("detail.version_selected")), tx);
     }
-}
-
-fn toast(s: &mut State, tx: &mut Tx, message: &str) {
-    s.toasts.push(Toast::new(message), tx);
 }
 
 /// The id of the page's subject.
@@ -318,144 +293,49 @@ fn subject(s: &State) -> Option<String> {
     target(s).map(|t| t.item.id.clone())
 }
 
-fn toggle_watchlist(s: &mut State, tx: &mut Tx) {
-    let is_demo = s.is_demo();
+fn toggle_watchlist(s: &mut State, _tx: &mut Tx) {
     let Some(id) = subject(s) else { return };
     let Some(user) = s.catalog.user_mut(&id) else {
         return;
     };
-    if !is_demo {
-        let add = !user.in_watchlist;
-        return online::change(s, id, Change::Watchlist(add));
-    }
-    user.in_watchlist = !user.in_watchlist;
-    let message = if user.in_watchlist {
-        tr("actions.watchlist_added")
-    } else {
-        tr("actions.watchlist_removed")
-    };
-    s.toasts.push(Toast::ok(message), tx);
+    let add = !user.in_watchlist;
+    online::change(s, id, Change::Watchlist(add));
 }
 
-fn toggle_favourite(s: &mut State, tx: &mut Tx) {
-    let is_demo = s.is_demo();
+fn toggle_favourite(s: &mut State, _tx: &mut Tx) {
     let Some(id) = subject(s) else { return };
     let Some(user) = s.catalog.user_mut(&id) else {
         return;
     };
-    if !is_demo {
-        let add = !user.is_favorite;
-        return online::change(s, id, Change::Favourite(add));
-    }
-    user.is_favorite = !user.is_favorite;
-    let message = if user.is_favorite {
-        tr("actions.favourite_added")
-    } else {
-        tr("actions.favourite_removed")
-    };
-    s.toasts.push(Toast::ok(message), tx);
+    let add = !user.is_favorite;
+    online::change(s, id, Change::Favourite(add));
 }
 
-/// Whether the subject counts as watched: a film played to the end, or a series with every
-/// available episode played.
-pub fn is_watched(s: &State, target: &Target) -> bool {
-    let item = target.item;
-    if !s.is_demo() || item.kind != Kind::Series {
-        return item.is_played();
-    }
-    let eps: Vec<_> = s
-        .catalog
-        .series_episodes(&item.id)
-        .into_iter()
-        .filter(|e| e.availability == Availability::Available)
-        .collect();
-    !eps.is_empty() && eps.iter().all(|e| e.is_played())
+/// Whether the subject counts as watched.
+pub fn is_watched(_s: &State, target: &Target) -> bool {
+    target.item.is_played()
 }
 
-/// Marks items played or not and clears their progress. The catalogue keeps the counts on
-/// their series and seasons in step.
-pub fn set_played(s: &mut State, ids: &[String], played: bool) {
-    s.catalog.set_played(ids, played);
-}
-
-fn toggle_watched(s: &mut State, tx: &mut Tx) {
+fn toggle_watched(s: &mut State, _tx: &mut Tx) {
     let Some(target) = target(s) else { return };
     let watched = is_watched(s, &target);
-    let item = target.item;
-    if !s.is_demo() {
-        return online::change(s, item.id.clone(), Change::Watched(!watched));
-    }
-    let ids: Vec<String> = if item.kind == Kind::Series {
-        s.catalog
-            .series_episodes(&item.id)
-            .into_iter()
-            .filter(|e| e.availability == Availability::Available)
-            .map(|e| e.id.clone())
-            .collect()
-    } else {
-        vec![item.id.clone()]
-    };
-    let series = item.kind == Kind::Series;
-    set_played(s, &ids, !watched);
-    let message = match (watched, series) {
-        (false, true) => tr("detail.all_watched"),
-        (false, false) => tr("actions.marked_watched"),
-        (true, true) => tr("detail.all_unwatched"),
-        (true, false) => tr("actions.marked_unwatched"),
-    };
-    s.toasts.push(Toast::ok(message), tx);
+    online::change(s, target.item.id.clone(), Change::Watched(!watched));
 }
 
 /// Marks one episode watched or not, from its row.
-pub fn toggle_episode(s: &mut State, id: &str, tx: &mut Tx) {
+pub fn toggle_episode(s: &mut State, id: &str, _tx: &mut Tx) {
     let Some(played) = s.catalog.item(id).map(|e| e.is_played()) else {
         return;
     };
-    if !s.is_demo() {
-        return online::change(s, id.to_owned(), Change::Watched(!played));
-    }
-    set_played(s, &[id.to_owned()], !played);
-    let code = s
-        .catalog
-        .item(id)
-        .and_then(|e| e.episode_code())
-        .unwrap_or_default();
-    let message = if played {
-        trf!("detail.marked_unwatched", name = code)
-    } else {
-        trf!("detail.marked_watched", name = code)
-    };
-    s.toasts.push(Toast::ok(message.replace("  ", " ")), tx);
+    online::change(s, id.to_owned(), Change::Watched(!played));
 }
 
-fn toggle_season(s: &mut State, tx: &mut Tx) {
+fn toggle_season(s: &mut State, _tx: &mut Tx) {
     let Some(target) = target(s) else { return };
     let Some(season) = target.season else { return };
-    let name = mid_sentence(
-        &season
-            .season_number
-            .map(format::season_name)
-            .unwrap_or_else(|| season.title.clone()),
-    );
     let (total, watched) = s.catalog.season_tally(&season.id);
     let played = !(total > 0 && watched >= total);
-    if !s.is_demo() {
-        return online::change(s, season.id.clone(), Change::Watched(played));
-    }
-    let ids: Vec<String> = s
-        .catalog
-        .episodes(&season.id)
-        .into_iter()
-        .filter(|e| e.availability == Availability::Available)
-        .map(|e| e.id.clone())
-        .collect();
-    set_played(s, &ids, played);
-    let message = if played {
-        trf!("detail.marked_watched", name)
-    } else {
-        trf!("detail.marked_unwatched", name)
-    };
-    s.toasts.push(Toast::ok(message), tx);
+    online::change(s, season.id.clone(), Change::Watched(played));
 }
 
 /// Plays from the start: forgets where playback stopped and opens the player.
@@ -464,21 +344,11 @@ fn restart(s: &mut State, _tx: &mut Tx) {
     let Some(id) = s.catalog.play_id(target.item) else {
         return;
     };
-    if !s.is_demo() {
-        s.online.restart = Some(id.clone());
-    } else if let Some(user) = s.catalog.user_mut(&id) {
-        user.position_seconds = None;
-    }
+    s.online.restart = Some(id.clone());
     s.go(Route::Player(id));
 }
 
-fn forget(s: &mut State, tx: &mut Tx) {
+fn forget(s: &mut State, _tx: &mut Tx) {
     let Some(id) = subject(s) else { return };
-    if !s.is_demo() {
-        return online::change(s, id, Change::ClearProgress);
-    }
-    if let Some(user) = s.catalog.user_mut(&id) {
-        user.position_seconds = None;
-    }
-    s.toasts.push(Toast::ok(tr("actions.progress_cleared")), tx);
+    online::change(s, id, Change::ClearProgress);
 }

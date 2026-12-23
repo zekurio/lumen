@@ -8,7 +8,7 @@ use crate::ui::font;
 
 use super::ui;
 
-/// One setting. The label column is 248 points wide by default.
+/// One setting. The label column is 320 points wide by default.
 #[must_use]
 pub struct SettingRow<'a> {
     name: &'a str,
@@ -23,7 +23,7 @@ impl<'a> SettingRow<'a> {
         SettingRow {
             name,
             help: None,
-            label_width: Some(248.0),
+            label_width: Some(320.0),
             end: false,
             rule: true,
         }

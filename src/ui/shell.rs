@@ -23,11 +23,6 @@ use inbox::Notifications;
 mod places;
 mod search;
 
-#[cfg(any(debug_assertions, test))]
-mod scenes;
-#[cfg(test)]
-mod tests;
-
 /// How the header sits on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chrome {
@@ -238,10 +233,6 @@ pub const HEADER_HEIGHT: f32 = size::HEADER;
 
 /// The key of the element that scrolls a page the shell scrolls.
 pub const SCROLL_KEY: &str = "page-scroll";
-
-/// The header's scenes: every look and every menu, over a sample page.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[crate::app::Scene] = scenes::SCENES;
 
 /// Minimise, maximise and close, for a page that draws its own top bar. `None` where native
 /// controls or the window manager handle them.

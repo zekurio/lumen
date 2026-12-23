@@ -37,7 +37,7 @@ pub fn info(
         let version = version_card(s, t, target);
         let has_text =
             item.tagline.is_some() || item.overview.is_some() || item.original_title.is_some();
-        let mut synopsis = col().key("detail-main").w_full().max_w(720.).gap(space::S2);
+        let mut synopsis = col().key("detail-main").w_full().max_w(856.).gap(space::S2);
         if let Some(tagline) = &item.tagline {
             synopsis = synopsis.child(text(tagline.clone()).font(font::HEAD_M).color(t.fg).wrap());
         }
@@ -67,7 +67,7 @@ pub fn info(
                 false,
             )
             .key("detail-billing")
-            .max_w(640.)
+            .max_w(760.)
         });
         let large = available >= 1512.;
         let main = if large && has_text && credits.is_some() {
@@ -80,7 +80,7 @@ pub fn info(
         } else {
             col()
                 .w_full()
-                .max_w(720.)
+                .max_w(856.)
                 .gap(space::S4)
                 .children(has_text.then_some(synopsis))
                 .children(credits)
@@ -91,13 +91,13 @@ pub fn info(
                 .items_start()
                 .gap(space::S7)
                 .child(main.shrink().min_w(0.))
-                .children(version.map(|c| c.w((available * 0.32).clamp(320., 460.))))
+                .children(version.map(|c| c.w((available * 0.32).clamp(340., 520.))))
         } else {
             col()
                 .w_full()
                 .gap(space::S5)
                 .child(main)
-                .children(version.map(|c| c.w_full().max_w(520.)))
+                .children(version.map(|c| c.w_full().max_w(640.)))
         };
         el().key("detail-info")
             .w_full()

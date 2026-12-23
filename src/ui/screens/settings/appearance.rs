@@ -352,18 +352,13 @@ fn section(t: &Theme, first: bool, body: El) -> El {
     sec
 }
 
-/// The width of the label column for the room the pane has.
-fn label_width(width: f32) -> f32 {
-    let room = if width < super::NAV_FOLDS_BELOW {
-        width - 2.0 * crate::ui::shell::margin(width)
-    } else {
-        width - 200.0 - 32.0 - crate::ui::shell::margin(width)
-    };
-    if room < 560.0 { 168.0 } else { 248.0 }
+/// The width of the label column for the width of the settings column.
+fn label_width(column_width: f32) -> f32 {
+    (column_width * 0.43).round().clamp(180.0, 320.0)
 }
 
-pub(super) fn pane(s: &State, t: &Theme, width: f32) -> El {
-    let lw = label_width(width);
+pub(super) fn pane(s: &State, t: &Theme, column_width: f32) -> El {
+    let lw = label_width(column_width);
     col()
         .key("settings-appearance")
         .w_full()
@@ -815,13 +810,16 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
             .on_submit(hex_submitted)
             .build(t),
         );
-    let mut accent_row = col().w_full().min_h(74.).child(
+    let mut accent_row = col().w_full().child(
         SettingRow::new(tr("appearance.accent"))
             .help(accent_help)
             .label_width(Some(lw))
             .first()
             .build(t, accent_ctl),
     );
+    if lw < 240.0 {
+        accent_row = accent_row.min_h(74.);
+    }
     if let Some(error) = &screen.hex_error {
         accent_row = accent_row.child(
             row()

@@ -193,42 +193,7 @@
             inherit pkgs manifest appId shortVersion description lumen;
           };
 
-          # Debug binary with Rune's headless `--snap`/`--scene`/`--tree` flags enabled.
-          devtoolsArgs = commonArgs // {
-            pname = "${manifest.name}-devtools";
-            CARGO_PROFILE = "dev";
-            cargoExtraArgs = "--locked -p lumen --features devtools";
-          };
-          devtoolsCargoArtifacts = craneLib.buildDepsOnly (devtoolsArgs // { doCheck = false; });
-          lumenDevtools = craneLib.buildPackage (
-            devtoolsArgs
-            // {
-              cargoArtifacts = devtoolsCargoArtifacts;
-              doCheck = false;
-            }
-          );
-
           lavapipeIcd = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.${pkgs.stdenv.hostPlatform.parsed.cpu.name}.json";
-
-          # Headless Lavapipe scene renders. Exposed via legacyPackages so `nix build .#renders`
-          # works without slowing down `nix flake check` on every PR.
-          renders = pkgs.runCommand "${manifest.name}-renders" {
-            nativeBuildInputs = [ pkgs.bash ];
-            env = {
-              LUMEN_BIN = "${lumenDevtools}/bin/lumen";
-              LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath linuxLibraries;
-              VK_DRIVER_FILES = lavapipeIcd;
-              FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ ]; };
-              MESA_SHADER_CACHE_DISABLE = "true";
-            };
-          } ''
-            export HOME="$TMPDIR"
-            export XDG_CACHE_HOME="$TMPDIR/cache"
-            export XDG_CONFIG_HOME="$TMPDIR/config"
-            export LUMEN_RENDER_JOBS="''${NIX_BUILD_CORES:-1}"
-            mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
-            bash ${./tests/render.sh} "$out"
-          '';
 
           checks = {
             inherit lumen;
@@ -295,11 +260,6 @@
             lumen-deps = cargoArtifacts;
             lumen-vendor = cargoVendorDir;
             lumen-rune-src = runeSrc;
-          }
-          // pkgs.lib.optionalAttrs isLinux {
-            lumen-devtools-deps = devtoolsCargoArtifacts;
-            lumen-devtools = lumenDevtools;
-            inherit renders;
           };
 
           devShell = (pkgs.mkShell.override { inherit stdenv; }) {

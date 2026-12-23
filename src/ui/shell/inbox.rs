@@ -27,18 +27,8 @@ pub struct Notifications {
     generation: u64,
 }
 
-#[cfg(any(debug_assertions, test))]
-pub(super) fn sample(s: &mut State) {
-    let n = &mut s.shell.notifications;
-    n.unread = 1;
-    n.inbox=serde_json::from_value(serde_json::json!({"read_cutoff":"snapshot","items":[
-        {"id":"a","type":"episode.available","series_title":"Tidewater","season_number":2,"episode_number":7,"episode_title":"The Breakwater","created_at":"2026-12-20"},
-        {"id":"b","type":"request.approved","reason_flags":{"title":"The Long Harvest"},"created_at":"2026-12-19","read_at":"2026-12-19"}
-    ]})).unwrap();
-}
-
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
-    if s.is_demo() || s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
+    if s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
         return;
     }
     let n = &mut s.shell.notifications;

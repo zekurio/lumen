@@ -15,6 +15,7 @@ use crate::ui::font;
 use crate::ui::picture::Picture;
 
 pub mod grain;
+pub mod halftone;
 pub mod scrim;
 pub mod seed;
 
@@ -225,11 +226,6 @@ pub fn placeholder(_t: &Theme, picture: &Picture, w: f32, h: f32) -> El {
     }
     picture_el
 }
-
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-#[cfg(any(debug_assertions, test))]
-pub use gallery::{gallery, gallery_setup};
 
 #[cfg(test)]
 mod tests;

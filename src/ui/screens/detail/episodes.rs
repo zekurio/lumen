@@ -22,10 +22,6 @@ use crate::ui::kit::tile::{Lane, Shape, Shelf, on_hover, play_button};
 use crate::ui::{icons, picture::Picture};
 
 pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
-    #[cfg(any(debug_assertions, test))]
-    if s.screens.detail.loading_episodes {
-        return Some(Ok(()));
-    }
     online::season_state(s, id)
 }
 

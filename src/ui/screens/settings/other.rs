@@ -197,7 +197,7 @@ impl List {
         layers.extend(
             Menu::new(key, &trigger, &entries)
                 .label(label)
-                .width(260.)
+                .width(320.)
                 .place(Side::Bottom, Align::End)
                 .build(
                     t,
@@ -216,7 +216,7 @@ impl List {
             Button::new(&label_text)
                 .trailing(&icons::CHEVRON_DOWN)
                 .build(t)
-                .max_w(240.),
+                .max_w(320.),
             key,
             s.menus.is(key),
         )
@@ -295,11 +295,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
                     .build(t)
                     .key(format!("settings-profile-{id}"))
                     .on_press(move |s: &mut State| {
-                        if s.is_demo() {
-                            s.catalog.set_profile(&id);
-                        } else {
-                            crate::ui::screens::signin::select(s, &id);
-                        }
+                        crate::ui::screens::signin::select(s, &id);
                     }),
             );
         }

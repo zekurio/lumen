@@ -41,7 +41,7 @@ pub fn empty(t: &Theme, margin: f32, height: f32) -> El {
                 .font(font::BODY)
                 .color(t.fg_2)
                 .wrap()
-                .max_w(420.0)
+                .max_w(520.0)
                 .align(rune::Align::Center),
         )
         .child(

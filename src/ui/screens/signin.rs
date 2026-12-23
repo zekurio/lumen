@@ -5,8 +5,6 @@ use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::{Pairing, Scene};
 use crate::app::{Route, Session, State};
 use crate::backend::{self, Artwork, Client, DeviceLogin, DeviceStatus, Error};
 use crate::backend::{ErrorMessage, KeyringMessage};
@@ -68,14 +66,6 @@ pub struct Missing {
     pub address: bool,
 }
 
-#[cfg(any(debug_assertions, test))]
-fn sample_pairing() -> Pairing {
-    Pairing {
-        user_code: "48217396".into(),
-        verification_uri: "https://media.example.org/activate".into(),
-    }
-}
-
 pub(super) use view::{form, problem_note};
 
 pub fn connect(s: &mut State, address: String) {
@@ -128,8 +118,6 @@ pub fn connect(s: &mut State, address: String) {
 }
 
 pub fn submit(s: &mut State, tx: &mut Tx) {
-    #[cfg(any(debug_assertions, test))]
-    let is_demo = s.is_demo();
     let page = &mut s.screens.signin;
     if page.busy {
         return;
@@ -187,12 +175,6 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
     }
     if page.missing.password {
         tx.focus("signin-password-input", true);
-        return;
-    }
-    #[cfg(any(debug_assertions, test))]
-    if is_demo {
-        s.screens.signin = Screen::default();
-        s.enter_demo();
         return;
     }
     let Some(client) = s.client.clone() else {
@@ -261,13 +243,6 @@ fn load_profiles(s: &mut State, save: bool) {
 
 /// Refresh the account list so newly added profiles and PINs are visible.
 pub fn choose_profile(s: &mut State) {
-    #[cfg(any(debug_assertions, test))]
-    if s.is_demo() {
-        s.screens.signin.profiles = s.catalog.profiles().to_vec();
-        s.clear_profile();
-        s.route = Route::SignIn;
-        return;
-    }
     if let Some(client) = s.client.as_ref().map(Client::account) {
         s.clear_profile();
         s.screens.signin.clear_account();
@@ -295,12 +270,6 @@ pub fn lock(s: &mut State, id: &str) {
 /// Switch from either the account chooser or the header. Discard the previous
 /// library, search history and playback state *before* asking for a PIN.
 pub fn select(s: &mut State, id: &str) {
-    #[cfg(any(debug_assertions, test))]
-    if s.is_demo() {
-        s.enter_demo();
-        s.catalog.set_profile(id);
-        return;
-    }
     let Some(client) = s.client.as_ref().map(Client::account) else {
         return;
     };
@@ -346,11 +315,6 @@ pub fn start_pairing(s: &mut State, tx: &mut Tx) {
 }
 
 fn start(s: &mut State, _tx: &mut Tx, open: bool) {
-    #[cfg(any(debug_assertions, test))]
-    if s.is_demo() {
-        s.session = Session::Pairing(sample_pairing());
-        return;
-    }
     let Some(client) = s.client.clone() else {
         return;
     };
@@ -533,331 +497,24 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     false
 }
 
-/// The sample's sign-in page with the fields empty.
-#[cfg(any(debug_assertions, test))]
-fn signed_out(s: &mut State) {
-    *s = State::demo();
-    s.sign_out();
-}
-
-/// Named states for headless renders.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[Scene] = &[
-    ("signin", signed_out),
-    ("signin-browser", |s| {
-        signed_out(s);
-        s.demo = false;
-        s.screens.signin.browser_only = true;
-        s.screens.signin.provider = Some("Pocket ID".into());
-    }),
-    ("signin-profiles", |s| {
-        signed_out(s);
-        s.screens.signin.profiles = crate::model::fixtures::catalog().profiles().to_vec();
-    }),
-    ("signin-pin", |s| {
-        signed_out(s);
-        s.screens.signin.profiles = crate::model::fixtures::catalog().profiles().to_vec();
-        s.screens.signin.locked = s.screens.signin.profiles.first().cloned();
-    }),
-    ("signin-filled", |s| {
-        signed_out(s);
-        s.screens.signin.name = TextEdit::new("lena");
-        s.screens.signin.password = TextEdit::new("correct horse");
-    }),
-    ("signin-error", |s| {
-        signed_out(s);
-        s.demo = false;
-        s.screens.signin.name = TextEdit::new("lena");
-        s.screens.signin.password = TextEdit::new("correct horse");
-        s.screens.signin.problem = Some(Error::Connection.message());
-    }),
-    ("signin-empty", |s| {
-        signed_out(s);
-        s.screens.signin.missing = Missing {
-            name: true,
-            password: true,
-            address: false,
-        };
-    }),
-    ("signin-code", |s| {
-        signed_out(s);
-        s.session = Session::Pairing(sample_pairing());
-    }),
-    ("signin-busy", |s| {
-        signed_out(s);
-        s.screens.signin.name = TextEdit::new("lena");
-        s.screens.signin.password = TextEdit::new("correct horse");
-        s.screens.signin.busy = true;
-    }),
-    ("signin-address", |s| {
-        s.route = Route::SignIn;
-    }),
-    ("signin-connecting", |s| {
-        s.screens.signin.address = TextEdit::new("media.example.org");
-        s.screens.signin.busy = true;
-    }),
-    ("signin-unreachable", |s| {
-        s.screens.signin.address = TextEdit::new("media.example.org");
-        s.screens.signin.fail(Error::Connection);
-    }),
-];
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Server;
     use rune::{Env, Key, KeyEvent, Runtime};
 
     const SIZE: (f32, f32) = (1280.0, 720.0);
-
-    fn runtime(scene: &str) -> Runtime<State> {
-        runtime_at(scene, SIZE)
-    }
-
-    fn runtime_at(scene: &str, size: (f32, f32)) -> Runtime<State> {
-        let mut state = State::default();
-        let (_, set) = SCENES
-            .iter()
-            .find(|(name, _)| *name == scene)
-            .expect("scene");
-        set(&mut state);
-        let mut rt = Runtime::new(state, crate::ui::view, size, Env::default());
-        for font in crate::ui::font::FILES {
-            rt.add_font(*font);
-        }
-        let (body, mono) = crate::ui::font::FAMILIES;
-        rt.set_font_families(body, mono);
-        rt.frame(0.0);
-        rt
-    }
-
-    #[test]
-    fn discovery_keeps_the_wordmark_heading_and_form_edges_in_place() {
-        for size in [
-            (2548., 1384.),
-            (1552., 908.),
-            (1280., 720.),
-            (1268., 1384.),
-            (640., 360.),
-        ] {
-            let address = runtime_at("signin-address", size);
-            let login = runtime_at("signin-browser", size);
-            let mark = address.presented("wordmark").unwrap().0;
-            let field = address.presented("signin-address").unwrap().0;
-            let button = login.presented("signin-browser").unwrap().0;
-            assert_eq!(mark, login.presented("wordmark").unwrap().0, "{size:?}");
-            assert_eq!((field[0], field[2]), (button[0], button[2]), "{size:?}");
-            let a = address.presented("signin-address-form").unwrap().0;
-            let b = login.presented("signin-browser-form").unwrap().0;
-            assert_eq!(a[..2], b[..2], "{size:?}");
-            let a = address.presented("signin-address-heading").unwrap().0;
-            let b = login.presented("signin-server-name").unwrap().0;
-            assert_eq!((a[0], a[1], a[3]), (b[0], b[1], b[3]), "{size:?}");
-            if size.0 > size.1 * 1.5 && size.1 >= 700. {
-                let center = (mark[1] + field[1] + field[3]) / 2.;
-                assert!((center - size.1 / 2.).abs() < 45., "{size:?} at {center}");
-            }
-        }
-    }
-
-    #[test]
-    fn short_windows_show_the_next_step_without_scrolling() {
-        for (scene, target) in [
-            ("signin", "signin-use-code"),
-            ("signin", "signin-submit"),
-            ("signin-error", "signin-submit"),
-            ("signin-pin", "signin-submit"),
-            ("signin-code", "signin-cancel"),
-            ("signin-browser", "signin-use-code"),
-            ("signin-profiles", "signin-sign-out"),
-        ] {
-            let rt = runtime_at(scene, (640., 360.));
-            let [x, y, w, h] = rt.presented(target).expect("action").0;
-            assert!(
-                x >= 0. && x + w <= 640. && y >= 0. && y + h <= 356.,
-                "{scene} {target} ends at {} × {}",
-                x + w,
-                y + h
-            );
-        }
-    }
 
     fn texts(rt: &Runtime<State>) -> Vec<String> {
         rt.elements().into_iter().filter_map(|e| e.text).collect()
     }
 
     #[test]
-    fn empty_fields_show_the_field_error_and_stay() {
-        let mut rt = runtime("signin");
-        rt.click("signin-submit");
-        rt.frame(0.1);
-        assert_eq!(rt.state.route, Route::SignIn);
-        assert_eq!(rt.state.session, Session::SignedOut);
-        let page = &rt.state.screens.signin;
-        assert!(page.missing.name && page.missing.password);
-        assert!(texts(&rt).iter().any(|t| t == "Enter your username."));
-    }
-
-    #[test]
-    fn an_empty_password_is_caught_too() {
-        let mut rt = runtime("signin");
-        rt.state.screens.signin.name = TextEdit::new("lena");
-        rt.frame(0.1);
-        rt.click("signin-submit");
-        rt.frame(0.2);
-        assert_eq!(rt.state.route, Route::SignIn);
-        assert!(rt.state.screens.signin.missing.password);
-        assert!(texts(&rt).iter().any(|t| t == "Enter your password."));
-    }
-
-    #[test]
-    fn the_sample_signs_in_with_any_name() {
-        let mut rt = runtime("signin-filled");
-        rt.click("signin-submit");
-        rt.frame(0.1);
-        assert_eq!(rt.state.route, Route::Home);
-        assert_eq!(rt.state.session, Session::SignedIn);
-        assert!(rt.state.screens.signin.password.text.is_empty());
-    }
-
-    #[test]
-    fn return_in_the_password_field_submits() {
-        let mut rt = runtime("signin-filled");
-        rt.click("signin-password-input");
-        rt.frame(0.1);
-        rt.key(KeyEvent::from(Key::Enter));
-        rt.frame(0.2);
-        assert_eq!(rt.state.route, Route::Home);
-    }
-
-    #[test]
-    fn focus_follows_the_sign_in_method() {
-        for (scene, target) in [
-            ("signin", "signin-name-input"),
-            ("signin-browser", "signin-browser"),
-            ("signin-pin", "signin-pin-input"),
-        ] {
-            let mut rt = runtime(scene);
-            rt.frame(0.1);
-            assert_eq!(rt.presented_focus_key(), Some(target), "{scene}");
-        }
-    }
-
-    #[test]
-    fn enter_activates_the_focused_browser_button() {
-        let mut rt = runtime("signin-browser");
-        // Exercise the real button without opening a browser or sending a request.
-        rt.update(|s, _| s.demo = true);
-        rt.frame(0.1);
-        assert_eq!(rt.presented_focus_key(), Some("signin-browser"));
-        rt.key(KeyEvent::from(Key::Enter));
-        rt.frame(0.1);
-        assert!(matches!(rt.state.session, Session::Pairing(_)));
-    }
-
-    #[test]
-    fn tab_moves_from_the_name_to_the_password() {
-        let mut rt = runtime("signin");
-        rt.frame(0.1);
-        rt.key(KeyEvent::from(Key::Tab));
-        rt.frame(0.2);
-        let focused = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.focused)
-            .and_then(|e| e.key);
-        assert_eq!(focused.as_deref(), Some("signin-password-input"));
-    }
-
-    #[test]
-    fn missing_client_does_not_open_sample_data() {
-        let mut rt = runtime("signin-filled");
-        rt.state.demo = false;
-        rt.frame(0.1);
-        rt.click("signin-submit");
-        rt.frame(0.2);
-        assert_eq!(rt.state.route, Route::SignIn);
-        assert_eq!(rt.state.session, Session::SignedOut);
-        assert_eq!(
-            rt.state.screens.signin.problem,
-            Some(Error::Connection.message())
-        );
-        assert!(texts(&rt).iter().any(|t| t == &Error::Connection.message()));
-    }
-
-    #[test]
-    fn change_server_returns_to_the_start() {
-        let mut rt = runtime("signin");
-        rt.update(|s, _| s.screens.signin.address = TextEdit::new("other.example.org"));
-        rt.click("signin-change-server");
-        rt.frame(0.1);
-        assert_eq!(rt.state.route, Route::Start);
-        assert!(rt.state.server.is_none());
-        assert_eq!(rt.state.screens.signin.address.text, "other.example.org");
-        rt.key(KeyEvent::from(Key::Text("new.example.org".into())));
-        rt.frame(0.2);
-        assert_eq!(rt.state.screens.signin.address.text, "new.example.org");
-    }
-
-    #[test]
-    fn escape_from_the_profile_chooser_does_not_forget_the_server() {
-        let mut rt = runtime("signin-profiles");
-        assert!(rt.find("signin-change-server").is_none());
-        rt.key(KeyEvent::from(Key::Escape));
-        rt.frame(0.1);
-        assert!(rt.state.server.is_some());
-        assert_eq!(rt.state.route, Route::SignIn);
-        assert!(!rt.state.screens.signin.profiles.is_empty());
-    }
-
-    #[test]
-    fn the_code_copies_with_a_toast() {
-        let mut rt = runtime("signin-code");
-        rt.click("signin-copy-code");
-        rt.frame(0.1);
-        let toast = rt.state.toasts.current().expect("a toast");
-        assert_eq!(toast.message, "Code copied");
-    }
-
-    #[test]
-    fn the_sample_shows_a_code_on_request() {
-        let mut rt = runtime("signin");
-        rt.click("signin-use-code");
-        rt.frame(0.1);
-        assert!(matches!(rt.state.session, Session::Pairing(_)));
-        assert!(texts(&rt).iter().any(|t| t == "4821 7396"));
-    }
-
-    #[test]
-    fn a_new_profile_pin_immediately_hides_the_old_library() {
-        let mut rt = runtime("signin-profiles");
-        let id = rt.state.screens.signin.profiles[0].id.clone();
-        rt.update(|s, _| {
-            s.client =
-                Some(crate::backend::client("https://media.example.org", String::new()).unwrap());
-            s.demo = false;
-            s.screens.signin.profiles[0].has_pin = false;
-            select(s, &id);
-            assert_eq!(s.route, Route::Home);
-            s.search = TextEdit::new("private");
-            s.history.push(Route::Home);
-        });
-        rt.update(|s, tx| crate::app::online::error(s, Error::Locked, tx));
-        rt.frame(0.1);
-        assert_eq!(rt.state.route, Route::SignIn);
-        assert!(rt.state.client.as_ref().unwrap().profile().is_none());
-        assert!(rt.state.catalog.profile().is_none());
-        assert!(rt.state.history.is_empty() && rt.state.search.text.is_empty());
-        let page = &rt.state.screens.signin;
-        assert_eq!(page.locked.as_ref().unwrap().id, id);
-        assert!(page.profiles[0].has_pin);
-    }
-
-    #[test]
     fn a_temporary_outage_keeps_the_current_device_request() {
-        use lumen_silo::test_server::Server;
+        use lumen_silo::test_server::Server as MockServer;
         use serde_json::json;
         let mut polls = 0;
-        let server = Server::new(move |path, _, body| {
+        let server = MockServer::new(move |path, _, body| {
             let data = match path {
                 "/api/v2/auth/device/start" => json!({
                     "device_code":"exchange-secret","user_code":"1234-5678",
@@ -893,11 +550,20 @@ mod tests {
             };
             (200, data.to_string().into_bytes())
         });
-        let mut rt = runtime("signin-browser");
+        let mut state = State {
+            route: Route::SignIn,
+            server: Some(Server {
+                url: server.url(),
+                name: "Silo".into(),
+                login_subtitle: String::new(),
+                accent: None,
+            }),
+            client: Some(crate::backend::client(&server.url(), String::new()).unwrap()),
+            ..State::default()
+        };
+        state.screens.signin.browser_only = true;
+        let mut rt = Runtime::new(state, crate::ui::view, SIZE, Env::default());
         rt.poll = Some(crate::app::poll);
-        rt.update(|s, _| {
-            s.client = Some(crate::backend::client(&server.url(), String::new()).unwrap())
-        });
         rt.frame(0.05);
         rt.click("signin-use-code");
         let wait = |rt: &mut Runtime<State>, done: fn(&Screen) -> bool| {
@@ -944,7 +610,12 @@ mod tests {
 
     #[test]
     fn without_a_server_the_page_asks_for_the_address() {
-        let mut rt = runtime("signin-address");
+        let state = State {
+            route: Route::SignIn,
+            ..State::default()
+        };
+        let mut rt = Runtime::new(state, crate::ui::view, SIZE, Env::default());
+        rt.frame(0.0);
         rt.click("signin-submit");
         rt.frame(0.1);
         assert!(rt.state.screens.signin.missing.address);

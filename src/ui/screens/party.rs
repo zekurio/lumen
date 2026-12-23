@@ -3,8 +3,6 @@ mod playback;
 mod view;
 
 pub use playback::{control, sync};
-#[cfg(any(debug_assertions, test))]
-pub use view::SCENES;
 pub use view::{dialog, player_button};
 
 use super::watch;
@@ -318,7 +316,7 @@ fn failed(s: &mut State, e: Error, tx: &mut Tx) {
 }
 
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    if s.is_demo() || s.session != Session::SignedIn {
+    if s.session != Session::SignedIn {
         return false;
     }
     let p = &mut s.screens.party;

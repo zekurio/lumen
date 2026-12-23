@@ -145,7 +145,6 @@ pub fn hero(
         height.to_bits(),
         s.appearance.grain,
         s.menus.is(actions::MORE_MENU),
-        s.is_demo(),
     );
     let built = memo("detail-hero", version, || {
         let page = t;

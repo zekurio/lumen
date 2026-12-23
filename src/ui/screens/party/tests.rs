@@ -249,7 +249,11 @@ fn stale_http_receipts_cannot_erase_socket_readiness_or_reopen_playback() {
 
 #[test]
 fn party_dialog_opens_from_the_header_and_escape_returns_to_the_page() {
-    let mut s = State::demo();
+    let mut s = State {
+        session: crate::app::Session::SignedIn,
+        route: Route::Home,
+        ..State::default()
+    };
     s.screens.party.caps = Some(Default::default());
     let mut rt = Runtime::new(s, crate::ui::view, (640., 360.), Env::default());
     rt.on_key = Some(crate::app::on_key);

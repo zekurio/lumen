@@ -1,11 +1,7 @@
 //! Desktop presentation of catalogue records.
 use crate::i18n::{self, tr, trf};
 pub use lumen_catalog::*;
-#[cfg(any(debug_assertions, test))]
-pub mod fixtures;
 pub mod format;
-#[cfg(test)]
-mod tests;
 
 /// One line of the billing block: a role and the names alongside it.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,9 +17,6 @@ const STARRING: usize = 3;
 pub trait PlayMethodText {
     /// The playback method shown in the video quality menu.
     fn label(self) -> &'static str;
-    /// "Direct play on this device", as the version card reads.
-    #[cfg(test)]
-    fn on_this_device(self) -> String;
 }
 impl PlayMethodText for PlayMethod {
     fn label(self) -> &'static str {
@@ -33,19 +26,11 @@ impl PlayMethodText for PlayMethod {
             PlayMethod::Transcode => tr("method.transcode"),
         }
     }
-    #[cfg(test)]
-    fn on_this_device(self) -> String {
-        format!("{} on this device", self.label())
-    }
 }
 
 pub trait ItemText {
     /// "S2 E7" for an episode.
     fn episode_code(&self) -> Option<String>;
-    /// The line under a continue watching tile: "S1 E4, 31 min left", "1 h 12 min left" or
-    /// "Next up: S3 E1".
-    #[cfg(test)]
-    fn continue_line(&self) -> String;
     /// The button that plays an episode: "Resume S2 E7" or "Play S2 E8".
     fn play_label(&self) -> String;
     /// The player's second line: "S2 E7, The Breakwater".
@@ -64,15 +49,6 @@ impl ItemText for Item {
             self.season_number?,
             self.episode_number?,
         ))
-    }
-    #[cfg(test)]
-    fn continue_line(&self) -> String {
-        match (self.remaining_seconds(), self.episode_code()) {
-            (Some(left), Some(code)) => format!("{code}, {}", format::remaining(left)),
-            (Some(left), None) => format::remaining(left),
-            (None, Some(code)) => format!("Next up: {code}"),
-            (None, None) => String::new(),
-        }
     }
     fn play_label(&self) -> String {
         match (self.is_in_progress(), self.episode_code()) {

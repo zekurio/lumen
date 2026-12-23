@@ -1,6 +1,6 @@
-//! The forms shown in place of the server field after discovery.
+//! The forms shown inside the centred onboarding card after server discovery.
 
-use rune::{Cx, El, Span, col, icon, rich, row, spacer, text};
+use rune::{Cx, El, Span, col, el, icon, rich, row, spacer, text};
 
 use crate::app::{Server, Session, State};
 use crate::i18n::{tr, trf};
@@ -8,21 +8,19 @@ use crate::theme::{
     Theme,
     tok::{radius, space},
 };
-use crate::ui::kit::controls::{AvatarLook, TextField};
+use crate::ui::kit::controls::TextField;
 use crate::ui::kit::{self, Button, brand, button::Size};
 use crate::ui::{font, icons};
 
 const LABEL: rune::TextStyle = rune::TextStyle {
     weight: 550.0,
-    ..font::BODY
+    ..font::SMALL
 };
 
 pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bool) -> El {
     let host = server.host();
-    let (w, h) = cx.window_size();
-    let compact = w < 900. || h < 570.;
-    let body = if short { font::BODY } else { font::BODY_L };
-    let primary = if compact { Size::Lg } else { Size::Xl };
+    let action_size = if short { Size::Md } else { Size::Lg };
+    let field_h = if short { 36. } else { 42. };
     let page = &s.screens.signin;
     let busy = page.busy;
     let heading = |pairing: bool| {
@@ -34,18 +32,18 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         let mut block = col().w_full().child(
             text(title)
                 .key("signin-server-name")
-                .font(crate::ui::screens::start::heading_style(cx))
-                .color(t.on_ink)
+                .font(crate::ui::screens::start::heading_style(short))
+                .color(t.fg)
                 .wrap()
                 .role("heading"),
         );
         if !pairing && !server.login_subtitle.is_empty() {
             block = block.child(
                 text(server.login_subtitle.clone())
-                    .font(body)
-                    .color(t.on_ink_2)
+                    .font(if short { font::SMALL } else { font::BODY })
+                    .color(t.fg_2)
                     .wrap()
-                    .mt(if short { space::S1 } else { space::S2 }),
+                    .mt(space::S1),
             );
         }
         block
@@ -56,12 +54,10 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
             .is_some_and(crate::backend::Client::signed_in);
     let mut addr = row()
         .key("signin-current-server")
-        .child(icon(&icons::SERVER, 16.).color(t.on_ink_2).a11y_hidden())
+        .child(icon(&icons::SERVER, 15.).color(t.fg_3).a11y_hidden())
         .w_full()
         .gap(space::S2)
         .items_center()
-        .mt(if short { space::S1 } else { space::S3 })
-        .mb(if short { space::S2 } else { space::S5 })
         .child(
             text(
                 if account && !server.name.is_empty() && server.name != host {
@@ -70,8 +66,8 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
                     host.to_owned()
                 },
             )
-            .font(body)
-            .color(t.on_ink)
+            .font(font::SMALL)
+            .color(t.fg_2)
             .truncate()
             .shrink()
             .key("signin-host"),
@@ -83,7 +79,15 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
                 .key("signin-change-server")
                 .on_press(|s: &mut State| super::leave(s)),
         );
-    } else {
+    }
+    let addr = col()
+        .w_full()
+        .mt(if short { space::S2 } else { space::S3 })
+        .mb(if short { space::S2 } else { space::S4 })
+        .gap(if short { space::S2 } else { space::S3 })
+        .child(addr)
+        .child(el().w_full().h(1.).fill(t.line).a11y_hidden());
+    if account {
         return profiles(s, t, cx, addr, short);
     }
     let pairing = matches!(&s.session, Session::Pairing(_));
@@ -111,10 +115,10 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         return form
             .child(
                 text(tr("signin.approve_help"))
-                    .font(if compact { font::BODY } else { font::BODY_L })
+                    .font(font::BODY)
                     .color(t.fg_2)
                     .wrap()
-                    .mb(space::S4),
+                    .mb(if short { space::S3 } else { space::S4 }),
             )
             .child(
                 Button::new(if busy {
@@ -123,7 +127,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
                     &label
                 })
                 .primary()
-                .size(primary)
+                .size(action_size)
                 .disabled(busy)
                 .build(t)
                 .w_full()
@@ -141,7 +145,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     let name = TextField::new("signin-name", tr("signin.username"), &page.name, |s| {
         &mut s.screens.signin.name
     })
-    .height(if short { 40. } else { 44. })
+    .height(field_h)
     .disabled(busy)
     .on_change(|s, _| s.screens.signin.missing.name = false)
     .on_submit(super::submit);
@@ -152,7 +156,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         |s| &mut s.screens.signin.password,
     )
     .secret(true)
-    .height(if short { 40. } else { 44. })
+    .height(field_h)
     .disabled(busy)
     .on_change(|s, _| s.screens.signin.missing.password = false)
     .on_submit(super::submit);
@@ -192,11 +196,9 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         tr("common.sign_in"),
         tr("signin.busy"),
         busy,
+        short,
     ));
     form = form.child(alternative(s, t, host, busy, short));
-    if s.is_demo() {
-        form = form.child(sample_note(t));
-    }
     form
 }
 
@@ -209,12 +211,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         .unwrap_or_else(|| tr("signin.who").into());
     let mut heading = row().w_full().gap(space::S3).items_center();
     if let Some(profile) = &page.locked {
-        heading = heading.child(
-            s.avatar(profile)
-                .look(AvatarLook::OnArt)
-                .build(t)
-                .a11y_hidden(),
-        );
+        heading = heading.child(s.avatar(profile).build(t).a11y_hidden());
     }
     let mut form = col()
         .w_full()
@@ -226,11 +223,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         .child(
             heading.child(
                 text(title)
-                    .font(if short {
-                        font::DISPLAY_S
-                    } else {
-                        font::DISPLAY_M
-                    })
+                    .font(crate::ui::screens::start::heading_style(short))
                     .color(t.fg)
                     .shrink()
                     .wrap()
@@ -246,7 +239,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
             &mut s.screens.signin.pin
         })
         .secret(true)
-        .height(44.0)
+        .height(if short { 36. } else { 42. })
         .placeholder(tr("signin.pin"))
         .disabled(page.busy)
         .on_submit(super::submit);
@@ -264,6 +257,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
                 tr("signin.unlock"),
                 tr("signin.unlocking"),
                 page.busy,
+                short,
             ));
         if page.profiles.len() > 1 {
             form = form.child(
@@ -289,61 +283,66 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
             tr("common.try_again"),
             tr("signin.loading_profiles"),
             page.busy,
+            short,
         ));
     } else {
         for p in &page.profiles {
             let id = p.id.clone();
             let mut choice = row()
                 .w_full()
-                .h(if short { 44. } else { 56. })
+                .h(if short { 38. } else { 52. })
                 .gap(space::S3)
                 .pl(space::S2)
-                .pr(space::S4)
+                .pr(space::S3)
                 .items_center()
                 .role("button")
                 .label(p.name.clone())
-                .fill(t.on_ink.alpha(0.10))
+                .fill(t.surface_2)
+                .border(1.0, t.line)
                 .radius(radius::R3)
-                .hover_fill(t.on_ink.alpha(0.20))
+                .hover_fill(t.surface_3)
                 .focusable(true)
                 .disabled(page.busy)
                 .child(s.avatar(p).build(t).a11y_hidden())
                 .child(
                     text(p.name.clone())
                         .font(font::STRONG)
-                        .color(t.on_ink)
+                        .color(t.fg)
                         .truncate()
                         .grow(1.)
                         .shrink(),
                 );
             if p.has_pin {
                 choice = choice.child(
-                    icon(&icons::LOCK, 18.)
-                        .color(t.on_ink_2)
+                    icon(&icons::LOCK, 16.)
+                        .color(t.fg_3)
                         .label(tr("signin.pin_required")),
                 );
             }
             form = form.child(
                 kit::focus_ring(choice, t)
-                    .mb(if short { space::S1 } else { space::S2 })
+                    .mb(if short { 6. } else { space::S2 })
                     .key(format!("signin-profile-{id}"))
                     .on_press(move |s: &mut State| super::select(s, &id)),
             );
         }
     }
+    let mut sign_out = Button::new(tr("common.sign_out")).quiet();
+    if short {
+        sign_out = sign_out.sm();
+    }
     form.child(
-        Button::new(tr("common.sign_out"))
-            .quiet()
+        sign_out
             .build(t)
             .key("signin-sign-out")
             .w_full()
-            .mt(if short { space::S1 } else { space::S4 })
+            .mt(if short { space::S1 } else { space::S3 })
             .on_press(|s: &mut State| s.sign_out()),
     )
 }
 
-/// Keep labels visible after typing. In short windows they move to the
-/// left of the input, saving both lines for the submit action.
+/// Keep labels visible above each field, falling back to full-width placeholders
+/// in short windows so every control stays aligned and the submit action fits.
 fn field(
     t: &Theme,
     label: &'static str,
@@ -351,19 +350,19 @@ fn field(
     error: Option<&'static str>,
     short: bool,
 ) -> El {
-    let label = text(label).font(LABEL).color(t.fg_2).a11y_hidden();
+    let field = if short {
+        field.placeholder(label)
+    } else {
+        field
+    };
     let mut built = field.build(t);
     if error.is_some() {
         built = built.border(1., t.danger);
     }
     let mut pair = if short {
-        row()
-            .w_full()
-            .items_center()
-            .gap(space::S2)
-            .child(label.w(76.))
-            .child(built)
+        built
     } else {
+        let label = text(label).font(LABEL).color(t.fg_2).a11y_hidden();
         col().w_full().gap(6.).child(label).child(built)
     };
     if let Some(message) = error {
@@ -372,8 +371,8 @@ fn field(
                 .gap(6.)
                 .items_center()
                 .role("alert")
-                .child(icon(&icons::INFO, 16.).color(t.danger).a11y_hidden())
-                .child(text(message).font(font::BODY).color(t.on_ink)),
+                .child(icon(&icons::INFO, 15.).color(t.danger).a11y_hidden())
+                .child(text(message).font(font::SMALL).color(t.danger)),
         );
     }
     pair.mb(if short { space::S2 } else { 14. })
@@ -386,18 +385,20 @@ fn submit_button(
     label: &'static str,
     busy_label: &'static str,
     busy: bool,
+    short: bool,
 ) -> El {
+    let size = if short { Size::Md } else { Size::Lg };
     let button = if busy {
         Button::new(busy_label)
             .primary()
-            .lg()
+            .size(size)
             .disabled(true)
             .build(t)
             .child(brand::loader(t, cx, 14.0))
     } else {
         Button::new(label)
             .primary()
-            .lg()
+            .size(size)
             .build(t)
             .on_press(super::submit)
     };
@@ -416,39 +417,21 @@ pub(in crate::ui::screens) fn problem_note(t: &Theme, problem: &str) -> El {
         .py(space::S2)
         .mb(space::S2)
         .radius(radius::R3)
-        .fill(t.ink.alpha(0.80))
+        .fill(t.danger.alpha(0.10))
         .border(1.0, t.danger.alpha(0.35))
         .child(icon(&icons::INFO, 16.0).color(t.danger).a11y_hidden())
         .child(
             text(problem.to_owned())
-                .font(font::BODY)
-                .color(t.on_ink)
-                .wrap()
-                .shrink(),
-        )
-}
-
-/// The line under the button in the sample.
-fn sample_note(t: &Theme) -> El {
-    row()
-        .key("signin-sample-note")
-        .w_full()
-        .gap(6.0)
-        .items_center()
-        .justify_center()
-        .mt(space::S2)
-        .child(icon(&icons::INFO, 14.0).color(t.fg_3).a11y_hidden())
-        .child(
-            text(tr("signin.demo"))
                 .font(font::SMALL)
-                .color(t.fg_3)
+                .color(t.fg)
                 .wrap()
                 .shrink(),
         )
 }
 
-/// Below the rule: the pairing code, or the button that asks for one. `.si-alt`.
+/// Below the primary action: the pairing code, or the button that asks for one.
 fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El {
+    let size = if short { Size::Md } else { Size::Lg };
     let content = match &s.session {
         Session::Pairing(pairing) => {
             let mut section = col()
@@ -468,14 +451,14 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
                     })
                     .key("signin-approval-status")
                     .role("status")
-                    .font(font::BODY)
+                    .font(font::SMALL)
                     .color(t.fg_2)
                     .wrap(),
                 );
                 section = section.child(
                     Button::new(tr("signin.open_browser"))
                         .primary()
-                        .lg()
+                        .size(size)
                         .build(t)
                         .key("signin-open")
                         .w_full()
@@ -507,7 +490,7 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
         }
         _ => {
             let button = Button::new(tr("signin.with_code"))
-                .lg()
+                .size(size)
                 .ghost()
                 .disabled(busy)
                 .build(t)
@@ -520,13 +503,10 @@ fn alternative(s: &State, t: &Theme, host: &str, busy: bool, short: bool) -> El 
             }
         }
     };
-    col()
-        .w_full()
-        .mt(if short { space::S2 } else { space::S3 })
-        .child(content)
+    col().w_full().mt(space::S2).child(content)
 }
 
-/// The pairing code, where to enter it and a button that copies it. `.si-code`.
+/// The pairing code, where to enter it and a button that copies it.
 fn code(t: &Theme, digits: &str, host: &str) -> El {
     let how = trf!("signin.enter_code", host);
     let at = how.find(host).unwrap_or(0);
@@ -548,13 +528,13 @@ fn code(t: &Theme, digits: &str, host: &str) -> El {
         .px(14.0)
         .py(space::S3)
         .radius(radius::R3)
-        .fill(t.surface_1)
+        .fill(t.surface_2)
         .border(1.0, t.line)
         .child(
             text(spaced(digits))
                 .font(font::num(rune::TextStyle {
-                    size: 30.0,
-                    line_height: 30.0,
+                    size: 28.0,
+                    line_height: 28.0,
                     weight: 750.0,
                     tracking: 1.2,
                     ..font::DISPLAY_S
@@ -591,7 +571,7 @@ fn verification_address<'a>(uri: &'a str, fallback: &'a str) -> &'a str {
     }
 }
 
-/// Accent text that does something. `.si-addr a`.
+/// Accent text that does something.
 fn link(t: &Theme, label: &'static str) -> El {
     let el = text(label)
         .font(font::STRONG)

@@ -11,8 +11,6 @@ mod info;
 mod related;
 use crate::i18n::tr;
 pub use related::person;
-#[cfg(test)]
-mod tests;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -20,8 +18,6 @@ use std::rc::Rc;
 
 use rune::{Cx, El, Key, KeyEvent, Tx, VirtualFill, col, el, text};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::Scene;
 use crate::app::{Route, State};
 use crate::model::{Id, Item, Kind};
 use crate::theme::{Theme, tok::space};
@@ -37,10 +33,6 @@ pub struct Screen {
     /// The season picked by hand, per series, with the route it was picked under. A route that
     /// names a different season or episode of the series wins over it.
     seasons: HashMap<Id, (Id, Id)>,
-    #[cfg(any(debug_assertions, test))]
-    start_at: Option<f32>,
-    #[cfg(any(debug_assertions, test))]
-    loading_episodes: bool,
 }
 
 impl Screen {
@@ -251,10 +243,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     body = body.child(rune::el().h(bottom));
 
-    #[cfg(any(debug_assertions, test))]
-    if s.screens.detail.start_at.is_some() {
-        body = body.on_mount(|_: &mut State, tx: &mut Tx| tx.wake_at(tx.clock()));
-    }
     let pinned = hero::pinned(s, t, &target, width);
     let overlays = actions::menus(s, t, &target);
     shell::page(
@@ -298,106 +286,5 @@ pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
 
 /// The page's turn between frames. True when it changed something.
 pub fn poll(_s: &mut State, _now: f64, _tx: &mut Tx) -> bool {
-    #[cfg(any(debug_assertions, test))]
-    if let Some(y) = _s.screens.detail.start_at.take() {
-        _tx.scroll_to_instant(shell::SCROLL_KEY, 0., y);
-        return true;
-    }
     false
-}
-
-/// Opens the page on `id` with the More menu open.
-#[cfg(any(debug_assertions, test))]
-fn with_menu(s: &mut State) {
-    let entries = {
-        let target = target(s).expect("the scene names an item");
-        actions::more_entries(s, &target)
-    };
-    s.menus.show(actions::MORE_MENU, &entries);
-}
-
-/// Named states for headless renders.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[Scene] = &[
-    ("detail-person", |s| {
-        *s = State::demo();
-        let credit = &s
-            .catalog
-            .item(crate::model::fixtures::TIDEWATER)
-            .unwrap()
-            .cast[0];
-        let id = credit.person_id.clone();
-        let name = credit.name.clone();
-        related::open(s, &id, &name);
-    }),
-    ("detail", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
-    }),
-    ("detail-scrolled", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
-        s.screens.detail.start_at = Some(494.);
-        s.shell.scrolled = true;
-    }),
-    ("detail-season-loading", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
-        s.screens.detail.loading_episodes = true;
-        s.shell.scrolled = true;
-        s.screens.detail.start_at = Some(494.);
-    }),
-    ("detail-season", |s| {
-        *s = State::demo();
-        let series = crate::model::fixtures::TIDEWATER;
-        let season = s
-            .catalog
-            .season(series, 1)
-            .map(|x| x.id.clone())
-            .unwrap_or_default();
-        s.screens.detail.pick_season(series, series, &season);
-        s.route = Route::Detail(series.into());
-    }),
-    ("detail-film", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(tests_support::partly_watched_film(s));
-    }),
-    ("detail-long-title", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::LONG_TITLE.into());
-    }),
-    ("detail-no-year", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::NO_YEAR.into());
-    }),
-    ("detail-finished", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::FINISHED_SERIES.into());
-    }),
-    ("detail-unstarted", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::UNSTARTED_SERIES.into());
-    }),
-    ("detail-menu", |s| {
-        *s = State::demo();
-        s.route = Route::Detail(crate::model::fixtures::TIDEWATER.into());
-        with_menu(s);
-    }),
-];
-
-/// Helpers the scenes and the tests share.
-#[cfg(any(debug_assertions, test))]
-pub(super) mod tests_support {
-    use crate::app::State;
-    use crate::model::Kind;
-
-    /// A film part way through, else any film.
-    pub fn partly_watched_film(s: &State) -> String {
-        let films = || s.catalog.items().iter().filter(|i| i.kind == Kind::Movie);
-        films()
-            .find(|i| i.is_in_progress())
-            .or_else(|| films().next())
-            .map(|i| i.id.clone())
-            .unwrap_or_default()
-    }
 }

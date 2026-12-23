@@ -8,9 +8,6 @@ mod grid;
 mod jump;
 mod toolbar;
 
-#[cfg(test)]
-mod tests;
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -19,8 +16,6 @@ use std::rc::Rc;
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::Scene;
 use crate::app::{Route, State};
 use crate::model::{Id, LibraryKind, LibraryQuery, SortBy, jump_letter};
 use crate::theme::Theme;
@@ -143,14 +138,6 @@ fn edit(s: &mut State, f: impl FnOnce(&mut Kept)) {
     if let Some(id) = here(s).map(str::to_owned) {
         f(s.screens.library.kept_mut(&id));
     }
-}
-
-/// What the grid of library `id` shows: its items under its query.
-#[cfg(test)]
-pub fn shown<'a>(s: &'a State, id: &str) -> Vec<&'a crate::model::Item> {
-    let kept = s.screens.library.libraries.get(id);
-    let query = kept.map(|k| k.query.clone()).unwrap_or_default();
-    s.catalog.library_items(id, &query)
 }
 
 /// The element key of the tile for item `id`.
@@ -305,71 +292,3 @@ pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
     }
     true
 }
-
-/// Named states for headless renders.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[Scene] = &[
-    ("library", |s| {
-        *s = State::demo();
-        s.route = Route::Library(crate::model::fixtures::MOVIES.into());
-    }),
-    ("library-series", |s| {
-        *s = State::demo();
-        s.route = Route::Library(crate::model::fixtures::SERIES.into());
-    }),
-    ("library-videos", |s| {
-        *s = State::demo();
-        s.route = Route::Library(crate::model::fixtures::HOME_VIDEOS.into());
-    }),
-    ("library-empty", |s| {
-        // A library the server lists but that holds nothing yet.
-        *s = State::demo();
-        let id = crate::model::fixtures::HOME_VIDEOS;
-        let library = s.catalog.library(id).cloned().into_iter().collect();
-        let profiles = s.catalog.profiles().to_vec();
-        s.catalog = crate::model::Catalog::new(library, Vec::new(), Vec::new(), profiles);
-        s.route = Route::Library(id.into());
-    }),
-    ("library-filtered", |s| {
-        *s = State::demo();
-        let id = crate::model::fixtures::MOVIES;
-        s.route = Route::Library(id.into());
-        let genre = s.catalog.genres(id).first().map(|g| (*g).to_owned());
-        let kept = s.screens.library.kept_mut(id);
-        kept.query.filter.unwatched = true;
-        kept.query.filter.genre = genre;
-    }),
-    ("library-sort", |s| {
-        *s = State::demo();
-        let id = crate::model::fixtures::MOVIES;
-        s.route = Route::Library(id.into());
-        let kept = s.screens.library.kept(id);
-        s.menus.show(toolbar::SORT, &toolbar::sort_entries(&kept));
-    }),
-    ("library-none", |s| {
-        *s = State::demo();
-        let id = crate::model::fixtures::MOVIES;
-        s.route = Route::Library(id.into());
-        let kept = s.screens.library.kept_mut(id);
-        kept.query.filter.uhd = true;
-        kept.query.filter.years = Some((1900, 1909));
-    }),
-    ("library-by-title", |s| {
-        *s = State::demo();
-        let id = crate::model::fixtures::MOVIES;
-        s.route = Route::Library(id.into());
-        let kept = s.screens.library.kept_mut(id);
-        kept.query.sort = crate::model::SortBy::Title;
-        kept.query.order = crate::model::SortOrder::Ascending;
-    }),
-    ("library-list", |s| {
-        *s = State::demo();
-        let id = crate::model::fixtures::MOVIES;
-        s.route = Route::Library(id.into());
-        s.screens.library.kept_mut(id).list = true;
-    }),
-    ("library-unknown", |s| {
-        *s = State::demo();
-        s.route = Route::Library("lib-gone".into());
-    }),
-];

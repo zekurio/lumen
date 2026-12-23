@@ -11,7 +11,7 @@ In **Settings → Appearance**, choose a card to apply the theme to both modes. 
 
 The sun and moon mark your light and dark choices. You can pair variants from different cards, such as Tokyo Night’s **Day** and Catppuccin’s **Mocha**. Picking a variant leaves the mode unchanged. **System** follows the desktop and uses the matching palette. **Light** and **Dark** keep that mode until you switch it.
 
-The sliders edit only the variant shown under **Your colours**. **Reset** restores the displayed theme. **Create theme** saves a named copy of all variants in that theme. **Add theme** imports a TOML file into your themes folder. The copy button on any card puts that theme’s TOML on the clipboard without switching themes.
+The sliders edit only the variant shown under **Colours**. **Reset** restores the displayed theme. **New theme** saves a named copy of all variants in that theme. **Import** imports a TOML file into your themes folder. The copy button on any card puts that theme’s TOML on the clipboard without switching themes.
 
 ## Built-in themes
 
@@ -31,7 +31,7 @@ The default **Server** theme picks up your Silo server's accent colour and falls
 
 The Catppuccin and Tokyo Night variants use the original accent and derive Lumen’s neutral colours from the base colour of each palette.
 
-**Settings → Appearance** also has toggles for **Tint pages with their artwork** (detail pages borrow a colour from the poster) and **Film grain on backdrops** (subtle noise over dark scrims to hide gradient banding).
+**Settings → Appearance** also has toggles for **Tint detail pages from artwork** (matches the page tint to each title's poster) and **Film grain on backdrops** (adds subtle grain to dark backdrops to reduce gradient banding).
 
 ## How seeds work
 

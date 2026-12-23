@@ -1,6 +1,6 @@
 //! People and recommendations below the synopsis and episode picker.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
@@ -171,30 +171,14 @@ pub(super) fn people_paging(item: &Item, cx: &Cx<State>) -> (bool, bool) {
 }
 
 pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
-    if s.is_demo() {
-        s.catalog
-            .home()
-            .into_iter()
-            .flat_map(|row| row.items)
-            .any(|item| {
-                item.id != subject.id
-                    && item.kind == subject.kind
-                    && item.genres.iter().any(|g| subject.genres.contains(g))
-            })
-    } else {
-        s.online
-            .similar
-            .get(&subject.id)
-            .is_some_and(|ids| ids.iter().any(|id| s.catalog.item(id).is_some()))
-    }
+    s.online
+        .similar
+        .get(&subject.id)
+        .is_some_and(|ids| ids.iter().any(|id| s.catalog.item(id).is_some()))
 }
 
 pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
-    let count = if s.is_demo() {
-        if has_similar(s, subject) { 12 } else { 0 }
-    } else {
-        s.online.similar.get(&subject.id).map_or(0, Vec::len)
-    };
+    let count = s.online.similar.get(&subject.id).map_or(0, Vec::len);
     if count == 0 {
         return (false, false);
     }
@@ -256,11 +240,7 @@ pub(super) fn similar(
     theme_fp: u64,
     catalog_seq: u64,
 ) -> Option<El> {
-    let similar_len = if s.is_demo() {
-        0
-    } else {
-        s.online.similar.get(&subject.id)?.len()
-    };
+    let similar_len = s.online.similar.get(&subject.id)?.len();
     let version = (
         theme_fp,
         catalog_seq,
@@ -270,27 +250,12 @@ pub(super) fn similar(
         paging,
     );
     Some(memo("detail-similar", version, || {
-        let items: Vec<_> = if s.is_demo() {
-            let mut seen = HashSet::new();
-            s.catalog
-                .home()
-                .into_iter()
-                .flat_map(|row| row.items)
-                .filter(|item| {
-                    item.id != subject.id
-                        && item.kind == subject.kind
-                        && item.genres.iter().any(|g| subject.genres.contains(g))
-                        && seen.insert(&item.id)
-                })
-                .take(12)
-                .collect()
-        } else {
-            s.online
-                .similar
-                .get(&subject.id)
-                .map(|ids| ids.iter().filter_map(|id| s.catalog.item(id)).collect())
-                .unwrap_or_default()
-        };
+        let items: Vec<_> = s
+            .online
+            .similar
+            .get(&subject.id)
+            .map(|ids| ids.iter().filter_map(|id| s.catalog.item(id)).collect())
+            .unwrap_or_default();
         if items.is_empty() {
             return el();
         }
@@ -307,27 +272,6 @@ pub(super) fn similar(
 }
 
 pub(super) fn open(s: &mut State, id: &str, _name: &str) {
-    #[cfg(any(debug_assertions, test))]
-    if s.is_demo() {
-        let titles = s
-            .catalog
-            .items()
-            .iter()
-            .filter(|item| {
-                item.cast.iter().any(|c| c.person_id == id)
-                    || item.crew.iter().any(|c| c.person_id == id)
-            })
-            .map(|i| i.id.clone())
-            .collect();
-        s.online.people.insert(
-            id.into(),
-            crate::model::Person {
-                name: _name.to_owned(),
-                titles,
-                ..Default::default()
-            },
-        );
-    }
     s.go(Route::Person(id.to_owned()));
 }
 
@@ -343,7 +287,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             .grow(1.)
             .shrink()
             .min_w(0.)
-            .max_w(720.)
+            .max_w(856.)
             .gap(space::S3)
             .child(
                 text(p.name.clone())
