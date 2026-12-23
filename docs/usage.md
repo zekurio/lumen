@@ -101,22 +101,30 @@ In **Settings → Shortcuts**, select a playback letter and press a new one. Cho
 
 ## Local files
 
-| System | Configuration folder | Artwork cache |
-| --- | --- | --- |
-| Windows | `%APPDATA%\lumen` | `%LOCALAPPDATA%\lumen\cache\artwork` |
-| macOS | `~/Library/Application Support/dev.zekurio.Lumen` | `~/Library/Caches/dev.zekurio.Lumen/artwork` |
-| Linux | `~/.config/lumen` | `~/.cache/lumen/artwork` |
+Lumen keeps its settings and themes in one folder.
 
-On Windows, Lumen falls back to `%USERPROFILE%\AppData\Roaming` and `%USERPROFILE%\AppData\Local` if the corresponding AppData variable is missing. On macOS and Linux, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` override the defaults with `$XDG_CONFIG_HOME/lumen` and `$XDG_CACHE_HOME/lumen/artwork`. macOS keeps using an existing `~/.config/lumen` until the Application Support folder exists.
-
-The configuration folder contains the following files.
+| System | Folder |
+| --- | --- |
+| Linux | `~/.config/lumen`, or `$XDG_CONFIG_HOME/lumen` when that is set |
+| macOS | `~/Library/Application Support/dev.zekurio.Lumen` |
+| Windows | `%APPDATA%\lumen`, or `%USERPROFILE%\AppData\Roaming\lumen` when `APPDATA` is missing |
 
 | Path | Contents |
 | --- | --- |
 | `connection.toml` | Server type, server address, stable device ID, sign-out flag, playback preferences, shortcut bindings, language, and locally dismissed notification IDs per server and profile. |
 | `appearance.toml` | Selected theme, preferred light and dark variants, colour mode and any adjustments made in **Settings → Appearance**. |
-| `themes/*.toml` | Custom user themes. See [Themes](themes.md). |
+| `themes/*.toml` | Your own themes. Lumen reloads them while it runs. See [Themes](themes.md). |
 
 Passwords, profile PINs, and refresh tokens are never written to these files. Refresh tokens live in your desktop keyring under `dev.zekurio.Lumen.silo`, scoped to the exact server URL.
 
-The artwork cache holds up to 512 MiB of posters and backdrops. Presigned and token-bearing URLs are never written to disk.
+The artwork cache holds up to 512 MiB of posters and backdrops in the system's cache folder. You can delete it at any time. Lumen never writes presigned or token-bearing URLs to disk.
+
+| System | Artwork cache |
+| --- | --- |
+| Linux | `~/.cache/lumen/artwork` |
+| macOS | `~/Library/Caches/dev.zekurio.Lumen/artwork` |
+| Windows | `%LOCALAPPDATA%\lumen\cache\artwork`, or under `%USERPROFILE%\AppData\Local` when `LOCALAPPDATA` is missing |
+
+On Linux and macOS, `XDG_CACHE_HOME` moves the cache to `$XDG_CACHE_HOME/lumen/artwork`.
+
+On macOS, the first start copies settings and themes from `~/.config/lumen` if the Application Support folder does not exist yet. For this folder, macOS ignores `XDG_CONFIG_HOME`, because an app opened from the Dock would not see it.

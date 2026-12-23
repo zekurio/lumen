@@ -1,4 +1,5 @@
-//! Theme files: TOML in `~/.config/lumen/themes`, read at start and again when they change.
+//! Theme files: TOML in the `themes` folder of [`app_dir`], read at start and again when they
+//! change. `docs/themes.md` describes them for users.
 //!
 //! Each named variant has a mode, four seeds and optional role colours.
 //! A legacy file with one palette at the top level is also accepted.
@@ -20,12 +21,14 @@
 //! not know is an error, so a typo never silently does nothing.
 //!
 //! The Appearance settings live next to the themes folder in `appearance.toml`. That file keeps
-//! a copy of the chosen theme, so a theme edited with the sliders survives a restart.
+//! a copy of the chosen theme, so a theme edited with the sliders survives a restart. A theme
+//! that was not edited follows its file.
 
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use rune::Color;
 use toml::{Table, Value};
@@ -34,7 +37,7 @@ use super::{
     Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef, Variant,
 };
 use super::{Appearance, ThemeChoice};
-use crate::config::{config_dir, theme_files};
+use crate::config::{app_dir, theme_files};
 use crate::i18n::{tr, trf};
 
 /// Why a theme file was not read. The message is one sentence a user can act on.
@@ -396,9 +399,9 @@ fn short(x: f32) -> String {
     }
 }
 
-/// The themes folder inside [`config_dir`].
+/// The themes folder inside [`app_dir`].
 pub fn themes_dir() -> Option<PathBuf> {
-    config_dir().map(|dir| dir.join("themes"))
+    app_dir().map(|dir| dir.join("themes"))
 }
 
 /// The theme files of one folder.
@@ -470,115 +473,149 @@ pub fn load_dir(dir: &Path) -> Loaded {
     loaded
 }
 
-/// What a scan saw of one file.
-type Stamp = (PathBuf, Option<SystemTime>, u64);
-
-fn stamps(dir: &Path) -> Vec<Stamp> {
-    theme_files(dir)
-        .into_iter()
-        .map(|path| {
-            let meta = std::fs::metadata(&path).ok();
-            let modified = meta.as_ref().and_then(|meta| meta.modified().ok());
-            let len = meta.map_or(0, |meta| meta.len());
-            (path, modified, len)
-        })
-        .collect()
+/// What a look at the folder saw of one file. The link target's inode and change time catch
+/// what the rest cannot: files in the Nix store all carry the same modification time, and two
+/// palettes are often the same length.
+#[derive(Clone, Debug, PartialEq)]
+struct Stamp {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    node: (u64, u64, i64, i64),
 }
 
-/// Watches the themes folder by looking at it at most once a second.
+/// The files, and the language their problems are written in. Another one reads them again.
+type Snapshot = (&'static str, Vec<Stamp>);
+
+fn snapshot(dir: &Path) -> Snapshot {
+    let stamps = theme_files(dir)
+        .into_iter()
+        .filter_map(|path| {
+            let meta = std::fs::metadata(&path).ok()?;
+            Some(Stamp {
+                path,
+                modified: meta.modified().ok(),
+                len: meta.len(),
+                #[cfg(unix)]
+                node: {
+                    use std::os::unix::fs::MetadataExt;
+                    (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+                },
+            })
+        })
+        .collect();
+    (crate::i18n::code(), stamps)
+}
+
+/// What a look at the folder found.
+#[derive(Debug, PartialEq)]
+enum Look {
+    Same,
+    /// Something changed since the last look, so a program may still be writing.
+    Settling,
+    Changed(Loaded),
+}
+
+#[derive(Debug)]
+struct Scan {
+    dir: PathBuf,
+    loaded: Snapshot,
+    pending: Option<Snapshot>,
+}
+
+impl Scan {
+    /// Reads the folder once two looks in a row agree. Generators such as matugen empty a file
+    /// before they write it, and half a theme would flash the wrong colours.
+    fn look(&mut self) -> Look {
+        let now = snapshot(&self.dir);
+        if now == self.loaded {
+            self.pending = None;
+            Look::Same
+        } else if self.pending.as_ref() == Some(&now) {
+            self.pending = None;
+            self.loaded = now;
+            Look::Changed(load_dir(&self.dir))
+        } else {
+            self.pending = Some(now);
+            Look::Settling
+        }
+    }
+}
+
+/// Watches the themes folder from a thread of its own, so the Rune thread does no file work and
+/// sleeps until a theme changes. It polls, which also covers links into other folders and a
+/// folder that does not exist yet.
 #[derive(Debug)]
 pub struct Watch {
-    dir: PathBuf,
-    seen: Vec<Stamp>,
-    /// The language the problems were written in. Another one reads the folder again.
-    language: &'static str,
-    last: Option<f64>,
-    background: Option<std::sync::Arc<std::sync::Mutex<Option<Loaded>>>>,
+    scan: Option<Scan>,
+    changed: Arc<Mutex<Option<Loaded>>>,
 }
 
 impl Watch {
-    /// Seconds between two looks at the folder.
-    pub const INTERVAL: f64 = 1.0;
+    /// Between two looks at a quiet folder.
+    const INTERVAL: Duration = Duration::from_millis(500);
+    /// How long a changed folder has to stay the same before Lumen reads it.
+    const SETTLE: Duration = Duration::from_millis(100);
 
-    /// Starts watching `dir` as it is now. Read it with [`load_dir`] alongside.
-    pub fn new(dir: PathBuf) -> Watch {
-        let seen = stamps(&dir);
-        Watch {
-            dir,
-            seen,
-            language: crate::i18n::code(),
-            last: None,
-            background: None,
-        }
+    /// Reads `dir` and remembers what it held. A change from here on is noticed once
+    /// [`Watch::start`] runs.
+    pub fn open(dir: PathBuf) -> (Watch, Loaded) {
+        // Look before reading: a file that changes in between is read twice, not missed.
+        let seen = snapshot(&dir);
+        let loaded = load_dir(&dir);
+        let watch = Watch {
+            scan: Some(Scan {
+                dir,
+                loaded: seen,
+                pending: None,
+            }),
+            changed: Arc::default(),
+        };
+        (watch, loaded)
     }
 
-    /// Moves directory polling onto a background thread so the UI thread does zero
-    /// filesystem I/O and stays completely asleep at rest until a file actually changes.
-    pub fn start_background(&mut self, wake: rune::Waker) {
-        if self.background.is_some() {
+    /// Starts the thread. `wake` runs after each change, for [`Watch::take`] to pick up.
+    pub fn start(&mut self, wake: impl Fn() + Send + 'static) {
+        let Some(mut scan) = self.scan.take() else {
             return;
-        }
-        let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-        let dir = self.dir.clone();
-        let mut seen = (self.language, self.seen.clone());
-        let out = slot.clone();
+        };
+        let changed = Arc::downgrade(&self.changed);
         std::thread::spawn(move || {
+            let mut wait = Self::INTERVAL;
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                let next = (crate::i18n::code(), stamps(&dir));
-                if next != seen {
-                    seen = next;
-                    let loaded = load_dir(&dir);
-                    *out.lock().unwrap() = Some(loaded);
-                    wake();
+                std::thread::sleep(wait);
+                let Some(changed) = changed.upgrade() else {
+                    return;
+                };
+                wait = Self::INTERVAL;
+                match scan.look() {
+                    Look::Same => {}
+                    Look::Settling => wait = Self::SETTLE,
+                    Look::Changed(loaded) => {
+                        *changed.lock().unwrap() = Some(loaded);
+                        wake();
+                    }
                 }
             }
         });
-        self.background = Some(slot);
     }
 
-    /// True once polling has been moved onto a background thread.
-    pub fn is_background(&self) -> bool {
-        self.background.is_some()
-    }
-
-    /// When the next look is due, on the same clock as `now` in [`Watch::poll`].
-    pub fn due(&self) -> f64 {
-        self.last.map_or(0.0, |last| last + Self::INTERVAL)
-    }
-
-    /// The folder read again when a file came, went or changed since the last look. `now` is
-    /// seconds on a monotonic clock.
-    pub fn poll(&mut self, now: f64) -> Option<Loaded> {
-        if let Some(slot) = &self.background {
-            return slot.lock().unwrap().take();
-        }
-        if self
-            .last
-            .is_some_and(|last| now - last < Self::INTERVAL && now >= last)
-        {
-            return None;
-        }
-        self.last = Some(now);
-        let seen = stamps(&self.dir);
-        let language = crate::i18n::code();
-        if seen == self.seen && language == self.language {
-            return None;
-        }
-        self.seen = seen;
-        self.language = language;
-        Some(load_dir(&self.dir))
+    /// The folder as it is now, when it changed since the last call.
+    pub fn take(&self) -> Option<Loaded> {
+        self.changed.lock().unwrap().take()
     }
 }
 
 /// `appearance.toml`, next to the themes folder.
 pub fn appearance_path() -> Option<PathBuf> {
-    config_dir().map(|dir| dir.join("appearance.toml"))
+    app_dir().map(|dir| dir.join("appearance.toml"))
 }
 
-/// The saved Appearance settings. `themes` are the themes Lumen knows. The copy of the theme in
-/// the file wins, so edits made with the sliders survive; the theme of that name stands in when
-/// the copy is missing or broken. None when the file is missing or is not TOML. A key with a
+/// The saved Appearance settings. `themes` are the themes Lumen knows. A theme the user did not
+/// edit is read from there, because its file may have changed while Lumen was closed. Edits made
+/// with the sliders have a name of their own and come from the copy in the file, as does a theme
+/// whose file is missing or broken. None when the file is missing or is not TOML. A key with a
 /// bad value keeps its default.
 pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
     let source = std::fs::read_to_string(path).ok()?;
@@ -597,11 +634,6 @@ pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
         appearance.grain = on;
     }
     if let Some(Value::Table(theme)) = table.get("theme") {
-        let named = theme.get("name").and_then(Value::as_str).and_then(|name| {
-            themes
-                .iter()
-                .find(|def| def.name.eq_ignore_ascii_case(name.trim()))
-        });
         // Old appearances kept one palette under a standalone preset name.
         if !theme.contains_key("variants")
             && let Some((family, variant)) = theme
@@ -613,17 +645,13 @@ pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
         {
             appearance.primary.theme = def.clone();
             appearance.variants[v.dark() as usize] = v.name.clone();
-        } else {
-            match (parse_table(theme), named) {
-                (Ok(def), _) => appearance.primary.theme = def,
-                (Err(_), Some(def)) => appearance.primary.theme = def.clone(),
-                (Err(_), None) => {}
-            }
+        } else if let Some(def) = saved_theme(theme, themes) {
+            appearance.primary.theme = def;
         }
     }
     appearance.primary.base = table.get("base").and_then(Value::as_str).map(str::to_owned);
     if let Some(Value::Table(light)) = table.get("light_theme")
-        && let Ok(theme) = parse_table(light)
+        && let Some(theme) = saved_theme(light, themes)
     {
         appearance.light_override = Some(ThemeChoice {
             theme,
@@ -639,6 +667,20 @@ pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
         }
     }
     Some(appearance)
+}
+
+/// The theme behind the copy in `appearance.toml`: the listed one of that name, else the copy.
+fn saved_theme(copy: &Table, themes: &[ThemeDef]) -> Option<ThemeDef> {
+    let name = copy
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    themes
+        .iter()
+        .find(|def| def.name.eq_ignore_ascii_case(name))
+        .cloned()
+        .or_else(|| parse_table(copy).ok())
 }
 
 /// Saves the Appearance settings. Writes a temporary file and renames it over the old one, so a
@@ -1140,44 +1182,171 @@ depth = 0.150
         );
     }
 
+    /// Looks until the folder settles, as the thread does.
+    fn settle(scan: &mut Scan) -> Loaded {
+        assert_eq!(scan.look(), Look::Settling);
+        match scan.look() {
+            Look::Changed(loaded) => loaded,
+            look => panic!("{look:?}"),
+        }
+    }
+
     #[test]
     fn watch_notices_changes_and_stays_quiet_otherwise() {
         let dir = TempDir::new("watch");
         std::fs::write(dir.0.join("a.toml"), "name = \"A\"").unwrap();
-        let mut watch = Watch::new(dir.0.clone());
-        assert_eq!(watch.poll(0.0), None, "nothing changed since new");
-        assert_eq!(watch.due(), 1.0);
+        let (watch, loaded) = Watch::open(dir.0.clone());
+        assert_eq!(loaded.themes.len(), 1);
+        let mut scan = watch.scan.unwrap();
+        assert_eq!(scan.look(), Look::Same, "nothing changed since open");
 
         std::fs::write(dir.0.join("b.toml"), "name = \"B\"").unwrap();
-        assert_eq!(watch.poll(0.5), None, "too soon to look");
-        let loaded = watch.poll(1.0).expect("a new file");
-        assert_eq!(loaded.themes.len(), 2);
-        assert_eq!(watch.poll(2.0), None);
-        assert_eq!(watch.poll(3.0), None);
+        assert_eq!(settle(&mut scan).themes.len(), 2);
+        assert_eq!(scan.look(), Look::Same);
 
         std::fs::write(dir.0.join("b.toml"), "name = \"Bee\"\ndepth = 0.1").unwrap();
-        let loaded = watch.poll(4.0).expect("an edit");
-        assert_eq!(loaded.themes[1].name, "Bee");
-        assert_eq!(watch.poll(5.0), None);
+        assert_eq!(settle(&mut scan).themes[1].name, "Bee");
 
         std::fs::write(dir.0.join("notes.txt"), "not a theme").unwrap();
-        assert_eq!(watch.poll(6.0), None, "other files do not count");
+        assert_eq!(scan.look(), Look::Same, "other files do not count");
 
         std::fs::remove_file(dir.0.join("a.toml")).unwrap();
-        let loaded = watch.poll(7.0).expect("a deletion");
-        assert_eq!(loaded.themes.len(), 1);
-        assert_eq!(watch.poll(8.0), None);
+        assert_eq!(settle(&mut scan).themes.len(), 1);
 
         std::fs::write(dir.0.join("c.toml"), "name = \"Cee\"\ndepth = 4").unwrap();
-        let english = watch.poll(8.0 + Watch::INTERVAL).expect("a broken file");
+        let english = settle(&mut scan);
         crate::i18n::set("de");
-        let german = watch.poll(10.0).expect("another language");
+        let german = settle(&mut scan);
         assert_ne!(english.problems[0].message, german.problems[0].message);
-        assert_eq!(watch.poll(11.0), None);
+        assert_eq!(scan.look(), Look::Same);
 
         std::fs::remove_dir_all(&dir.0).unwrap();
-        assert_eq!(watch.poll(12.0), Some(Loaded::default()), "the folder went");
-        assert_eq!(watch.poll(13.0), None);
+        assert_eq!(settle(&mut scan), Loaded::default(), "the folder went");
+        assert_eq!(scan.look(), Look::Same);
+    }
+
+    /// matugen empties its output file and then writes it.
+    #[test]
+    fn a_file_caught_half_written_is_not_read() {
+        let dir = TempDir::new("torn");
+        let path = dir.0.join("matugen.toml");
+        std::fs::write(&path, "name = \"M\"\naccent = \"#112233\"").unwrap();
+        let mut scan = Watch::open(dir.0.clone()).0.scan.unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(scan.look(), Look::Settling);
+        std::fs::write(&path, "name = \"M\"\naccent = \"#445566\"").unwrap();
+        let loaded = settle(&mut scan);
+        assert_eq!(loaded.problems, []);
+        assert_eq!(
+            loaded.themes[0].variants[0].seeds.accent,
+            Accent::Fixed(rune::hex("#445566").unwrap())
+        );
+    }
+
+    /// Home Manager links to the Nix store, where every file has the same modification time.
+    #[cfg(unix)]
+    #[test]
+    fn watch_follows_a_link_to_a_file_with_the_same_time_and_length() {
+        let root = TempDir::new("links");
+        let dir = root.0.join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        for (name, accent) in [("old", "#112233"), ("new", "#445566")] {
+            let path = root.0.join(name);
+            std::fs::write(&path, format!("name = \"M\"\naccent = \"{accent}\"")).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        }
+        let link = dir.join("matugen.toml");
+        std::os::unix::fs::symlink(root.0.join("old"), &link).unwrap();
+        let mut scan = Watch::open(dir).0.scan.unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(root.0.join("new"), &link).unwrap();
+        assert_eq!(
+            settle(&mut scan).themes[0].variants[0].seeds.accent,
+            Accent::Fixed(rune::hex("#445566").unwrap())
+        );
+    }
+
+    #[test]
+    fn the_thread_hands_over_changes_and_wakes_the_window() {
+        let dir = TempDir::new("thread");
+        let (mut watch, _) = Watch::open(dir.0.join("themes"));
+        // Written before the thread starts, into a folder that did not exist yet.
+        std::fs::create_dir(dir.0.join("themes")).unwrap();
+        std::fs::write(dir.0.join("themes/a.toml"), "name = \"A\"").unwrap();
+        let (woke, wait) = std::sync::mpsc::channel();
+        watch.start(move || {
+            let _ = woke.send(());
+        });
+        wait.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert_eq!(watch.take().unwrap().themes[0].name, "A");
+        assert_eq!(watch.take(), None);
+    }
+
+    #[test]
+    fn a_theme_regenerated_while_lumen_was_closed_is_current_at_the_next_start() {
+        let dir = TempDir::new("closed");
+        let path = dir.0.join("appearance.toml");
+        let read =
+            |accent: &str| parse(&format!("name = \"Matugen\"\naccent = \"{accent}\"")).unwrap();
+        let (old, new) = (read("#112233"), read("#445566"));
+        let mut edited = old.clone();
+        edited.name = super::super::OWN_THEME.to_owned();
+        let mut a = Appearance {
+            primary: ThemeChoice::new(old.clone()),
+            light_override: Some(ThemeChoice::new(old.clone())),
+            ..Appearance::default()
+        };
+        save_appearance(&path, &a).unwrap();
+        let back = load_appearance(&path, std::slice::from_ref(&new)).unwrap();
+        assert!(same(&back.primary.theme, &new));
+        assert!(same(&back.light_override.unwrap().theme, &new));
+        let back = load_appearance(&path, &[]).unwrap();
+        assert!(same(&back.primary.theme, &old), "the file is gone");
+
+        // Edits made with the sliders stay.
+        a.primary = ThemeChoice {
+            theme: edited.clone(),
+            base: Some(old.name.clone()),
+        };
+        save_appearance(&path, &a).unwrap();
+        let back = load_appearance(&path, std::slice::from_ref(&new)).unwrap();
+        assert!(same(&back.primary.theme, &edited));
+    }
+
+    /// The template in assets/themes, filled in as matugen would.
+    #[test]
+    fn the_matugen_template_is_a_theme() {
+        let template = include_str!("../../assets/themes/matugen.toml");
+        let mut source = String::new();
+        let mut rest = template;
+        while let Some((before, after)) = rest.split_once("{{") {
+            let (name, after) = after.split_once("}}").expect("a closed expression");
+            let mut parts = name.trim().split('.');
+            assert_eq!(parts.next(), Some("colors"), "{name}");
+            assert!(parts.next().is_some_and(|role| !role.is_empty()), "{name}");
+            let mode = parts.next();
+            assert!(matches!(mode, Some("light" | "dark")), "{name}");
+            assert_eq!(parts.next(), Some("hex"), "{name}");
+            source.push_str(before);
+            source.push_str("#445e91");
+            rest = after;
+        }
+        source.push_str(rest);
+        let def = parse(&source).unwrap();
+        let dark: Vec<_> = def.variants.iter().map(Variant::dark).collect();
+        assert_eq!(dark, [false, true]);
+        for (variant, mode) in template
+            .split("[[variants]]")
+            .skip(1)
+            .zip(["light", "dark"])
+        {
+            let other = if mode == "light" { ".dark." } else { ".light." };
+            assert!(
+                !variant.contains(other),
+                "{mode} only takes its own colours"
+            );
+        }
     }
 
     #[test]

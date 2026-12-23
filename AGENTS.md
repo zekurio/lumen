@@ -39,7 +39,7 @@ Build conventions:
 
 ## Module map
 
-See the [workspace boundaries](docs/architecture.md) for dependency direction and ownership. [config.rs](src/config.rs) resolves platform paths and imports preferences. [appearance.rs](src/theme/appearance.rs) owns theme selection.
+See the [workspace boundaries](docs/architecture.md) for dependency direction and ownership. [config.rs](src/config.rs) resolves the one folder for settings and themes, and imports preferences. Put new files the user would want to keep there through `app_dir`. Files Lumen can fetch again go to the system's cache folder, as in [artwork.rs](src/artwork.rs). [appearance.rs](src/theme/appearance.rs) owns theme selection.
 
 | File | Responsibility |
 | --- | --- |
@@ -65,7 +65,7 @@ See the [workspace boundaries](docs/architecture.md) for dependency direction an
 | [src/ui/screens.rs](src/ui/screens.rs) | One module per page: `start`, `signin`, `home`, `library`, `detail`, `watch` and `settings`. `gallery` holds the debug pages that show the kit. |
 | [src/ui/font.rs](src/ui/font.rs), [icons.rs](src/ui/icons.rs) | The type roles and the icon set. |
 | [src/ui/picture.rs](src/ui/picture.rs), [art.rs](src/ui/art.rs) | Remote artwork, seeded fallback pictures, scrims and film grain. |
-| [assets/](assets) | Sofia Sans in three widths, the welcome seascape and the app icon. The binary embeds the fonts, the artwork and the 256 pixel icon. |
+| [assets/](assets) | Sofia Sans in three widths, the welcome seascape, the app icon and the matugen template. The binary embeds the fonts, the artwork and the 256 pixel icon. |
 
 `design/` holds the design boards the interface follows. `design/kit.css` is the spec the components cite. Git ignores the folder, so a fresh clone does not have it.
 
@@ -83,7 +83,9 @@ See the [workspace boundaries](docs/architecture.md) for dependency direction an
 
 A theme is four seeds: the accent, the hue the greys lean towards, how much of that hue they carry, and how dark the window is. `theme::derive` turns them into every role. The default theme, Server, takes the server's accent colour and falls back to Weizen without one.
 
-- Theme files are TOML in `$XDG_CONFIG_HOME/lumen/themes`, or `~/.config/lumen/themes`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format. Lumen looks at the folder once a second and applies a changed file at once.
+- Theme files are TOML in the `themes` folder of `config::app_dir`. The head of [src/theme/file.rs](src/theme/file.rs) documents the format and [docs/themes.md](docs/themes.md) the setup. `Watch` looks at the folder twice a second from its own thread and reads it once a change has settled, since matugen empties a file before writing it.
+- A theme the user did not edit always comes from its file, also at start. Only edits made with the sliders come from the copy in `appearance.toml`.
+- [assets/themes/matugen.toml](assets/themes/matugen.toml) is the matugen template. A test fills it in and parses it.
 - The Appearance settings save to `appearance.toml` next to that folder.
 - A hero, the header over it and Home's first shelf take their colours from `Theme::hero`. In a dark theme that is the night palette. In a light theme it is the page's own, so the picture fades into the page and the words on it are dark. Pass `.on_art(t.dark)` to the kit's controls there. Tiles, the player and sign-in stay night in every theme.
 - Views take colours from the `Theme` they are handed and sizes from `theme::tok`. Do not write a colour or a radius into a view.

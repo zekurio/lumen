@@ -67,7 +67,7 @@ nix run github:zekurio/lumen -- --server https://media.example.org
 
 ### Windows and macOS previews
 
-On Windows `x86_64`, run the `-setup.exe` installer from Releases. It installs per user under `%LOCALAPPDATA%\Programs\Lumen`, adds a Start Menu entry, and needs the Microsoft Visual C++ 2015-2022 Redistributable x64. Uninstalling from Windows Settings removes the app and keeps your [settings and cache folders](docs/usage.md#local-files).
+On Windows `x86_64`, run the `-setup.exe` installer from Releases. It installs per user under `%LOCALAPPDATA%\Programs\Lumen`, adds a Start Menu entry, and needs the Microsoft Visual C++ 2015-2022 Redistributable x64. Uninstalling from Windows Settings removes the app and keeps your [settings, themes and cache](docs/usage.md#local-files).
 
 Apple Silicon macOS preview builds are also on Releases. Track remaining platform work in [#1](https://github.com/zekurio/lumen/issues/1) and [#2](https://github.com/zekurio/lumen/issues/2).
 
@@ -77,7 +77,7 @@ Apple Silicon macOS preview builds are also on Releases. Track remaining platfor
 - Browse home shelves in your profile's order, filter libraries by genre or year, flip between grid and list views, and search across libraries with `Ctrl+K`, or `⌘K` on macOS. Detail pages handle version switching, watchlists, cast and crew, and episodes.
 - Silo picks direct play, remuxing, or transcoding from the capabilities Lumen reports. In the player, you can switch quality, audio, and subtitles, scrub with trickplay thumbnails, search configured subtitle providers and save tracks back to Silo, and skip intros or credits.
 - [Host or join a Watch Party](docs/usage.md#watch-parties) with a room code or invitation. Pick a title together, vote on suggestions and watch in sync.
-- Customise colours in Settings → Appearance. By default Lumen follows your server's accent colour, or you can pick presets, pair separate light and dark variants, tweak OKLCH seeds, and load custom TOML files from your themes folder. See [docs/themes.md](docs/themes.md).
+- Customise colours in Settings → Appearance. By default Lumen follows your server's accent colour, or you can pick presets, pair separate light and dark variants, tweak OKLCH seeds, and load custom TOML files from your themes folder. Lumen reloads them as they change, so it can follow your wallpaper with [matugen](docs/themes.md#colours-from-your-wallpaper-with-matugen). See [docs/themes.md](docs/themes.md).
 
 On Linux and macOS, the GPU decodes and draws video in up to 4K. HDR10, HLG and Dolby Vision show in HDR on Linux when a Wayland compositor supports it, and are tone-mapped otherwise. On macOS they are always tone-mapped for now. Dolby Vision profile 5 needs an FFmpeg with the `libplacebo` filter, which the Nix package and the macOS app include. On Windows, and without a suitable GPU driver, video is still capped at 1920×1080 SDR.
 
@@ -88,7 +88,7 @@ See the [User guide](docs/usage.md) for sign-in steps, keyboard shortcuts, and c
 | Doc | Contents |
 | --- | --- |
 | [User guide](docs/usage.md) | Sign-in, browsing, playback controls, shortcuts, and local files |
-| [Themes](docs/themes.md) | Built-in presets, OKLCH seeds, and custom TOML files |
+| [Themes](docs/themes.md) | Built-in presets, OKLCH seeds, custom TOML files, live reload, and matugen |
 | [Contributing](CONTRIBUTING.md) | Nix dev shell, headless renders, checks, CI, and live smoke tests |
 | [Releasing](docs/releasing.md) | Release workflow, `changelog:*` labels, packaging, and signing |
 | [Security](SECURITY.md) | Private vulnerability reporting |

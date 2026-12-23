@@ -13,7 +13,7 @@ cargo run --locked
 
 If you use direnv, run `direnv allow` to load [.envrc](.envrc).
 
-A normal run reads your saved connection and theme files from `~/.config/lumen`. To inspect UI layouts without connecting to a server or touching your saved config, use the headless debug scenes below (`--scene`).
+A normal run reads your saved connection and theme files from [Lumen's folder](docs/usage.md#local-files), `~/.config/lumen` on Linux. To inspect UI layouts without connecting to a server or touching your saved config, use the headless debug scenes below (`--scene`).
 
 For a release build with the desktop entry and icons, run `nix build` and launch `./result/bin/lumen`, or run `nix run .`. Because Nix flakes only see files tracked by git, run `git add` on new files before `nix build` or `nix flake check`.
 
