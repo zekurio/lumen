@@ -366,30 +366,3 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
         dismiss,
     )
 }
-
-#[cfg(any(debug_assertions, test))]
-pub(super) fn example(s: &mut State) {
-    s.screens.subtitles.available = Some(true);
-    open(s);
-    let rows = [
-        "The Breakwater",
-        "The Breakwater · Extended edition",
-        "The Breakwater · Festival cut",
-    ];
-    let results = rows
-        .iter()
-        .enumerate()
-        .map(|(i, release)| {
-            serde_json::from_value(serde_json::json!({
-                "id": i.to_string(), "provider": "Sample", "language": "en",
-                "format": "srt", "release_name": release, "score": 1.0,
-                "hearing_impaired": i == 1
-            }))
-            .unwrap()
-        })
-        .collect();
-    s.screens.subtitles.results = Some(SearchResults {
-        results,
-        warnings: Vec::new(),
-    });
-}

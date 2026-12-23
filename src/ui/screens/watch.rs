@@ -1,19 +1,12 @@
 //! The player page: the picture with the controls over it.
-//!
-//! Live routes display libmpv frames and time samples. Only the sample
-//! catalogue uses the stand-in clock and still artwork.
 
 use crate::model::ItemText;
 use std::borrow::Cow;
 use std::cell::Cell;
-#[cfg(any(debug_assertions, test))]
-use std::time::Duration;
 
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, PointerEvent, Tx, col, el, row, text};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::Scene;
-use crate::app::{Route, SettingsPane, State};
+use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::model::Item;
 use crate::theme::{
@@ -31,24 +24,14 @@ use crate::ui::{font, icons, shell};
 mod live;
 pub(super) use live::{retire, retire_finished};
 mod session;
-#[cfg(any(debug_assertions, test))]
-mod standin;
 mod subtitles;
 pub(crate) use subtitles::Finder;
-#[cfg(test)]
-mod tests;
-
-#[cfg(any(debug_assertions, test))]
-pub use standin::StandIn;
 
 /// The band at the top of the window that moves the window, as tall as the top bar's row of
 /// controls.
 const TOP_BAND: f32 = 72.0;
 /// The control bar's inset from the window's edges, as the kit draws it.
 const BAR_INSET: f32 = 16.0;
-/// How often the stand-in clock steps while playing.
-#[cfg(any(debug_assertions, test))]
-const TICK: Duration = Duration::from_millis(250);
 fn interval(s: &State, forward: bool) -> f64 {
     let prefs = &s.connection.playback;
     if forward {
@@ -92,8 +75,6 @@ pub struct Screen {
     pub fullscreen: Cell<bool>,
     /// Last `cx.is_full_screen()` value reported by Rune, used to detect OS-driven changes.
     os_fullscreen: Cell<bool>,
-    #[cfg(any(debug_assertions, test))]
-    pub clock: StandIn,
     pub skipped_intro: bool,
     picture_height: f32,
 }
@@ -114,8 +95,6 @@ impl Default for Screen {
             over_controls: false,
             fullscreen: Cell::new(false),
             os_fullscreen: Cell::new(false),
-            #[cfg(any(debug_assertions, test))]
-            clock: StandIn::default(),
             skipped_intro: false,
             picture_height: 0.,
         }
@@ -123,18 +102,6 @@ impl Default for Screen {
 }
 
 impl Screen {
-    /// True while a debug scene holds its stand-in clock still.
-    #[cfg(any(debug_assertions, test))]
-    fn clock_held(&self) -> bool {
-        self.clock.held
-    }
-
-    #[cfg(not(any(debug_assertions, test)))]
-    #[inline(always)]
-    fn clock_held(&self) -> bool {
-        false
-    }
-
     /// A fresh state for `item`, playing from its resume point with its default tracks. The
     /// volume, mute and speed carry over from what played before.
     fn for_item(&self, item: &Item) -> Screen {
@@ -153,8 +120,6 @@ impl Screen {
             over_controls: false,
             fullscreen: self.fullscreen.clone(),
             os_fullscreen: self.os_fullscreen.clone(),
-            #[cfg(any(debug_assertions, test))]
-            clock: StandIn::default(),
             skipped_intro: false,
             picture_height: self.picture_height,
         }
@@ -197,33 +162,6 @@ fn screen_for<'a>(s: &'a State, item: &Item) -> Cow<'a, Screen> {
     }
 }
 
-/// Loads the routed item into the page's state when it is not there yet. True when it did.
-#[cfg(any(debug_assertions, test))]
-fn ensure(s: &mut State, now: f64) -> bool {
-    if !s.is_demo() {
-        return false;
-    }
-    let Some(id) = routed(s) else {
-        return false;
-    };
-    if s.screens.watch.id.as_deref() == Some(id) {
-        return false;
-    }
-    let Some(item) = session::playable(&s.catalog, id) else {
-        return false;
-    };
-    let mut fresh = s.screens.watch.for_item(item);
-    fresh.last_activity = now;
-    s.screens.watch = fresh;
-    true
-}
-
-#[cfg(not(any(debug_assertions, test)))]
-#[inline(always)]
-fn ensure(_s: &mut State, _now: f64) -> bool {
-    false
-}
-
 /// The kit's [`Playback`] for an item and the page's state.
 fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
     let version = session::version(item);
@@ -236,7 +174,7 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
             return Some(picture);
         }
         let thumbnail = &file.chapter_at(at as f32)?.thumbnail;
-        (s.is_demo() || thumbnail.remote.is_some()).then(|| s.still(thumbnail))
+        thumbnail.remote.is_some().then(|| s.still(thumbnail))
     });
     let now = s.catalog.now;
     let info = s.player.as_ref().and_then(|p| p.info.as_ref());
@@ -280,31 +218,18 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let insets = cx.chrome_insets();
     let full = cx.is_full_screen();
     s.screens.watch.sync_fullscreen(full);
-    if !s.is_demo()
-        && s.client.is_some()
+    if s.client.is_some()
         && let Some(pending) = live::pending(s, t, cx, w, h)
     {
         return pending;
     }
-    let Some(item) = routed(s).and_then(|id| {
-        if s.is_demo() {
-            session::playable(&s.catalog, id)
-        } else {
-            s.catalog.item(id)
-        }
-    }) else {
+    let Some(item) = routed(s).and_then(|id| s.catalog.item(id)) else {
         return unknown(t, cx, w, h);
     };
     let screen = screen_for(s, item);
     let p = playback(s, item, &screen, full);
     let c = &screen.chrome;
     let on = on_action(act);
-    let badges: Vec<&str> = s
-        .catalog
-        .badges(item)
-        .into_iter()
-        .map(|b| b.label())
-        .collect();
     let top_band = TOP_BAND + insets.top;
     let mut root = el()
         .key("watch")
@@ -346,10 +271,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .on_double_press(|s: &mut State, tx: &mut Tx| act(s, Action::Fullscreen, tx)),
         )
         .child(player::chrome_with_insets(t, &p, c, w, h, insets, &on).absolute(0.0, 0.0))
-        .child(fade(
-            corner(t, cx, if s.is_demo() { &badges } else { &[] }, w),
-            c.visible,
-        ));
+        .child(fade(corner(t, cx, &[], w), c.visible));
     if s.screens.party.active && c.visible {
         root = root.child(super::party::player_button(s, t).absolute(space::S4, top_band));
     }
@@ -473,50 +395,20 @@ fn pointer_moved(s: &mut State, y: f32, top_band: f32, h: f32, tx: &mut Tx) {
     activity(s, tx);
 }
 
-/// A key or the pointer moved: the controls show and the hide timer starts again. A held
-/// clock starts.
+/// A key or the pointer moved: the controls show and the hide timer starts again.
 fn activity(s: &mut State, tx: &mut Tx) {
     let now = tx.clock();
-    let is_demo = s.is_demo();
     let w = &mut s.screens.watch;
-    #[cfg(any(debug_assertions, test))]
-    {
-        w.clock.held = false;
-    }
     w.last_activity = now;
     w.chrome.visible = true;
     tx.wake_at(now + HIDE_AFTER.as_secs_f64());
-    #[cfg(any(debug_assertions, test))]
-    if is_demo && !w.paused {
-        tx.wake_after(TICK);
-    }
-    #[cfg(not(any(debug_assertions, test)))]
-    let _ = is_demo;
 }
-
-/// Moves the stand-in clock up to now, so a change of play state or position starts from
-/// where playback is.
-#[cfg(any(debug_assertions, test))]
-fn sync(s: &mut State, now: f64) {
-    if !s.is_demo() {
-        return;
-    }
-    let w = &mut s.screens.watch;
-    w.clock.step(now, &mut w.position, !w.paused, w.speed);
-}
-
-#[cfg(not(any(debug_assertions, test)))]
-#[inline(always)]
-fn sync(_s: &mut State, _now: f64) {}
 
 /// Carries out what the controls report.
 fn act(s: &mut State, action: Action, tx: &mut Tx) {
-    let now = tx.clock();
-    ensure(s, now);
     let Some(id) = s.screens.watch.id.clone() else {
         return;
     };
-    sync(s, now);
     activity(s, tx);
     if s.screens.watch.chrome.apply(&action) {
         return;
@@ -552,18 +444,8 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
             tx.set_full_screen(next);
         }
         Action::PictureInPicture => s.toasts.push(Toast::new(tr("watch.no_pip")), tx),
-        Action::SubtitleSearch if !s.is_demo() => subtitles::open(s),
-        Action::SubtitleSearch => s
-            .toasts
-            .push(Toast::new(tr("watch.no_subtitle_search")), tx),
-        Action::SubtitleSettings if !s.is_demo() => {
-            s.screens.watch.chrome.open = Some(Panel::SubtitleSize)
-        }
-        Action::SubtitleSettings => {
-            s.screens.watch.paused = true;
-            session::record(&mut s.catalog, &id, s.screens.watch.position);
-            s.go(Route::Settings(SettingsPane::Subtitles));
-        }
+        Action::SubtitleSearch => subtitles::open(s),
+        Action::SubtitleSettings => s.screens.watch.chrome.open = Some(Panel::SubtitleSize),
         _ => apply(s, &id, &action, tx),
     }
 }
@@ -581,10 +463,7 @@ fn apply(s: &mut State, id: &str, action: &Action, tx: &mut Tx) {
     if super::party::control(s, action, &p, tx) {
         return;
     }
-    if !s.is_demo() {
-        live::send(s, action, &p);
-    }
-    let is_demo = s.is_demo();
+    live::send(s, action, &p);
     let w = &mut s.screens.watch;
     w.position = p.position;
     w.paused = p.paused;
@@ -593,31 +472,17 @@ fn apply(s: &mut State, id: &str, action: &Action, tx: &mut Tx) {
     if !s.screens.party.active {
         w.speed = p.speed;
     }
-    if is_demo {
-        w.subtitle = p.subtitle;
-        w.audio = p.audio_track;
-    }
 }
 
 /// Opens another episode in place of this one. The history stays as it was, so going back
 /// still returns to the page the player was opened from.
-fn switch(s: &mut State, to: String, tx: &mut Tx) {
-    if let Some(id) = s.screens.watch.id.take()
-        && s.is_demo()
-    {
-        session::record(&mut s.catalog, &id, s.screens.watch.position);
-    }
+fn switch(s: &mut State, to: String, _tx: &mut Tx) {
+    s.screens.watch.id = None;
     s.menus.close();
     s.route = Route::Player(to);
-    ensure(s, tx.clock());
-    #[cfg(any(debug_assertions, test))]
-    if s.is_demo() {
-        tx.wake_after(TICK);
-    }
 }
 
-/// Closes the player: writes where playback stopped and returns to where it came from, or to
-/// Home.
+/// Closes the player: returns to where it came from, or to Home.
 fn leave(s: &mut State, tx: &mut Tx) {
     leave_for_route(s, tx);
     s.back_or_home();
@@ -630,12 +495,7 @@ fn leave(s: &mut State, tx: &mut Tx) {
 /// menu bar) without changing `s.route` or `s.history`.
 pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
     tx.instant();
-    if let Some(id) = s.screens.watch.id.take()
-        && s.is_demo()
-    {
-        sync(s, tx.clock());
-        session::record(&mut s.catalog, &id, s.screens.watch.position);
-    }
+    s.screens.watch.id = None;
     s.screens.watch.chrome = Chrome::default();
     if s.screens.watch.take_fullscreen() {
         tx.set_full_screen(false);
@@ -671,11 +531,7 @@ fn format_track(label: &str, detail: &str, fallback_index: usize) -> String {
 /// Current playback metadata for the native menu bar, or `None` when not on the player route.
 pub(crate) fn menu_info(s: &State) -> Option<MenuInfo> {
     let id = routed(s)?;
-    let item = if s.is_demo() {
-        session::playable(&s.catalog, id)
-    } else {
-        s.catalog.item(id)
-    }?;
+    let item = s.catalog.item(id)?;
     let w = screen_for(s, item);
     let version = session::version(item);
     let (previous, next) = session::neighbours(&s.catalog, item);
@@ -753,8 +609,6 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if crate::ui::kit::controls::kbd::is_fullscreen_chord(key) {
-        let now = tx.clock();
-        ensure(s, now);
         if s.screens.watch.id.is_some() && !s.player.as_ref().is_some_and(|p| p.error.is_some()) {
             act(s, Action::Fullscreen, tx);
             return true;
@@ -764,8 +618,6 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.mods.cmd || key.mods.ctrl || key.mods.alt || key.mods.logo {
         return false;
     }
-    let now = tx.clock();
-    ensure(s, now);
     if s.screens.watch.id.is_none() || s.player.as_ref().is_some_and(|p| p.error.is_some()) {
         if key.key == Key::Escape {
             leave(s, tx);
@@ -852,41 +704,18 @@ fn step_speed(speed: f32, by: i32) -> Action {
     Action::SetSpeed(SPEEDS[to])
 }
 
-/// Consume player updates or step the sample clock, then manage idle controls.
+/// Consume player updates and manage idle controls.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if routed(s).is_none() {
         return false;
     }
-    let mut changed = if s.is_demo() {
-        ensure(s, now)
-    } else {
-        live::poll(s, now, tx)
-    };
-    let Some(id) = s.screens.watch.id.clone() else {
+    let mut changed = live::poll(s, now, tx);
+    if s.screens.watch.id.is_none() {
         return changed;
-    };
-    #[cfg(any(debug_assertions, test))]
-    {
-        let length = s.catalog.item(&id).map_or(0.0, session::duration);
-        let is_demo = s.is_demo();
-        let w = &mut s.screens.watch;
-        let playing = !w.paused;
-        if is_demo {
-            changed |= w.clock.step(now, &mut w.position, playing, w.speed) > 0.0;
-        }
-        if is_demo && playing && !w.clock.held && w.position >= length {
-            finish(s, &id, tx);
-            return true;
-        }
-        if playing && is_demo {
-            tx.wake_after(TICK);
-        }
     }
-    #[cfg(not(any(debug_assertions, test)))]
-    let _ = &id;
     let w = &mut s.screens.watch;
     let playing = !w.paused;
-    if w.chrome.visible && !w.clock_held() {
+    if w.chrome.visible {
         let idle = now - w.last_activity;
         let rest = Playback {
             paused: w.paused,
@@ -918,129 +747,3 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed
 }
-
-/// A scene's state: the item loaded at a fixed position, the clock held until the first
-/// input so renders do not drift.
-#[cfg(any(debug_assertions, test))]
-fn scene(s: &mut State, id: &str, position: f64, paused: bool, chrome: Chrome) {
-    *s = State::demo();
-    s.go(Route::Player(id.to_owned()));
-    let Some(item) = session::playable(&s.catalog, id) else {
-        return;
-    };
-    let mut w = Screen::default().for_item(item);
-    w.position = position;
-    w.paused = paused;
-    w.chrome = chrome;
-    w.volume = 0.7;
-    w.clock.held = true;
-    s.screens.watch = w;
-}
-
-#[cfg(any(debug_assertions, test))]
-fn open(panel: Panel) -> Chrome {
-    Chrome {
-        open: Some(panel),
-        ..Chrome::default()
-    }
-}
-
-/// The Breakwater at the board's moment, 29:44.
-#[cfg(any(debug_assertions, test))]
-const AT: f64 = 29.0 * 60.0 + 44.0;
-
-/// Named states for headless renders.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[Scene] = &[
-    ("watch-find-subtitles", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            true,
-            Chrome::default(),
-        );
-        subtitles::example(s);
-    }),
-    ("watch", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            false,
-            Chrome::default(),
-        )
-    }),
-    ("watch-paused", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            true,
-            Chrome::default(),
-        )
-    }),
-    ("watch-hidden", |s| {
-        let hidden = Chrome {
-            visible: false,
-            ..Chrome::default()
-        };
-        scene(s, crate::model::fixtures::BREAKWATER, AT, false, hidden)
-    }),
-    ("watch-audio", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            false,
-            open(Panel::Audio),
-        )
-    }),
-    ("watch-subtitles", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            false,
-            open(Panel::Subtitles),
-        )
-    }),
-    ("watch-chapters", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            false,
-            open(Panel::Chapters),
-        )
-    }),
-    ("watch-speed", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            AT,
-            false,
-            open(Panel::Speed),
-        )
-    }),
-    ("watch-intro", |s| {
-        scene(
-            s,
-            crate::model::fixtures::BREAKWATER,
-            95.0,
-            false,
-            Chrome::default(),
-        )
-    }),
-    ("watch-film", |s| {
-        scene(s, FILM, 46.0 * 60.0 + 12.0, false, Chrome::default())
-    }),
-    ("watch-unknown", |s| {
-        *s = State::demo();
-        s.go(Route::Player("nothing-by-this-id".to_owned()));
-    }),
-];
-
-/// The film the scenes and tests play: The Long Harvest, part way through.
-#[cfg(any(debug_assertions, test))]
-const FILM: &str = "movie-the-long-harvest";

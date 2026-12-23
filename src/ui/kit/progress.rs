@@ -3,8 +3,7 @@
 
 use rune::{Color, El, el};
 
-use crate::theme::{Theme, tok::radius, tok::space};
-use crate::ui::kit;
+use crate::theme::{Theme, tok::radius};
 
 /// The rail over artwork, whatever the theme.
 fn pane() -> Color {
@@ -47,20 +46,4 @@ fn track(t: &Theme, fraction: f32, height: f32, rail: Color) -> El {
                 .fill(t.accent)
                 .a11y_hidden(),
         )
-}
-
-#[cfg(any(debug_assertions, test))]
-pub fn gallery(t: &Theme) -> El {
-    let bar = |fraction: f32| {
-        el().w(160.0)
-            .padding(space::S3)
-            .radius(radius::R2)
-            .fill(t.ink)
-            .child(progress(t, fraction))
-    };
-    kit::specimen(
-        t,
-        "Progress",
-        kit::samples([bar(0.0), bar(0.35).key("progress-35"), bar(0.8), bar(1.0)]),
-    )
 }

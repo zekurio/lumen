@@ -73,12 +73,12 @@ fn window() {
         _ => Route::Home,
     };
     rune::set_app_id(crate::ID);
-    let app = rune::App::new(crate::spec()).init(move || {
-        let mut state = State::demo();
-        state.catalog = catalog;
-        state.artwork = Some(art);
-        state.route = route;
-        state
+    let app = rune::App::new(crate::spec()).init(move || State {
+        session: app::Session::SignedIn,
+        catalog,
+        artwork: Some(art),
+        route,
+        ..State::default()
     });
     crate::configure(app).run();
 }

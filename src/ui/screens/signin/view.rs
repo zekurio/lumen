@@ -199,9 +199,6 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         short,
     ));
     form = form.child(alternative(s, t, host, busy, short));
-    if s.is_demo() && !short {
-        form = form.child(sample_note(t));
-    }
     form
 }
 
@@ -427,25 +424,6 @@ pub(in crate::ui::screens) fn problem_note(t: &Theme, problem: &str) -> El {
             text(problem.to_owned())
                 .font(font::SMALL)
                 .color(t.fg)
-                .wrap()
-                .shrink(),
-        )
-}
-
-/// The line under the button in the sample.
-fn sample_note(t: &Theme) -> El {
-    row()
-        .key("signin-sample-note")
-        .w_full()
-        .gap(6.0)
-        .items_center()
-        .justify_center()
-        .mt(space::S3)
-        .child(icon(&icons::INFO, 14.0).color(t.fg_3).a11y_hidden())
-        .child(
-            text(tr("signin.demo"))
-                .font(font::SMALL)
-                .color(t.fg_3)
                 .wrap()
                 .shrink(),
         )

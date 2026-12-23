@@ -54,7 +54,7 @@ pub struct Picture {
 
 impl Picture {
     /// A poster: the placeholder carries the title.
-    #[cfg(any(debug_assertions, test))]
+    #[cfg(test)]
     pub fn poster(title: &str) -> Self {
         Picture {
             seed: title.to_owned(),
@@ -76,7 +76,7 @@ impl Picture {
         }
     }
 
-    #[cfg(any(debug_assertions, test))]
+    #[cfg(test)]
     pub fn scene(mut self, scene: u8) -> Self {
         self.scene = Some(scene);
         self

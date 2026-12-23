@@ -8,23 +8,15 @@
 
 use std::rc::Rc;
 
-use rune::{Cx, El, Tx};
+use rune::Tx;
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::State;
 use crate::i18n::tr;
-use crate::theme::Theme;
 use crate::ui::picture::Picture;
 
 mod bars;
 mod controls;
 mod lists;
 mod seek;
-
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-#[cfg(test)]
-mod tests;
 
 pub use bars::{BAR_H, chrome, chrome_with_insets};
 pub use lists::SPEEDS;
@@ -398,16 +390,4 @@ pub fn spoken_time(secs: f64) -> String {
 pub fn clock_time(secs: f64) -> String {
     let total = (secs.max(0.0).floor() as u64) % 86_400;
     format!("{}:{:02}", total / 3600, total / 60 % 60)
-}
-
-/// Every variant and state of what this module builds. The `kit-player` scene shows it.
-#[cfg(any(debug_assertions, test))]
-pub fn gallery(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    gallery::gallery(s, t, cx)
-}
-
-/// Fills `s.scratch` with what the gallery's samples need before the first frame.
-#[cfg(any(debug_assertions, test))]
-pub fn gallery_setup(s: &mut State) {
-    gallery::setup(s);
 }

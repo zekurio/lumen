@@ -295,11 +295,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
                     .build(t)
                     .key(format!("settings-profile-{id}"))
                     .on_press(move |s: &mut State| {
-                        if s.is_demo() {
-                            s.catalog.set_profile(&id);
-                        } else {
-                            crate::ui::screens::signin::select(s, &id);
-                        }
+                        crate::ui::screens::signin::select(s, &id);
                     }),
             );
         }

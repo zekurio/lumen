@@ -91,40 +91,6 @@ pub enum Route {
     Settings(SettingsPane),
 }
 
-/// State for the debug galleries. A gallery keeps what its samples need here, a flag for a
-/// switch or the text of a field, under a key of its own.
-#[cfg(any(debug_assertions, test))]
-#[derive(Default)]
-pub struct Scratch(std::collections::HashMap<&'static str, Box<dyn std::any::Any>>);
-
-#[cfg(any(debug_assertions, test))]
-impl Scratch {
-    pub fn set<T: 'static>(&mut self, key: &'static str, value: T) {
-        self.0.insert(key, Box::new(value));
-    }
-
-    pub fn get<T: 'static>(&self, key: &'static str) -> Option<&T> {
-        self.0.get(key)?.downcast_ref()
-    }
-
-    pub fn get_mut<T: 'static>(&mut self, key: &'static str) -> Option<&mut T> {
-        self.0.get_mut(key)?.downcast_mut()
-    }
-
-    /// The value under `key`, or `default` when nothing of that type is there.
-    pub fn or<T: Clone + 'static>(&self, key: &'static str, default: T) -> T {
-        self.get(key).cloned().unwrap_or(default)
-    }
-}
-
-/// A full-window view a debug scene shows in place of the routed page.
-#[cfg(any(debug_assertions, test))]
-pub type DebugView = fn(&State, &Theme, &mut rune::Cx<State>) -> rune::El;
-
-/// A named state for headless renders: it changes a fresh `State`.
-#[cfg(any(debug_assertions, test))]
-pub type Scene = (&'static str, fn(&mut State));
-
 #[derive(Clone, PartialEq)]
 struct ThemeCache {
     dark: bool,
@@ -164,9 +130,6 @@ pub struct State {
     pub session: Session,
     /// What the server holds, for the active profile. Empty until a server fills it.
     pub catalog: Catalog,
-    /// True when the catalogue is sample data, not a server's. Used only by debug scenes and tests.
-    #[cfg(any(debug_assertions, test))]
-    pub demo: bool,
     pub route: Route,
     /// The pages `back` returns to, oldest first.
     pub history: Vec<Route>,
@@ -184,10 +147,6 @@ pub struct State {
     pub fullscreen: Cell<bool>,
     /// Native application menu bar handle and last published snapshot.
     pub menu: menu::NativeMenu,
-    #[cfg(any(debug_assertions, test))]
-    pub debug_view: Option<DebugView>,
-    #[cfg(any(debug_assertions, test))]
-    pub scratch: Scratch,
 }
 
 /// Send-safe startup payload built off the main thread by `App::init_send` while
@@ -287,8 +246,6 @@ impl State {
             server: None,
             session: Session::SignedOut,
             catalog: Catalog::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
-            #[cfg(any(debug_assertions, test))]
-            demo: false,
             route: Route::Start,
             history: Vec::new(),
             menus: overlay::Open::default(),
@@ -298,10 +255,6 @@ impl State {
             screens: Screens::default(),
             fullscreen: Cell::new(false),
             menu: menu::NativeMenu::default(),
-            #[cfg(any(debug_assertions, test))]
-            debug_view: None,
-            #[cfg(any(debug_assertions, test))]
-            scratch: Scratch::default(),
         };
         #[cfg(any(debug_assertions, test))]
         let state = {
@@ -452,40 +405,6 @@ impl State {
         }
     }
 
-    /// True when the state holds fixture data for a debug scene or test. Always false in release builds.
-    #[cfg(any(debug_assertions, test))]
-    pub fn is_demo(&self) -> bool {
-        self.demo
-    }
-
-    /// True when the state holds fixture data for a debug scene or test. Always false in release builds.
-    #[cfg(not(any(debug_assertions, test)))]
-    #[inline(always)]
-    pub const fn is_demo(&self) -> bool {
-        false
-    }
-
-    /// A server that exists only on screen, for the debug galleries. The accent is the test
-    /// server's.
-    #[cfg(any(debug_assertions, test))]
-    pub fn with_demo_server(mut self) -> Self {
-        self.server = State::demo_server();
-        self
-    }
-
-    /// Fills the window with sample data: a server, a signed-in profile and the fixture
-    /// catalogue, opened on Home. Debug scenes and tests use it. Nothing here comes from a real server.
-    #[cfg(any(debug_assertions, test))]
-    pub fn enter_demo(&mut self) {
-        self.clear_profile();
-        self.client = None;
-        self.server = State::demo_server();
-        self.session = Session::SignedIn;
-        self.catalog = model::fixtures::catalog();
-        self.demo = true;
-        self.route = Route::Home;
-    }
-
     /// Discard profile-specific data and in-flight completions as one operation.
     pub fn clear_profile(&mut self) {
         self.profile_generation = self.profile_generation.wrapping_add(1);
@@ -535,40 +454,16 @@ impl State {
     /// Forgets the server and returns to the start screen.
     pub fn leave_server(&mut self) {
         self.sign_out();
-        if !self.is_demo() && self.connection.server.is_some() {
+        if self.connection.server.is_some() {
             self.connection.set_server(None, true);
         }
         self.screens.signin = Default::default();
         self.server = None;
         self.client = None;
-        #[cfg(any(debug_assertions, test))]
-        {
-            self.demo = false;
-        }
         self.route = Route::Start;
     }
 
-    #[cfg(any(debug_assertions, test))]
-    fn demo_server() -> Option<Server> {
-        Some(Server {
-            url: "https://media.example.org".into(),
-            name: "Silo".into(),
-            login_subtitle: "Sign in with an existing account.".into(),
-            accent: rune::hex("#ef4444"),
-        })
-    }
-
-    /// A fresh state in the demo. Scenes and tests start from it.
-    #[cfg(any(debug_assertions, test))]
-    pub fn demo() -> State {
-        let mut state = State::default();
-        state.enter_demo();
-        state
-    }
-
-    /// Debug builds read `LUMEN_THEME` (a theme name) and `LUMEN_MODE` (`dark`, `light` or
-    /// `system`) and `LUMEN_LANG` (`de`), so a headless render can show any scene in any theme
-    /// and language.
+    /// Debug builds read `LUMEN_THEME`, `LUMEN_MODE`, and `LUMEN_LANG` for local testing.
     #[cfg(any(debug_assertions, test))]
     fn apply_env(&mut self) {
         if let Ok(name) = std::env::var("LUMEN_THEME") {
@@ -594,7 +489,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
         watch.start(move || wake());
     }
     s.jobs.wake = Some(wake);
-    if s.is_demo() || rune::is_headless() {
+    if rune::is_headless() {
         return;
     }
     let server = rune::extra_args()
@@ -654,43 +549,4 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     crate::ui::screens::on_key(s, key, tx) || crate::ui::shell::on_key(s, key, tx)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::fixtures;
-
-    #[test]
-    fn a_detail_page_borrows_its_hue_from_the_poster_when_asked() {
-        let mut s = State::demo();
-        let plain = s.theme(true);
-        s.route = Route::Detail(fixtures::TIDEWATER.into());
-        assert_eq!(s.theme(true).bg.hex(), plain.bg.hex(), "off by default");
-
-        s.appearance.tint_with_artwork = true;
-        let tinted = s.theme(true);
-        assert_ne!(tinted.bg.hex(), plain.bg.hex());
-        assert_eq!(tinted.accent.hex(), plain.accent.hex(), "the accent stays");
-
-        // An episode takes its series' poster, and other pages keep the theme's own greys.
-        s.route = Route::Detail(fixtures::BREAKWATER.into());
-        assert_eq!(s.theme(true).bg.hex(), tinted.bg.hex());
-        s.route = Route::Home;
-        assert_eq!(s.theme(true).bg.hex(), plain.bg.hex());
-    }
-
-    #[test]
-    fn signing_out_keeps_the_server_and_leaving_forgets_it() {
-        let mut s = State::demo();
-        s.sign_out();
-        assert_eq!(s.route, Route::SignIn);
-        assert_eq!(s.session, Session::SignedOut);
-        assert!(s.server.is_some());
-        s.leave_server();
-        assert_eq!(s.route, Route::Start);
-        assert!(s.server.is_none());
-        assert!(!s.demo);
-        assert!(s.catalog.libraries().is_empty());
-    }
 }

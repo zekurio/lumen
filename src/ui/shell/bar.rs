@@ -14,7 +14,7 @@ use crate::theme::{
     tok::{motion, radius, size, space},
 };
 use crate::ui::kit::controls::AvatarLook;
-use crate::ui::kit::overlay::{self, Entry, Item, Menu, Toast, menu};
+use crate::ui::kit::overlay::{self, Entry, Item, Menu, menu};
 use crate::ui::kit::{self, IconButton, brand};
 use crate::ui::{art, icons};
 
@@ -507,17 +507,8 @@ pub(super) fn profile_entries() -> Vec<Entry> {
     ]
 }
 
-pub(super) fn switch_profile(s: &mut State, id: &str, tx: &mut Tx) {
-    if !s.is_demo() {
-        crate::ui::screens::signin::select(s, id);
-        return;
-    }
-    if s.catalog.set_profile(id) {
-        let name = s.catalog.profile().map(|p| p.name.clone());
-        if let Some(name) = name {
-            s.toasts.push(Toast::new(trf!("header.switched", name)), tx);
-        }
-    }
+pub(super) fn switch_profile(s: &mut State, id: &str, _tx: &mut Tx) {
+    crate::ui::screens::signin::select(s, id);
 }
 
 fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {

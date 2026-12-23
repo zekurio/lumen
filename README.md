@@ -73,7 +73,7 @@ Platform tracking: [#1](https://github.com/zekurio/lumen/issues/1) (Windows), [#
 | --- | --- |
 | [User guide](docs/usage.md) | Sign-in, browsing, playback controls, shortcuts, and local files |
 | [Themes](docs/themes.md) | Built-in presets, OKLCH seeds, custom TOML files, live reload, and matugen |
-| [Contributing](CONTRIBUTING.md) | Nix dev shell, headless renders, checks, CI, and live smoke tests |
+| [Contributing](CONTRIBUTING.md) | Nix dev shell, checks, CI, and live smoke tests |
 | [Releasing](docs/releasing.md) | Release workflow, `changelog:*` labels, packaging, and signing |
 | [Security](SECURITY.md) | Private vulnerability reporting |
 | [AGENTS.md](AGENTS.md) | Codebase map and Silo protocol notes |

@@ -26,56 +26,6 @@ const MIN_SIZE: (f32, f32) = (640., 360.);
 const NAME: &str = "Lumen";
 const ID: &str = "dev.zekurio.Lumen";
 
-/// Named states for headless renders. See AGENTS.md. Each page adds its own in its module.
-#[cfg(any(debug_assertions, test))]
-const SCENES: &[app::Scene] = &[
-    ("light", |s| s.appearance.mode = theme::Mode::Light),
-    ("engine-error", |s| {
-        s.engine = Err("mpv_initialize failed: unsupported".into())
-    }),
-    // The design kit as the app draws it. Each takes the demo server so the default theme
-    // shows the server's red, as the design boards do.
-    ("tokens", |s| gallery(s, ui::screens::gallery::tokens)),
-    ("kit", |s| gallery(s, ui::screens::gallery::kit)),
-    ("kit-art", |s| {
-        gallery(s, ui::art::gallery);
-        ui::art::gallery_setup(s);
-    }),
-    ("kit-brand", |s| {
-        gallery(s, ui::kit::brand::gallery);
-    }),
-    ("kit-controls", |s| {
-        gallery(s, ui::kit::controls::gallery);
-        ui::kit::controls::gallery_setup(s);
-    }),
-    ("kit-overlay", |s| {
-        gallery(s, ui::kit::overlay::gallery);
-        ui::kit::overlay::gallery_setup(s);
-    }),
-    ("kit-tiles", |s| {
-        gallery(s, ui::kit::tile::gallery);
-        ui::kit::tile::gallery_setup(s);
-    }),
-    ("kit-player", |s| {
-        gallery(s, ui::kit::player::gallery);
-        ui::kit::player::gallery_setup(s);
-    }),
-];
-
-#[cfg(any(debug_assertions, test))]
-fn gallery(s: &mut State, view: app::DebugView) {
-    *s = std::mem::take(s).with_demo_server();
-    s.debug_view = Some(view);
-}
-
-/// The fixed scenes, then every page's own.
-#[cfg(any(debug_assertions, test))]
-fn scenes() -> &'static [app::Scene] {
-    let mut all = SCENES.to_vec();
-    all.extend(ui::screens::scenes());
-    Box::leak(all.into_boxed_slice())
-}
-
 fn main() {
     mpv::prepare_process();
     #[cfg(all(debug_assertions, not(windows)))]
@@ -116,8 +66,6 @@ fn main() {
 
 fn spec() -> AppSpec<State> {
     AppSpec {
-        #[cfg(any(debug_assertions, test))]
-        scenes: scenes(),
         fonts: ui::font::FILES,
         families: ui::font::FAMILIES,
         setup: Some(app::setup),
@@ -182,130 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn every_scene_draws() {
-        for (name, scene) in scenes() {
-            let mut state = State::default();
-            scene(&mut state);
-            assert!(!labels(state).is_empty(), "{name}");
-        }
-    }
-
-    /// A picture grows under the pointer without Rune rounding its edges, so nothing but the
-    /// layout keeps it sharp.
-    #[test]
-    fn pictures_lie_on_whole_points() {
-        for (width, height) in [(640., 360.), (1268., 1384.), (1551., 907.), (2540., 1384.)] {
-            for (name, scene) in scenes() {
-                if !["home", "library", "detail"].contains(name) {
-                    continue;
-                }
-                let mut state = State::default();
-                scene(&mut state);
-                let mut rt = Runtime::new(state, ui::view, (width, height), Env::default());
-                for f in ui::font::FILES {
-                    rt.add_font(*f);
-                }
-                rt.set_font_families(ui::font::FAMILIES.0, ui::font::FAMILIES.1);
-                rt.frame(0.);
-                rt.frame(1.);
-                let mut seen = 0;
-                for e in rt.elements() {
-                    if e.key.as_ref().is_some_and(|key| key.ends_with("-art")) {
-                        seen += 1;
-                        assert!(
-                            e.rect.iter().all(|v| (v - v.round()).abs() < 0.01),
-                            "{name} at {width}: {:?} {:?}",
-                            e.key,
-                            e.rect
-                        );
-                    }
-                }
-                assert!(seen > 0, "{name} at {width} shows no pictures");
-            }
-        }
-    }
-
-    #[test]
-    fn wheel_notches_glide_through_the_home_header_change() {
-        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
-        rt.set_wheel_curve(theme::tok::motion::WHEEL);
-        rt.poll = Some(app::poll);
-        rt.frame(0.);
-        assert!(!rt.state.shell.scrolled, "clear over the hero");
-        let mut previous = 0.;
-        for frame in 0..36 {
-            if matches!(frame, 0 | 4 | 8 | 12) {
-                rt.wheel_event(rune::WheelEvent::new(0., -120.).at(640., 500.).notch(true));
-            }
-            rt.frame(1. / 60.);
-            let offset = -rt.presented("home").unwrap().0[1];
-            assert!(offset >= previous, "reversed at frame {frame}");
-            assert!(offset - previous < 60., "jumped at frame {frame}");
-            previous = offset;
-        }
-        assert!((previous - 480.).abs() < 0.1, "lost wheel distance");
-        assert!(rt.state.shell.scrolled, "solid over the shelves");
-    }
-
-    #[test]
-    fn the_header_turns_solid_when_focus_scrolls_home() {
-        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
-        rt.poll = Some(app::poll);
-        rt.frame(0.);
-        rt.update(|_, tx| tx.scroll_to_instant(ui::shell::SCROLL_KEY, 0., 520.));
-        for _ in 0..10 {
-            rt.frame(0.05);
-        }
-        assert!(
-            rt.state.shell.scrolled,
-            "solid after a scroll no wheel made"
-        );
-    }
-
-    #[test]
-    fn a_page_that_opens_starts_under_a_clear_header() {
-        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
-        rt.poll = Some(app::poll);
-        rt.frame(0.);
-        rt.update(|_, tx| tx.scroll_to_instant(ui::shell::SCROLL_KEY, 0., 520.));
-        for _ in 0..10 {
-            rt.frame(0.05);
-        }
-        assert!(rt.state.shell.scrolled);
-        rt.update(|s, _| s.go(app::Route::Detail(crate::model::fixtures::TIDEWATER.into())));
-        assert!(!rt.state.shell.scrolled, "at once, not a frame later");
-        for _ in 0..4 {
-            rt.frame(0.05);
-        }
-        assert!(!rt.state.shell.scrolled);
-        // And back on Home, which opens at its top again.
-        rt.update(|s, _| {
-            s.back();
-        });
-        for _ in 0..4 {
-            rt.frame(0.05);
-        }
-        assert!(!rt.state.shell.scrolled);
-    }
-
-    #[test]
-    fn the_scrolled_home_scene_shows_a_solid_header() {
-        let mut state = State::default();
-        let scene = scenes()
-            .iter()
-            .find(|(name, _)| *name == "home-scrolled")
-            .expect("the scene exists")
-            .1;
-        scene(&mut state);
-        let mut rt = Runtime::new(state, ui::view, SIZE, Env::default());
-        rt.poll = Some(app::poll);
-        for _ in 0..6 {
-            rt.frame(0.05);
-        }
-        assert!(rt.state.shell.scrolled);
-    }
-
-    #[test]
     fn guest_settings_return_to_server_entry() {
         let mut rt = Runtime::new(State::default(), ui::view, SIZE, Env::default());
         rt.frame(0.);
@@ -333,7 +157,6 @@ mod tests {
             let field = rt.presented("signin-address").expect("field").0;
             let button = rt.presented("signin-submit").expect("button").0;
             assert_eq!((field[0], field[2]), (button[0], button[2]));
-            assert!(rt.find("start-demo").is_none());
             assert!(rt.find("start-appearance").is_none());
             rt.key(rune::KeyEvent::from(rune::Key::Text(
                 "media.example.org".into(),
@@ -341,14 +164,5 @@ mod tests {
             rt.frame(0.1);
             assert_eq!(rt.state.screens.signin.address.text, "media.example.org");
         }
-    }
-
-    #[test]
-    fn demo_mode_opens_home_on_sample_data() {
-        let mut rt = Runtime::new(State::demo(), ui::view, SIZE, Env::default());
-        rt.frame(0.);
-        assert!(rt.state.demo);
-        assert_eq!(rt.state.route, app::Route::Home);
-        assert!(!rt.state.catalog.libraries().is_empty());
     }
 }

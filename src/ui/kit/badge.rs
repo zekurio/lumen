@@ -58,24 +58,3 @@ impl<'a> Badge<'a> {
         el.child(text(self.label).font(style).color(ink).a11y_hidden())
     }
 }
-
-#[cfg(any(debug_assertions, test))]
-pub fn gallery(t: &Theme) -> El {
-    let plain =
-        ["4K", "HDR10", "DV", "ATMOS", "5.1", "AV1"].map(|label| Badge::new(label).build(t));
-    let over_art = row()
-        .gap(space::S2)
-        .padding(space::S3)
-        .radius(radius::R2)
-        .fill(t.ink)
-        .children([
-            Badge::new("4K").on_art(true).build(t),
-            Badge::new("HDR").on_art(true).build(t),
-            Badge::new("NEW").solid(true).on_art(true).build(t),
-        ]);
-    let all = plain.into_iter().chain([
-        Badge::new("NEW").solid(true).build(t).key("badge-solid"),
-        over_art,
-    ]);
-    kit::specimen(t, "Badges", kit::samples(all))
-}

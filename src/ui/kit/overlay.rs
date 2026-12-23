@@ -16,17 +16,5 @@ pub use surface::{dialog, dialog_card, panel, popover};
 pub use toast::{Toast, Toasts};
 pub use tooltip::{help_look, keycap, tooltip};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::State;
-
 /// Finds a piece of overlay state in the app state, as `|s| &mut s.menus`.
 pub type Lens<S, T> = fn(&mut S) -> &mut T;
-
-#[cfg(any(debug_assertions, test))]
-pub use gallery::{gallery, gallery_setup};
-
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-
-#[cfg(test)]
-mod tests;

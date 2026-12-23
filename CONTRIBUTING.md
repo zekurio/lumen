@@ -13,36 +13,9 @@ cargo run --locked
 
 If you use direnv, run `direnv allow` to load [.envrc](.envrc).
 
-A normal run reads your saved connection and theme files from [Lumen's folder](docs/usage.md#local-files), `~/.config/lumen` on Linux. To inspect UI layouts without connecting to a server or touching your saved config, use the headless debug scenes below (`--scene`).
+A normal run reads your saved connection and theme files from [Lumen's folder](docs/usage.md#local-files), `~/.config/lumen` on Linux.
 
 For a release build with the desktop entry and icons, run `nix build` and launch `./result/bin/lumen`, or run `nix run .`. Because Nix flakes only see files tracked by git, run `git add` on new files before `nix build` or `nix flake check`.
-
-## Render without a display
-
-Debug builds render any screen to PNG without opening a window. They use the real Rune renderer and layout engine on a virtual clock and ignore your saved config. Set `VK_DRIVER_FILES` to Mesa's software Vulkan driver so renders work over SSH and in CI.
-
-```sh
-cargo build --locked --features devtools
-export VK_DRIVER_FILES="$LAVAPIPE_ICD"
-target/debug/lumen --list-scenes
-target/debug/lumen --scene home --snap /tmp/home.png
-LUMEN_THEME=Kornblume LUMEN_MODE=light target/debug/lumen --scene detail --snap /tmp/detail.png
-LUMEN_LANG=de target/debug/lumen --scene detail --snap /tmp/detail-de.png
-```
-
-Release builds from `nix build` omit `devtools` and open a normal window, so build with `--features devtools` and use `target/debug/lumen` for headless captures.
-
-The screenshots in `docs/images/` come from the debug binary at 2× scale (`1200x720`, or `1200x770` for `settings`), downscaled to 1600 px wide with ImageMagick:
-
-```sh
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=dark target/debug/lumen --size 1200x720 --snap /tmp/start.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=dark target/debug/lumen --scene home --size 1200x720 --snap /tmp/home.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=dark target/debug/lumen --scene watch --size 1200x720 --snap /tmp/watch.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=dark target/debug/lumen --scene detail --size 1200x720 --snap /tmp/detail-dark.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=light target/debug/lumen --scene detail --size 1200x720 --snap /tmp/detail-light.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=dark target/debug/lumen --scene settings --size 1200x770 --snap /tmp/themes-dark.png
-VK_DRIVER_FILES="$LAVAPIPE_ICD" LUMEN_MODE=light target/debug/lumen --scene settings --size 1200x770 --snap /tmp/themes-light.png
-```
 
 ## Check a change
 
@@ -58,9 +31,7 @@ cargo check --release --tests --workspace --locked
 nix flake check
 ```
 
-`cargo nextest run` (or `cargo test`) starts real libmpv cores, serves test media over loopback, and drives every page through a headless `rune::Runtime`. It needs no display, credentials, or external server.
-
-To verify every registered scene at both 1280×720 and the minimum 640×360 window size, run `tests/render.sh` (pass a directory if you want to keep the PNGs) or `nix build .#renders`.
+`cargo nextest run` (or `cargo test`) starts real libmpv cores, serves test media over loopback, and drives unit tests through a headless `rune::Runtime`. It needs no display, credentials, or external server.
 
 To run the release performance benchmark suite (scrolling, navigation, layout, and artwork cache timings):
 
@@ -88,9 +59,6 @@ The [Nix workflow](.github/workflows/nix.yml) checks the runner's native system,
 verifies the dev shell and builds the release package. On macOS it also checks
 the standalone app bundle. Keep platform-specific packaging in its own directory.
 Shared files with conditional code still run on every platform that uses them.
-
-The [render workflow](.github/workflows/render.yml) runs the Lavapipe scene suite
-on relevant pushes to `main`, weekly and on manual dispatch.
 
 ### Building outside Nix (Windows and macOS)
 
@@ -131,13 +99,13 @@ LUMEN_TEST_PASSWORD=secret \
 - Keep network and decoder work off the Rune UI thread, and reset profile-scoped state on profile switches.
 - Views read colours from `Theme` and spacing or radii from `theme::tok`. Do not hardcode colours or radii in a view.
 - Never log passwords, PINs, refresh tokens, verification links, or signed media URLs.
-- Put debug scenes and galleries behind `#[cfg(any(debug_assertions, test))]` so release builds and `nix build` stay green.
+- Put test-only helpers behind `#[cfg(test)]` or `#[cfg(any(debug_assertions, test))]` so release builds and `nix build` stay green.
 
 [AGENTS.md](AGENTS.md) maps the current modules and points to the upstream Silo playback protocol docs.
 The [architecture guide](docs/architecture.md) maps the workspace dependencies and explains where to add code and tests.
 
 ## Pull requests
 
-Keep commits focused and describe what you tested. For UI changes, attach headless screenshots rendered from a debug `--scene` rather than personal server data.
+Keep commits focused and describe what you tested. Never attach screenshots containing personal server data, tokens, or signed URLs.
 
 Add one `changelog:*` label (`changelog:breaking`, `changelog:feature`, `changelog:bugfix`, `changelog:performance`, `changelog:improvement`, `changelog:documentation`, `changelog:other`, or `changelog:skip`) so generated release notes categorize the pull request cleanly. See [docs/releasing.md](docs/releasing.md) for the release process and [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.

@@ -2,8 +2,6 @@
 
 use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row};
 
-#[cfg(any(debug_assertions, test))]
-use crate::app::Scene;
 use crate::app::{Route, SettingsPane, State};
 use crate::i18n::{later, tr};
 use crate::theme::{Theme, tok::size};
@@ -16,9 +14,6 @@ use crate::ui::shell::{self, Chrome, Page};
 mod appearance;
 mod other;
 mod overview;
-
-#[cfg(test)]
-mod tests;
 
 /// What the page keeps between frames.
 #[derive(Default)]
@@ -297,120 +292,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if pane_of(s) == SettingsPane::Audio && s.screens.settings.outputs.is_none() {
         s.screens.settings.outputs = Some(Vec::new());
-        if !s.is_demo() {
-            s.jobs.run(
-                || {
-                    crate::mpv::Mpv::new()
-                        .map(|core| core.outputs())
-                        .unwrap_or_default()
-                },
-                |s, outputs, _| s.screens.settings.outputs = Some(outputs),
-            );
-        }
+        s.jobs.run(
+            || {
+                crate::mpv::Mpv::new()
+                    .map(|core| core.outputs())
+                    .unwrap_or_default()
+            },
+            |s, outputs, _| s.screens.settings.outputs = Some(outputs),
+        );
     }
     appearance::sync_hex(s) || changed
 }
-
-/// Named states for headless renders.
-#[cfg(any(debug_assertions, test))]
-pub const SCENES: &[Scene] = &[
-    ("settings", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Appearance);
-        appearance::sync_hex(s);
-    }),
-    ("settings-create", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Appearance);
-        s.use_theme("Catppuccin Mocha");
-        s.screens.settings.creating = true;
-        s.screens.settings.theme_name = TextEdit::new("Twilight");
-        appearance::sync_hex(s);
-    }),
-    ("settings-custom", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Appearance);
-        s.use_theme("Kornblume");
-        appearance::edit_seeds(s, |seeds| {
-            seeds.hue = crate::theme::NeutralHue::Degrees(200.0);
-            seeds.tint = 0.02;
-            seeds.depth = 0.08;
-        });
-    }),
-    ("settings-light", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Appearance);
-        s.appearance.mode = crate::theme::Mode::Light;
-        appearance::sync_hex(s);
-    }),
-    ("settings-files", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Appearance);
-        let file = |name: &str, accent: &str, hue: f32| {
-            crate::theme::ThemeDef::new(
-                name,
-                crate::theme::Seeds {
-                    accent: crate::theme::Accent::Fixed(
-                        rune::hex(accent).unwrap_or(rune::Color::WHITE),
-                    ),
-                    hue: crate::theme::NeutralHue::Degrees(hue),
-                    tint: 0.014,
-                    depth: 0.14,
-                },
-            )
-        };
-        s.set_theme_files(crate::theme::file::Loaded {
-            themes: vec![
-                file("Lagune", "#2dd4bf", 190.0),
-                file("Rost", "#f97316", 40.0),
-            ],
-            problems: vec![crate::theme::file::Problem {
-                path: "/home/lena/.config/lumen/themes/mitternacht.toml".into(),
-                message: crate::i18n::trf!("themes.bad_line", line = 3, reason = "expected `=`"),
-            }],
-        });
-        s.use_theme("Lagune");
-        appearance::sync_hex(s);
-    }),
-    ("settings-about", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::About);
-    }),
-    ("settings-about-error", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::About);
-        s.engine =
-            Err("libmpv.so.2: cannot open shared object file: No such file or directory".into());
-    }),
-    ("settings-playback", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Playback);
-    }),
-    ("settings-profiles", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Profiles);
-    }),
-    ("settings-server", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Server);
-        s.online.dashboard = overview::sample_dashboard();
-    }),
-    ("settings-shortcuts", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Shortcuts);
-    }),
-    ("settings-audio", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Audio);
-    }),
-    ("settings-subtitles", |s| {
-        *s = State::demo();
-        s.route = Route::Settings(SettingsPane::Subtitles);
-    }),
-    ("settings-signed-out", |s| {
-        *s = State::demo();
-        s.leave_server();
-        s.go(Route::Settings(SettingsPane::Appearance));
-        appearance::sync_hex(s);
-    }),
-];

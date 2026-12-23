@@ -142,11 +142,5 @@ pub fn billing(
         }))
 }
 
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-
-#[cfg(any(debug_assertions, test))]
-pub use gallery::gallery;
-
 #[cfg(test)]
 mod tests;

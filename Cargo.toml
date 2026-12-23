@@ -20,8 +20,8 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0ffb264de9f502aa5b73d
 
 [features]
 default = []
-# Enables Rune's headless `--snap` / `--scene` / `--tree` CLI flags in debug builds
-# (`tests/render.sh`). Off by default so release binaries omit `rune-preview` and `rustc-demangle`.
+# Enables Rune's headless `--snap` and `--tree` CLI flags in debug builds (for example
+# with `LUMEN_BENCH_VIDEO`). Off by default so release binaries omit `rune-preview` and `rustc-demangle`.
 devtools = ["rune/devtools"]
 # Per-frame stage timings through `RUNE_FRAME_LOG` for `scripts/bench-live.py`.
 frame-profile = ["rune/frame-profile"]

@@ -57,11 +57,6 @@ fn link_width(name: &str, on: bool) -> f32 {
 
 /// How many library names fit in a bar this wide, beside `right` points of search, bell,
 /// avatar and window buttons. `None` below 960, where the places fold into one button.
-#[cfg(test)]
-pub fn shown(width: f32, names: &[(&str, bool)], home_on: bool, right: f32) -> Option<usize> {
-    shown_with_leading(width, super::margin(width), names, home_on, right)
-}
-
 pub fn shown_with_leading(
     width: f32,
     left_pad: f32,

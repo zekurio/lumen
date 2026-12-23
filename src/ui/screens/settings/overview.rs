@@ -149,14 +149,6 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                     .on_press(|s: &mut State| super::open_pane(s, SettingsPane::Server)),
             ),
     );
-    if s.is_demo() {
-        body = body.child(
-            text(tr("about.sample"))
-                .key("settings-about-demo")
-                .font(font::SMALL)
-                .color(t.fg_3),
-        );
-    }
     let link = |label, url: &'static str| {
         Button::new(label)
             .sm()
@@ -458,11 +450,7 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
     let data = &s.online.dashboard;
     let profile = s.catalog.profile();
     let primary = profile.is_some_and(|p| p.is_primary && !p.is_child);
-    let address = if s.is_demo() {
-        tr("server.sample")
-    } else {
-        &server.url
-    };
+    let address = &server.url;
     let mut header = row()
         .w_full()
         .items_center()
@@ -584,57 +572,4 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
         );
     }
     body
-}
-
-#[cfg(any(debug_assertions, test))]
-pub(super) fn sample_dashboard() -> crate::backend::dashboard::Dashboard {
-    use crate::backend::dashboard::{Bucket, Dashboard, Session};
-    let direct = [
-        0, 1, 2, 1, 0, 0, 0, 0, 0, 1, 0, 2, 3, 1, 0, 1, 1, 2, 3, 5, 4, 6, 3, 2,
-    ];
-    let buckets = std::array::from_fn(|i| Bucket {
-        hour: format!("{i:02}:00"),
-        direct: direct[i],
-        remux: u64::from(matches!(i, 2 | 11 | 16 | 19 | 20 | 21)),
-        transcode: u64::from(matches!(i, 3 | 12 | 18 | 19 | 21)),
-    });
-    Dashboard {
-        stats: Some(Stats {
-            total_movies: 67,
-            total_shows: 32,
-            total_files: 788,
-            total_storage_bytes: 2_300_000_000_000,
-        }),
-        activity: Some(Activity {
-            profiles_active_24h: 4,
-            buckets,
-        }),
-        sessions: Some(Sessions {
-            count: 3,
-            items: vec![
-                Session {
-                    media_title: "Tidewater".into(),
-                    series_title: None,
-                    season_number: None,
-                    episode_number: None,
-                    is_paused: false,
-                },
-                Session {
-                    media_title: "Pilot".into(),
-                    series_title: Some("The Sound".into()),
-                    season_number: Some(1),
-                    episode_number: Some(1),
-                    is_paused: false,
-                },
-                Session {
-                    media_title: "Nine Winters".into(),
-                    series_title: None,
-                    season_number: None,
-                    episode_number: None,
-                    is_paused: true,
-                },
-            ],
-        }),
-        incomplete: false,
-    }
 }

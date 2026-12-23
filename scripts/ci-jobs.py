@@ -19,7 +19,7 @@ RULES = [
     (("assets/logo/lumen-icon-256.png",), BUILD),
     (("assets/logo/lumen-icon-*.png",), NIX | {"packaging"}),
     (("flake.nix", "flake.lock", "scripts/check-rune-pins.py", ".github/workflows/nix.yml"), NIX),
-    (("tests/render.sh", "docs/*", "*.md", ".github/*", ".gitignore", ".envrc",
+    (("docs/*", "*.md", ".github/*", ".gitignore", ".envrc",
       "scripts/bump-version.py", "packaging/aur/*"), set()),
 ]
 

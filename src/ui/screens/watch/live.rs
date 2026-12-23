@@ -39,10 +39,7 @@ pub(in crate::ui::screens) fn retire(s: &mut State) {
 }
 
 fn stopped(s: &mut State, generation: u64, result: Result<(), Problem>, tx: &mut Tx) -> bool {
-    if generation != s.profile_generation
-        || s.is_demo()
-        || s.session != crate::app::Session::SignedIn
-    {
+    if generation != s.profile_generation || s.session != crate::app::Session::SignedIn {
         return false;
     }
     if let Err(reason) = result {
@@ -59,9 +56,7 @@ fn stopped(s: &mut State, generation: u64, result: Result<(), Problem>, tx: &mut
 /// and the next Home or detail response must include that last sample.
 pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
     if s.player.as_ref().is_some_and(|p| {
-        p.profile_generation != s.profile_generation
-            || Some(p.id.as_str()) != routed(s)
-            || s.is_demo()
+        p.profile_generation != s.profile_generation || Some(p.id.as_str()) != routed(s)
     }) {
         retire(s);
         if routed(s).is_none() && s.screens.watch.take_fullscreen() {

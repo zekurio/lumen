@@ -2,23 +2,19 @@ use rune::{Env, Runtime, col};
 
 use super::*;
 use crate::app::State;
-use crate::ui;
 
-fn sample(_s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+fn sample(s: &State, cx: &mut Cx<State>) -> El {
+    let t = s.theme(cx.system_dark());
     col()
-        .child(mark(t, 32.0).key("mark-32"))
-        .child(mark(t, 24.0).key("mark-24"))
-        .child(mark(t, 20.0).key("mark-20"))
-        .child(mark(t, 16.0).key("mark-16"))
-        .child(loader(t, cx, 16.0).key("loader"))
+        .child(mark(&t, 32.0).key("mark-32"))
+        .child(mark(&t, 24.0).key("mark-24"))
+        .child(mark(&t, 20.0).key("mark-20"))
+        .child(mark(&t, 16.0).key("mark-16"))
+        .child(loader(&t, cx, 16.0).key("loader"))
 }
 
 fn runtime(reduced: bool) -> Runtime<State> {
-    let state = State {
-        debug_view: Some(sample),
-        ..State::default()
-    };
-    let mut rt = Runtime::new(state, ui::view, (640.0, 480.0), Env::default());
+    let mut rt = Runtime::new(State::default(), sample, (640.0, 480.0), Env::default());
     rt.set_system_reduced_motion(reduced);
     rt.frame(0.0);
     rt
