@@ -239,13 +239,12 @@ fn run(access: Access, upgrades: bool, rx: Receiver<Message>, out: &Sender<Event
         .map_err(|_| Error::Connection)?;
     tcp.set_write_timeout(timeout)
         .map_err(|_| Error::Connection)?;
-    let handle = tcp.try_clone().map_err(|_| Error::Connection)?;
     // client_tls performs one upgrade only. Never redirect a room ticket.
     let mut queued = match rx.try_recv() {
         Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
         result => result.ok(),
     };
-    let (mut socket, response) = client_tls(request, tcp).map_err(|_| Error::Connection)?;
+    let (mut socket, response) = client_tls(request, &tcp).map_err(|_| Error::Connection)?;
     if response
         .headers()
         .get(SEC_WEBSOCKET_PROTOCOL)
@@ -253,8 +252,9 @@ fn run(access: Access, upgrades: bool, rx: Receiver<Message>, out: &Sender<Event
     {
         return Err(Error::Response);
     }
-    handle
-        .set_read_timeout(Some(Duration::from_millis(40)))
+    // Set the polling timeout on the handle that actually reads frames.
+    // On Windows a cloned handle can leave the reader on the handshake timeout.
+    tcp.set_read_timeout(Some(Duration::from_millis(40)))
         .map_err(|_| Error::Connection)?;
     let mut clock = Clock::default();
     let mut ping = Instant::now();
