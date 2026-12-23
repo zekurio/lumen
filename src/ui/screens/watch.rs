@@ -29,7 +29,7 @@ use crate::ui::kit::{Badge, Button};
 use crate::ui::{font, icons, shell};
 
 mod live;
-pub(super) use live::retire_finished;
+pub(super) use live::{retire, retire_finished};
 mod session;
 #[cfg(any(debug_assertions, test))]
 mod standin;
@@ -254,7 +254,7 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
         paused: w.paused,
         volume: w.volume,
         muted: w.muted,
-        speed: w.speed,
+        speed: if s.screens.party.active { 1. } else { w.speed },
         chapters: session::chapters(version),
         markers: session::markers(version),
         subtitles: session::subtitle_tracks(version, info.map(|i| i.subtitle_tracks.as_slice())),
@@ -264,8 +264,8 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
         plan: live::plan(s),
         // The page draws the badges itself, beside the window buttons.
         badges: Vec::new(),
-        has_previous: previous.is_some(),
-        has_next: next.is_some(),
+        has_previous: !s.screens.party.active && previous.is_some(),
+        has_next: !s.screens.party.active && next.is_some(),
         fullscreen,
         clock: Some(f64::from(now.hour) * 3600.0 + f64::from(now.minute) * 60.0),
         preview,
@@ -350,6 +350,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             corner(t, cx, if s.is_demo() { &badges } else { &[] }, w),
             c.visible,
         ));
+    if s.screens.party.active && c.visible {
+        root = root.child(super::party::player_button(s, t).absolute(space::S4, top_band));
+    }
     if s.screens.subtitles.open {
         return root.child(subtitles::dialog(s, t, w, h));
     }
@@ -522,6 +525,15 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
         Some(item) => session::neighbours(&s.catalog, item),
         None => (None, None),
     };
+    if s.screens.party.active
+        && matches!(
+            action,
+            Action::Previous | Action::Next | Action::SetSpeed(_)
+        )
+    {
+        s.toasts.push(Toast::new(tr("party.fixed")), tx);
+        return;
+    }
     match action {
         Action::Previous => {
             if let Some(to) = previous {
@@ -552,17 +564,23 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
             session::record(&mut s.catalog, &id, s.screens.watch.position);
             s.go(Route::Settings(SettingsPane::Subtitles));
         }
-        _ => apply(s, &id, &action),
+        _ => apply(s, &id, &action, tx),
     }
 }
 
 /// The actions a player carries out on its own state, through the kit's [`Playback::apply`].
-fn apply(s: &mut State, id: &str, action: &Action) {
+fn apply(s: &mut State, id: &str, action: &Action, tx: &mut Tx) {
     let Some(item) = s.catalog.item(id) else {
         return;
     };
     let mut p = playback(s, item, &s.screens.watch, false);
+    if s.screens.party.active && matches!(action, Action::SeekBy(_)) {
+        p.position = s.screens.party.seek_origin(p.position);
+    }
     p.apply(action);
+    if super::party::control(s, action, &p, tx) {
+        return;
+    }
     if !s.is_demo() {
         live::send(s, action, &p);
     }
@@ -572,7 +590,9 @@ fn apply(s: &mut State, id: &str, action: &Action) {
     w.paused = p.paused;
     w.volume = p.volume;
     w.muted = p.muted;
-    w.speed = p.speed;
+    if !s.screens.party.active {
+        w.speed = p.speed;
+    }
     if is_demo {
         w.subtitle = p.subtitle;
         w.audio = p.audio_track;
@@ -601,6 +621,9 @@ fn switch(s: &mut State, to: String, tx: &mut Tx) {
 fn leave(s: &mut State, tx: &mut Tx) {
     leave_for_route(s, tx);
     s.back_or_home();
+    if s.screens.party.active {
+        super::party::back(s);
+    }
 }
 
 /// Cleans up the active player state before switching to another route (such as from the native
@@ -869,7 +892,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             paused: w.paused,
             ..Playback::default()
         };
-        let keep = w.over_controls || w.chrome.volume_active() || s.screens.subtitles.open;
+        let keep = s.screens.party.open
+            || w.over_controls
+            || w.chrome.volume_active()
+            || s.screens.subtitles.open;
         if !keep && w.chrome.should_hide(&rest, idle) {
             w.chrome.visible = false;
             w.chrome.hover = None;

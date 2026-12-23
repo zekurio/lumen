@@ -29,7 +29,7 @@ impl Problem {
     }
 }
 
-fn retire(s: &mut State) {
+pub(in crate::ui::screens) fn retire(s: &mut State) {
     s.screens.subtitles.reset();
     if let Some(old) = s.player.take() {
         old.send(Command::Stop);
@@ -110,14 +110,22 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 )
             })
             .unwrap_or_default();
+        let room = s.screens.party.playing();
         let request = Request {
-            library,
-            file: s.online.versions.get(&id).cloned(),
+            library: room
+                .and_then(|r| r.selected_library_id.clone())
+                .unwrap_or(library),
+            file: room.map_or_else(
+                || s.online.versions.get(&id).cloned(),
+                |r| r.selected_file_id.clone(),
+            ),
+            room_position: room.map(|r| r.anchor_position_seconds),
+            preparation: room.and_then(|r| r.preparation()),
             restart: s.online.restart.take().as_ref() == Some(&id),
             prefs: s.connection.playback.clone(),
             volume: w.volume,
             muted: w.muted,
-            speed: w.speed,
+            speed: if room.is_some() { 1. } else { w.speed },
             id: id.clone(),
             disposable: false,
         };
@@ -172,7 +180,8 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 w.paused = paused;
                 p.buffered = buffered;
                 p.loading = buffering;
-                if s.connection.playback.skip_intro
+                if !s.screens.party.active
+                    && s.connection.playback.skip_intro
                     && !w.skipped_intro
                     && !paused
                     && let Some(marker) = s
@@ -207,7 +216,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 break;
             }
             Update::End => {
-                if s.connection.playback.next_episode {
+                if !s.screens.party.active && s.connection.playback.next_episode {
                     finish(s, &id, tx);
                 } else {
                     leave(s, tx);

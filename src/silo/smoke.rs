@@ -703,6 +703,8 @@ fn browser_playback() {
             library: lib.id.clone(),
             file: None,
             restart: true,
+            room_position: None,
+            preparation: None,
             prefs: Default::default(),
             volume: 0.,
             muted: true,

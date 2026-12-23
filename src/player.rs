@@ -54,6 +54,8 @@ pub struct Request {
     pub library: Id,
     pub file: Option<Id>,
     pub restart: bool,
+    pub room_position: Option<f64>,
+    pub preparation: Option<crate::backend::party::Preparation>,
     pub prefs: Preferences,
     pub volume: f32,
     pub muted: bool,
@@ -73,6 +75,8 @@ pub enum Command {
 }
 
 pub struct Info {
+    pub session_id: String,
+    pub prepared_episode: bool,
     pub method: PlayMethod,
     pub quality: String,
     pub active: Option<String>,

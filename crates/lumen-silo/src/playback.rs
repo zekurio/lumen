@@ -18,6 +18,7 @@ pub struct Start {
     pub capabilities: Capabilities,
     pub quality: String,
     pub fixed_file: bool,
+    pub preparation: Option<crate::party::Preparation>,
     pub position: Option<f64>,
     pub audio: Option<usize>,
     /// Reserve local persistence for opt-in integration checks.
@@ -50,6 +51,7 @@ pub struct Session {
     pub plan: Plan,
     pub quality: String,
     sequence: u64,
+    preparing: bool,
     stopped: bool,
 }
 
@@ -81,7 +83,10 @@ impl Session {
         request["profile_id"] = json!(client.profile().ok_or(Error::Locked)?);
         request["quality_preference"] = json!(quality);
         request["subtitle_fidelity_preference"] = json!("compatible");
-        if options.fixed_file {
+        if let Some(preparation) = &options.preparation {
+            request["watch_party_preparation"] = json!(preparation);
+        }
+        if options.fixed_file || options.preparation.is_some() {
             if !common["client_features"]
                 .as_array()
                 .is_some_and(|fs| fs.iter().any(|f| f == "fixed_media_file_v1"))
@@ -115,6 +120,7 @@ impl Session {
             quality,
             sequence: 0,
             stopped: false,
+            preparing: options.preparation.is_some(),
         })
     }
 
@@ -272,7 +278,13 @@ impl Session {
             .client
             .post(&["playback", &self.plan.session_id, "progress"], body)?;
         match result.outcome.as_str() {
-            "applied" | "replayed" => Ok(()),
+            // The server intentionally withholds progress until the
+            // scheduled start activates a prepared episode.
+            "stale_sample" if self.preparing => Ok(()),
+            "applied" | "replayed" => {
+                self.preparing = false;
+                Ok(())
+            }
             _ => Err(Error::Response),
         }
     }
