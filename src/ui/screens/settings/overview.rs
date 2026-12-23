@@ -1,5 +1,5 @@
 //! Server activity and local build information.
-use rune::{El, Icon, SurfaceFit, Tx, col, el, icon, row, text};
+use rune::{El, Icon, Tx, col, el, icon, row, text};
 
 use crate::app::{Route, SettingsPane, State};
 use crate::backend::dashboard::{Activity, Sessions, Stats};
@@ -9,9 +9,8 @@ use crate::theme::{
     tok::{radius, space},
 };
 use crate::ui::{
-    font, icons,
+    art, font, icons,
     kit::{Button, brand, overlay::Toast},
-    screens::start,
 };
 
 fn heading(t: &Theme, name: &str) -> El {
@@ -49,19 +48,12 @@ fn copy_info(s: &mut State, tx: &mut Tx) {
 
 pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
     let h = 232.;
-    let art_width = h / start::HEIGHT_PER_WIDTH;
     let panorama = col()
         .w_full()
         .h(h)
         .clip_rounded(radius::R4)
         .fill(t.ink)
-        .child(
-            el().absolute(width - art_width, 0.)
-                .size(art_width, h)
-                .pixels_fit(start::seascape(), SurfaceFit::Fill)
-                .mask_fade_x(0.42, 0.)
-                .a11y_hidden(),
-        )
+        .child(art::halftone::banner(t, width, h))
         .child(
             col()
                 .h_full()

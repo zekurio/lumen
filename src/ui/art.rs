@@ -15,6 +15,7 @@ use crate::ui::font;
 use crate::ui::picture::Picture;
 
 pub mod grain;
+pub mod halftone;
 pub mod scrim;
 pub mod seed;
 

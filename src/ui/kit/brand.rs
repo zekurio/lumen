@@ -59,7 +59,19 @@ pub fn wordmark(t: &Theme, size: f32) -> El {
     word(t.fg, size)
 }
 
-/// Use the launcher colours on the illustrated welcome and sign-in screens.
+/// Default projector-light mark beside the wordmark in the active theme's ink.
+pub fn lockup(t: &Theme, size: f32) -> El {
+    row()
+        .h(size)
+        .items_center()
+        .gap(size * 0.22)
+        .role("image")
+        .label(crate::NAME)
+        .child(mark_in(theme::projector_light(), size).a11y_hidden())
+        .child(word(t.fg, size * 0.96).a11y_hidden())
+}
+
+/// Use the launcher colours on the dark About banner.
 pub fn lockup_on_art(t: &Theme, size: f32) -> El {
     row()
         .h(size)

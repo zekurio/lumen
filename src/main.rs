@@ -91,7 +91,7 @@ fn main() {
     rune::handoff::shed_pca_compat_layers();
     rune::set_app_id(ID);
     if !rune::is_headless() {
-        ui::screens::start::prepare();
+        ui::art::halftone::prepare();
     }
     #[cfg(all(target_os = "windows", target_env = "msvc"))]
     rune::set_app_icon_resource(1);
@@ -329,8 +329,10 @@ mod tests {
             rt.frame(0.);
             let input = rt.find("signin-address-input").expect("address");
             let action = rt.find("signin-submit").expect("connect");
-            assert!(action.0 > input.0 && action.0 < size.0 && action.1 < size.1);
-            assert!((input.1 - action.1).abs() <= 1.);
+            assert!(action.1 > input.1 && action.0 < size.0 && action.1 < size.1);
+            let field = rt.presented("signin-address").expect("field").0;
+            let button = rt.presented("signin-submit").expect("button").0;
+            assert_eq!((field[0], field[2]), (button[0], button[2]));
             assert!(rt.find("start-demo").is_none());
             assert!(rt.find("start-appearance").is_none());
             rt.key(rune::KeyEvent::from(rune::Key::Text(

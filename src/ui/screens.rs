@@ -82,7 +82,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         return shell::page(s, t, cx, shell::Page::new(body).loading());
     }
     match &s.route {
-        Route::Start | Route::SignIn => start::view(s, cx),
+        Route::Start | Route::SignIn => start::view(s, t, cx),
         Route::Home => home::view(s, t, cx),
         Route::Library(_) => library::view(s, t, cx),
         Route::Person(id) => detail::person(s, t, cx, id),

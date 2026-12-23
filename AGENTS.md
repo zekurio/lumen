@@ -65,7 +65,7 @@ See the [workspace boundaries](docs/architecture.md) for dependency direction an
 | [src/ui/screens.rs](src/ui/screens.rs) | One module per page: `start`, `signin`, `home`, `library`, `detail`, `watch` and `settings`. `gallery` holds the debug pages that show the kit. |
 | [src/ui/font.rs](src/ui/font.rs), [icons.rs](src/ui/icons.rs) | The type roles and the icon set. |
 | [src/ui/picture.rs](src/ui/picture.rs), [art.rs](src/ui/art.rs) | Remote artwork, seeded fallback pictures, scrims and film grain. |
-| [assets/](assets) | Sofia Sans in three widths, the welcome seascape, the app icon and the matugen template. The binary embeds the fonts, the artwork and the 256 pixel icon. |
+| [assets/](assets) | Sofia Sans in three widths, language lists, the app icon, and the matugen template. The binary embeds the fonts, translations, and the 256 pixel icon. |
 
 `design/` holds the design boards the interface follows. `design/kit.css` is the spec the components cite. Git ignores the folder, so a fresh clone does not have it.
 

@@ -351,7 +351,7 @@ pub(super) fn bare(t: &Theme, cx: &mut Cx<State>) -> El {
         .items_center()
         .window_drag()
         .child(spacer())
-        .child(window_buttons(t, cx, true, false));
+        .child(window_buttons(t, cx, false, false));
     if insets.top > 0.0 {
         col()
             .w_full()

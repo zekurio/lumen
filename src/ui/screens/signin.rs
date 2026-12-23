@@ -631,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn discovery_keeps_the_wordmark_heading_and_form_edges_in_place() {
+    fn discovery_keeps_the_wordmark_and_card_centred_with_matching_edges() {
         for size in [
             (2548., 1384.),
             (1552., 908.),
@@ -644,16 +644,17 @@ mod tests {
             let mark = address.presented("wordmark").unwrap().0;
             let field = address.presented("signin-address").unwrap().0;
             let button = login.presented("signin-browser").unwrap().0;
+            let card_a = address.presented("signin-card").unwrap().0;
+            let card_b = login.presented("signin-card").unwrap().0;
             assert_eq!(mark, login.presented("wordmark").unwrap().0, "{size:?}");
+            assert_eq!((card_a[0], card_a[2]), (card_b[0], card_b[2]), "{size:?}");
             assert_eq!((field[0], field[2]), (button[0], button[2]), "{size:?}");
-            let a = address.presented("signin-address-form").unwrap().0;
-            let b = login.presented("signin-browser-form").unwrap().0;
-            assert_eq!(a[..2], b[..2], "{size:?}");
-            let a = address.presented("signin-address-heading").unwrap().0;
-            let b = login.presented("signin-server-name").unwrap().0;
-            assert_eq!((a[0], a[1], a[3]), (b[0], b[1], b[3]), "{size:?}");
-            if size.0 > size.1 * 1.5 && size.1 >= 700. {
-                let center = (mark[1] + field[1] + field[3]) / 2.;
+            assert!(
+                ((card_a[0] + card_a[2] / 2.) - size.0 / 2.).abs() <= 1.,
+                "{size:?} card not horizontally centred"
+            );
+            if size.1 >= 700. {
+                let center = card_a[1] + card_a[3] / 2.;
                 assert!((center - size.1 / 2.).abs() < 45., "{size:?} at {center}");
             }
         }
