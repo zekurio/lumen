@@ -143,11 +143,11 @@ pub struct State {
     pub engine: Result<String, String>,
     pub appearance: Appearance,
     pub system_dark: Cell<bool>,
-    /// Every theme the user can pick: the presets, then the files in `~/.config/lumen/themes`.
+    /// Every theme the user can pick: the presets, then the files in the themes folder.
     pub themes: Vec<ThemeDef>,
     /// Theme files that could not be read, for Settings to show.
     pub theme_problems: Vec<Problem>,
-    /// Looks at the themes folder once a second.
+    /// Notices theme files that change while Lumen runs.
     pub themes_watch: Option<Watch>,
     /// Where the Appearance settings are saved, what was saved last, and when.
     pub saved_appearance: Option<(PathBuf, Appearance, f64)>,
@@ -195,7 +195,7 @@ pub struct State {
 pub struct Boot {
     engine: Result<String, String>,
     connection: connection::Connection,
-    loaded_themes: Option<(PathBuf, Loaded)>,
+    loaded_themes: Option<(Watch, Loaded)>,
     appearance_path: Option<PathBuf>,
     appearance: Option<Appearance>,
     headless: bool,
@@ -218,10 +218,7 @@ impl Boot {
         crate::config::import_preferences();
         let connection = connection::Connection::load();
         crate::i18n::set(&connection.language);
-        let loaded_themes = themefile::themes_dir().map(|dir| {
-            let loaded = themefile::load_dir(&dir);
-            (dir, loaded)
-        });
+        let loaded_themes = themefile::themes_dir().map(Watch::open);
         let mut all_themes = theme::presets();
         if let Some((_, loaded)) = &loaded_themes {
             all_themes.extend(loaded.themes.clone());
@@ -246,9 +243,9 @@ impl Boot {
             return state;
         }
         state.connection = self.connection;
-        if let Some((dir, loaded)) = self.loaded_themes {
+        if let Some((watch, loaded)) = self.loaded_themes {
             state.set_theme_files(loaded);
-            state.themes_watch = Some(Watch::new(dir));
+            state.themes_watch = Some(watch);
         }
         if let Some(path) = self.appearance_path {
             if let Some(appearance) = self.appearance {
@@ -592,7 +589,8 @@ impl State {
 /// always begins without access to the user's account.
 pub fn setup(s: &mut State, wake: rune::Waker) {
     if let Some(watch) = &mut s.themes_watch {
-        watch.start_background(wake.clone());
+        let wake = wake.clone();
+        watch.start(move || wake());
     }
     s.jobs.wake = Some(wake);
     if s.is_demo() || rune::is_headless() {
@@ -623,15 +621,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.appearance.tint_with_artwork && matches!(s.route, Route::Detail(_)) {
         changed |= s.artwork.as_ref().is_some_and(|a| a.tint_changed());
     }
-    let loaded = s.themes_watch.as_mut().and_then(|watch| watch.poll(now));
-    if let Some(loaded) = loaded {
+    if let Some(loaded) = s.themes_watch.as_ref().and_then(Watch::take) {
         s.set_theme_files(loaded);
         changed = true;
-    }
-    if let Some(watch) = &s.themes_watch
-        && !watch.is_background()
-    {
-        tx.wake_at(watch.due());
     }
     if let Some((path, saved, at)) = s.saved_appearance.as_mut()
         && *saved != s.appearance

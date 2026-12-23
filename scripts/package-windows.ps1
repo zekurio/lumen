@@ -59,8 +59,7 @@ try {
     @"
 Lumen v$Version (Windows x86_64, preview)
 
-Settings and themes live in %APPDATA%\lumen.
-Artwork cache lives in %LOCALAPPDATA%\lumen\cache.
+Settings, themes and the artwork cache live in %APPDATA%\lumen.
 
 libmpv builds and sources: https://github.com/shinchiro/mpv-winbuild-cmake
 Vulkan loader: https://vulkan.lunarg.com/ (see VulkanRT-License.txt)

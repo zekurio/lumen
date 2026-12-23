@@ -219,9 +219,10 @@ struct DiskCache {
 
 impl DiskCache {
     fn open() -> Option<Self> {
-        let root = cache_root()?;
-        let dir = root.join("artwork");
-        std::fs::create_dir_all(&dir).ok()?;
+        if rune::is_headless() {
+            return None;
+        }
+        let dir = crate::config::create_cache(&crate::config::cache_dir()?, "artwork").ok()?;
         Some(Self {
             dir,
             writes: AtomicU64::new(0),
@@ -300,69 +301,6 @@ impl DiskCache {
         }
         self.pruning.store(false, Ordering::Release);
     }
-}
-
-#[cfg(any(target_os = "windows", test))]
-fn cache_root_windows(
-    local_appdata: Option<PathBuf>,
-    userprofile: Option<PathBuf>,
-) -> Option<PathBuf> {
-    local_appdata
-        .or_else(|| userprofile.map(|home| home.join("AppData").join("Local")))
-        .map(|dir| dir.join("lumen").join("cache"))
-}
-
-fn cache_root() -> Option<PathBuf> {
-    if rune::is_headless() {
-        return None;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        // In unit tests, do not pollute the user's real %LOCALAPPDATA%.
-        #[cfg(test)]
-        {
-            None
-        }
-        #[cfg(not(test))]
-        {
-            let absolute = |var: &str| {
-                std::env::var_os(var)
-                    .map(PathBuf::from)
-                    .filter(|path| path.is_absolute())
-            };
-            cache_root_windows(absolute("LOCALAPPDATA"), absolute("USERPROFILE"))
-        }
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let xdg = std::env::var_os("XDG_CACHE_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        // In unit tests, do not pollute the user's real cache directory unless XDG_CACHE_HOME is set.
-        #[cfg(test)]
-        let home = None;
-        #[cfg(not(test))]
-        let home = std::env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        resolve_cache_root(xdg, home, cfg!(target_os = "macos"))
-    }
-}
-
-#[cfg(any(not(target_os = "windows"), test))]
-fn resolve_cache_root(
-    xdg_cache_home: Option<PathBuf>,
-    home: Option<PathBuf>,
-    macos: bool,
-) -> Option<PathBuf> {
-    if let Some(xdg) = xdg_cache_home {
-        return Some(xdg.join("lumen"));
-    }
-    let home = home?;
-    if macos {
-        return Some(home.join("Library").join("Caches").join(crate::ID));
-    }
-    Some(home.join(".cache").join("lumen"))
 }
 
 /// 128-bit opaque hex cache key from `(base, url)` using two independent 64-bit FNV-1a passes.
@@ -794,52 +732,5 @@ mod tests {
         cache.complete(&failed, 0);
         assert!(cache.entries["4"].retry.is_some());
         assert_eq!(cache.bytes, 3 * BUDGET / 4);
-    }
-
-    #[test]
-    fn cache_root_uses_macos_caches_and_respects_xdg_override() {
-        let home = PathBuf::from("/Users/lena");
-        let xdg = PathBuf::from("/tmp/lumen-xdg-cache");
-        assert_eq!(
-            resolve_cache_root(None, Some(home.clone()), true),
-            Some(home.join("Library").join("Caches").join(crate::ID))
-        );
-        assert_eq!(
-            resolve_cache_root(Some(xdg.clone()), Some(home.clone()), true),
-            Some(xdg.join("lumen"))
-        );
-        assert_eq!(
-            resolve_cache_root(None, Some(home.clone()), false),
-            Some(home.join(".cache").join("lumen"))
-        );
-        assert_eq!(resolve_cache_root(None, None, true), None);
-
-        // The folder keeps its name in every language of the window.
-        crate::i18n::set("de");
-        assert_eq!(
-            resolve_cache_root(None, Some(home.clone()), true),
-            Some(home.join("Library").join("Caches").join(crate::ID))
-        );
-    }
-
-    #[test]
-    fn windows_cache_root_uses_local_appdata_with_userprofile_fallback() {
-        let local = PathBuf::from(r"C:\Users\Alice\AppData\Local");
-        let profile = PathBuf::from(r"C:\Users\Alice");
-        assert_eq!(
-            cache_root_windows(Some(local.clone()), Some(profile.clone())),
-            Some(local.join("lumen").join("cache"))
-        );
-        assert_eq!(
-            cache_root_windows(None, Some(profile.clone())),
-            Some(
-                profile
-                    .join("AppData")
-                    .join("Local")
-                    .join("lumen")
-                    .join("cache")
-            )
-        );
-        assert_eq!(cache_root_windows(None, None), None);
     }
 }

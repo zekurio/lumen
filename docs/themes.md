@@ -46,7 +46,15 @@ Adjusting any slider in Settings saves your customisation as `"My theme"` in `ap
 
 ## Write your own theme
 
-Open the themes folder from **Settings → Appearance** and drop a `.toml` file there. It lives inside the [configuration folder](usage.md#local-files), normally `%APPDATA%\lumen\themes` on Windows, `~/Library/Application Support/dev.zekurio.Lumen/themes` on macOS or `~/.config/lumen/themes` on Linux. Lumen watches the directory while running and reloads changes within a second. Hidden files are ignored.
+Click **Open themes folder** in **Settings → Appearance** and put a `.toml` file there. If the folder has no theme yet, Lumen adds a commented `example.toml` to start from.
+
+| System | Themes folder |
+| --- | --- |
+| Linux | `~/.config/lumen/themes`, or `$XDG_CONFIG_HOME/lumen/themes` when that is set |
+| macOS | `~/Library/Application Support/dev.zekurio.Lumen/themes` |
+| Windows | `%APPDATA%\lumen\themes` |
+
+The file name does not matter, but it must end in `.toml` and not start with a dot. Lumen identifies a theme by its `name`, which must differ from the built-in themes and from your other files. Save the file and its card appears in **Settings → Appearance**. Click the card to use it.
 
 ```toml
 name = "Heide"
@@ -110,6 +118,49 @@ Lumen supports the following role names.
 - **Over artwork:** `ink`, `on-ink`, `on-ink-2`, `scrim`
 - **Shadows:** `shadow-far`, `shadow-near`
 
+## Live reload
+
+Lumen checks the themes folder twice a second while it runs. When a file changes, it waits until the file has stayed the same for 0.1 seconds, then reads the folder again. If the theme in use changed, the window takes the new colours. You do not need to restart Lumen or send it a signal.
+
+- A theme that changed while Lumen was closed has its new colours at the next start.
+- Links work, including links into the Nix store. Lumen reloads when a link points to another file.
+- If you break the theme in use, or delete its file, the window keeps the last colours that worked.
+- Keep the `name` the same. Lumen treats a new name as a new theme and does not switch to it.
+- Moving a slider in **Your colours** makes your own copy, which stops following the file. **Reset** goes back to the file.
+
+## Colours from your wallpaper with matugen
+
+[matugen](https://github.com/InioX/matugen) picks a palette from your wallpaper and fills in templates with it. Lumen has a template with a light and a dark variant, [assets/themes/matugen.toml](../assets/themes/matugen.toml).
+
+1. Save the template as `~/.config/matugen/templates/lumen.toml`.
+
+   ```sh
+   curl --create-dirs -o ~/.config/matugen/templates/lumen.toml \
+     https://raw.githubusercontent.com/zekurio/lumen/main/assets/themes/matugen.toml
+   ```
+
+2. Add it to `~/.config/matugen/config.toml`. On macOS and Windows, change `output_path` to the themes folder from the table above.
+
+   ```toml
+   [templates.lumen]
+   input_path = "~/.config/matugen/templates/lumen.toml"
+   output_path = "~/.config/lumen/themes/matugen.toml"
+   ```
+
+3. Run matugen with your wallpaper.
+
+   ```sh
+   matugen image ~/Pictures/wallpaper.jpg
+   ```
+
+4. Choose **Matugen** in **Settings → Appearance**. You only do this once.
+
+From then on, Lumen changes colour each time matugen runs. It needs no `post_hook`. Both variants are in the file, so the light and dark switch in Lumen keeps working whichever mode matugen ran in.
+
+The template takes the surfaces, text and danger colour from matugen as well as the accent. To take only the accent and let Lumen derive the rest, delete both `[variants.roles]` tables from your copy.
+
+Other generators work the same way. Have them write a theme file with a fixed `name` into the themes folder.
+
 ## Troubleshooting
 
-Lumen reports unknown keys. If a theme file fails to parse or contains an out-of-range value, Lumen lists the filename and the exact reason in **Settings → Appearance** so you can fix it without restarting.
+If Lumen cannot use a theme file, **Settings → Appearance** lists the file name and the reason. Common reasons are an unknown key, a value out of range and a `name` another theme already has. The list updates when you save the file.
