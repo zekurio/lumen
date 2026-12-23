@@ -87,7 +87,7 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
             .child(icon(glyph, 17.).color(t.fg_3))
             .child(
                 text(label.to_owned())
-                    .w(122.)
+                    .w(144.)
                     .font(font::STRONG)
                     .color(t.fg),
             )

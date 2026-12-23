@@ -117,7 +117,7 @@ pub fn billing(
                 .w_full()
                 .items_start()
                 .gap(space::S3)
-                .child(text(job).w(86.).font(style).color(label))
+                .child(text(job).w(108.).font(style).color(label))
                 .child(
                     text(names)
                         .font(style)

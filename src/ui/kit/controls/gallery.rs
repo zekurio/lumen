@@ -495,7 +495,7 @@ fn avatars(t: &Theme) -> El {
 
 fn setting_row(s: &State, t: &Theme) -> El {
     let body = col()
-        .w(720.0)
+        .w(856.0)
         .child(
             SettingRow::new("Film grain on backdrops")
                 .help("It hides banding in gradients.")
@@ -728,7 +728,7 @@ fn settings_rows(s: &State, t: &Theme) -> El {
                 ),
         );
     let main = col()
-        .w(776.0)
+        .w(888.0)
         .pt(20.0)
         .pl(32.0)
         .child(section(
@@ -752,7 +752,7 @@ fn settings_rows(s: &State, t: &Theme) -> El {
                 .a11y_hidden(),
         );
     let window = row()
-        .w(1008.0)
+        .w(1120.0)
         .pb(space::S5)
         .radius(radius::R3)
         .fill(t.bg)

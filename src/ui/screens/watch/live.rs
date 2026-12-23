@@ -339,7 +339,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
                 text(reason.to_owned())
                     .wrap()
                     .align(rune::Align::Center)
-                    .max_w(440.)
+                    .max_w(520.)
                     .font(font::BODY)
                     .color(t.on_ink_2),
             )

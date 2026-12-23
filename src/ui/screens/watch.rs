@@ -458,7 +458,7 @@ fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
                         .color(t.on_ink_2)
                         .wrap()
                         .align(Align::Center)
-                        .max_w(420.0),
+                        .max_w(520.0),
                 )
                 .child(back.mt(space::S2)),
         )

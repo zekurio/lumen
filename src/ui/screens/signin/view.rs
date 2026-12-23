@@ -361,7 +361,7 @@ fn field(
             .w_full()
             .items_center()
             .gap(space::S2)
-            .child(label.w(76.))
+            .child(label.w(92.))
             .child(built)
     } else {
         col().w_full().gap(6.).child(label).child(built)

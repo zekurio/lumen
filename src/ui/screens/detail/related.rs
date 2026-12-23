@@ -343,7 +343,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             .grow(1.)
             .shrink()
             .min_w(0.)
-            .max_w(720.)
+            .max_w(856.)
             .gap(space::S3)
             .child(
                 text(p.name.clone())

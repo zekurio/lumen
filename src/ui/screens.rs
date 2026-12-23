@@ -67,7 +67,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .child(
                     rune::text(message.to_owned())
                         .wrap()
-                        .max_w(420.)
+                        .max_w(520.)
                         .color(t.fg)
                         .font(font::BODY),
                 )
