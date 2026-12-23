@@ -22,6 +22,7 @@ pub(super) mod cards;
 pub mod detail;
 pub mod home;
 pub mod library;
+pub mod party;
 pub mod settings;
 pub mod signin;
 pub mod watch;
@@ -35,6 +36,7 @@ pub struct Screens {
     pub settings: settings::Screen,
     pub signin: signin::Screen,
     pub watch: watch::Screen,
+    pub party: party::Party,
     /// File searches and editable input stay separate from the cloned playback snapshot.
     pub subtitles: watch::Finder,
 }
@@ -127,6 +129,7 @@ pub fn scenes() -> Vec<crate::app::Scene> {
     all.extend_from_slice(detail::SCENES);
     all.extend_from_slice(library::SCENES);
     all.extend_from_slice(watch::SCENES);
+    all.extend_from_slice(party::SCENES);
     all.extend_from_slice(settings::SCENES);
     all
 }

@@ -567,6 +567,16 @@ impl Client {
     }
 
     fn request(&self, method: Method, url: Url, body: Option<Value>) -> Result<Response> {
+        self.authorized(method, url, body, None)
+    }
+
+    pub(crate) fn authorized(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<Value>,
+        room_token: Option<&str>,
+    ) -> Result<Response> {
         if !self.same_site(&url) {
             return Err(Error::Address);
         }
@@ -590,6 +600,9 @@ impl Client {
                     req = req.header("X-Profile-Token", pin);
                 }
             }
+            if let Some(token) = room_token {
+                req = req.header("X-Room-Token", token);
+            }
             if let Some(json) = &body {
                 req = req.json(json);
             }
@@ -612,6 +625,10 @@ impl Client {
             // session valid. Only a rejected refresh can end that session.
             // Login, device approvals and refresh itself have no bearer.
             let renewed = self.bearer(token.as_deref())?;
+            // Room writes and single-use tickets must never be replayed.
+            if method != Method::GET && url.path().contains("/api/v2/watch-together/") {
+                return response;
+            }
             if url.path().ends_with("/verify-pin") {
                 return Err(Error::Rejected(crate::Rejection::RefreshedPin));
             }
@@ -681,7 +698,7 @@ fn read(response: Response, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
+pub(crate) fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
     serde_json::from_slice(&read(response, 32 * 1024 * 1024)?).map_err(|_| Error::Response)
 }
 

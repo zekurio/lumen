@@ -153,7 +153,11 @@ pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 
         0.0
     };
     // Search, the bell, and the avatar with its margins of 6, the gap included, and 4.
-    back + GAP
+    back + if s.screens.party.available() {
+        GAP + size::CONTROL
+    } else {
+        0.
+    } + GAP
         + search
         + GAP
         + size::CONTROL
@@ -222,6 +226,14 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> E
         } else {
             bar.child(search::field(s, t, clear, search::field_width(width)).mr(8.0))
         };
+    }
+    if s.screens.party.available() {
+        let party = &s.screens.party;
+        let mut button = icon_button(t, look, &icons::USERS, tr("party.title"), "party-open");
+        if party.room.is_some() {
+            button = button.fill(look.wash);
+        }
+        bar = bar.child(button.on_press(crate::ui::screens::party::open));
     }
     bar = bar.child(bell(s, t, look)).child(avatar(s, t, look));
     if let Some(buttons) = buttons(t, cx, clear, true) {

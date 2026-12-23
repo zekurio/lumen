@@ -64,6 +64,17 @@ On Linux and macOS, video plays in up to 4K, decoded and drawn on the GPU. On Li
 
 On Windows, and without a suitable GPU driver, video is SDR at up to 1920×1080. Higher-resolution sources scale down.
 
+## Watch parties
+
+When your Silo server supports Watch Together, open **Watch Party** using the people icon next to the bell. Paste a room code or an invite link from the same server and choose **Join**. To invite others, choose **Host a party** or **Create a vote room**, then copy the room code or invite link.
+
+Close the panel to browse while staying in the room. Open a movie or series and choose **More → Watch Party**. For a specific episode, use the people icon on its thumbnail.
+
+- In a host-led room, choose a title and wait for guests to mark themselves ready. **Play for everyone** starts the selection. If Silo offers a shared resume point, you can start there instead.
+- In a voting room, anyone can suggest a title or vote. The host presses **Play** beside the chosen suggestion.
+- In the player, open **Watch Party** to see who is connected. The host can allow guests to pause and resume, or to seek as well. Volume, audio, subtitles and quality stay local. Silo controls episode changes and keeps playback at normal speed.
+- **Back** leaves the player and keeps you in the room. **Join playback** catches up with the group. Guests can **Leave party**. The host can **Stop for everyone** to return to the lobby or **End party for everyone** to close the room.
+
 ## Keyboard shortcuts
 
 In **Settings → Shortcuts**, select a playback letter and press a new one. Choosing an assigned letter swaps the two actions. Press **Esc** to cancel or choose **Restore defaults** to reset all eight letters. The table shows the default bindings.
