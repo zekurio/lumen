@@ -92,7 +92,7 @@ impl Decoder {
             generation: 0,
             duration: 0.,
             position: 0.,
-            paused: false,
+            paused: request.room_position.is_some(),
             volume: request.volume,
             muted: request.muted,
             speed: request.speed,

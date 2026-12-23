@@ -506,6 +506,7 @@ impl State {
         self.screens.library = Default::default();
         self.screens.home = Default::default();
         self.screens.watch = Default::default();
+        self.screens.party = Default::default();
         self.session = Session::SignedOut;
     }
 
@@ -648,13 +649,18 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= online::poll(s, now, tx);
     changed |= s.toasts.poll(now, tx);
+    changed |= crate::ui::screens::party::poll(s, tx);
     changed |= crate::ui::screens::poll(s, now, tx);
+    crate::ui::screens::party::sync(s);
     changed |= crate::ui::shell::poll(s, now, tx);
     changed
 }
 
 /// Keys no focused control took. The open page gets them first, then the shell.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.screens.party.open {
+        return true;
+    }
     crate::ui::screens::on_key(s, key, tx) || crate::ui::shell::on_key(s, key, tx)
 }
 

@@ -10,6 +10,7 @@ pub mod dashboard;
 mod http;
 mod notifications;
 pub use notifications::{Inbox, Notification};
+pub mod party;
 pub mod playback;
 mod subtitles;
 pub use subtitles::{Candidate, SearchResults};

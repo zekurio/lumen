@@ -38,7 +38,8 @@ impl Transport {
                 },
                 quality: prefs.quality.clone(),
                 fixed_file: request.file.is_some(),
-                position: request.restart.then_some(0.),
+                preparation: request.preparation.clone(),
+                position: request.room_position.or(request.restart.then_some(0.)),
                 audio,
                 disposable: request.disposable,
             },
@@ -95,6 +96,8 @@ impl Transport {
             item.versions[0].duration_seconds = (duration.round() as u32).max(1);
         }
         let info = Info {
+            session_id: plan.session_id.clone(),
+            prepared_episode: self.request.preparation.is_some(),
             method: plan.method()?,
             quality: self.session.quality.clone(),
             active: plan.active_quality.clone(),
@@ -134,6 +137,7 @@ impl Transport {
                     .map(|t| t.index),
                 quality: previous.quality.clone(),
                 fixed_file: self.request.file.is_some(),
+                preparation: None,
                 disposable: self.request.disposable,
             },
         )?;
@@ -151,6 +155,7 @@ impl Transport {
         if selection != session.plan.subtitle_index() {
             session.replan(&Replan::Subtitle(selection), position)?;
         }
+        self.request.preparation = None;
         self.session = session;
         Ok(())
     }

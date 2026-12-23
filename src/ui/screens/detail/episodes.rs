@@ -315,6 +315,23 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
                     .a11y_hidden(),
             ))
             .child(kit::focus_ring(status, t));
+        if s.screens.party.available() {
+            let id = ep.id.clone();
+            let button = row()
+                .key(format!("detail-ep-party-{id}"))
+                .absolute(w - 40., h - 50.)
+                .size(32., 32.)
+                .center()
+                .role("button")
+                .label(tr("party.title"))
+                .help(tr("party.title"))
+                .focusable(true)
+                .radius(radius::FULL)
+                .fill(t.scrim)
+                .child(icon(&icons::USERS, 18.).color(t.on_ink))
+                .on_press(move |s: &mut State| crate::ui::screens::party::episode(s, id.clone()));
+            image = image.child(kit::focus_ring(on_hover(button), t));
+        }
         if current && !played {
             let label = if ep.is_in_progress() {
                 tr("detail.continue")
