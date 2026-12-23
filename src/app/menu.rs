@@ -602,10 +602,9 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
 mod tests {
     use std::collections::HashSet;
 
-    use rune::{Env, MenuLocation, Runtime};
+    use rune::MenuLocation;
 
     use super::*;
-    use crate::model::fixtures;
 
     fn find_item<'a>(items: &'a [MenuItem<State>], id: &str) -> Option<&'a MenuItem<State>> {
         for item in items {
@@ -646,22 +645,17 @@ mod tests {
     }
 
     #[test]
-    fn menu_ids_are_unique_and_valid_across_states() {
-        for state in [State::default(), State::demo(), {
-            let mut s = State::demo();
-            s.route = Route::Player(fixtures::BREAKWATER.into());
-            s
-        }] {
-            let items = build_items(&Snapshot::from_state(&state, false));
-            let mut ids = HashSet::new();
-            collect_leaf_ids(&items, &mut ids);
-            let about_count = items.iter().filter(|i| i.is_about()).count();
-            assert_eq!(about_count, 1);
-            assert!(ids.contains("app-settings"));
-            assert!(ids.contains("go-home"));
-            assert!(ids.contains("playback-toggle"));
-            assert!(ids.contains("help-shortcuts"));
-        }
+    fn menu_ids_are_unique_and_valid() {
+        let state = State::default();
+        let items = build_items(&Snapshot::from_state(&state, false));
+        let mut ids = HashSet::new();
+        collect_leaf_ids(&items, &mut ids);
+        let about_count = items.iter().filter(|i| i.is_about()).count();
+        assert_eq!(about_count, 1);
+        assert!(ids.contains("app-settings"));
+        assert!(ids.contains("go-home"));
+        assert!(ids.contains("playback-toggle"));
+        assert!(ids.contains("help-shortcuts"));
     }
 
     #[test]
@@ -674,95 +668,5 @@ mod tests {
         assert!(!find_item(&items, "go-search").unwrap().is_enabled());
         assert!(!find_item(&items, "go-back").unwrap().is_enabled());
         assert!(!find_item(&items, "playback-toggle").unwrap().is_enabled());
-    }
-
-    #[test]
-    fn signed_in_menu_lists_libraries_profiles_and_invokes_actions() {
-        let mut rt = Runtime::new(
-            State::demo(),
-            crate::ui::view,
-            (1280., 720.),
-            Env::default(),
-        );
-        rt.frame(0.);
-
-        let snap = Snapshot::from_state(&rt.state, false);
-        assert!(snap.signed_in);
-        assert!(!snap.libraries.is_empty());
-        assert!(!snap.profiles.is_empty());
-
-        let items = build_items(&snap);
-        assert!(find_item(&items, "go-home").unwrap().is_checked());
-        assert!(find_item(&items, "go-library-0").unwrap().is_enabled());
-        assert!(find_item(&items, "app-sign-out").unwrap().is_enabled());
-
-        // Switching to the first library and Dark mode through menu items updates state.
-        let lib_id = snap.libraries[0].0.clone();
-        let go_lib = find_item(&items, "go-library-0").unwrap().action().unwrap();
-        let dark = find_item(&items, "view-mode-dark")
-            .unwrap()
-            .action()
-            .unwrap();
-        let settings = find_item(&items, "app-settings").unwrap().action().unwrap();
-        rt.update(|s, tx| {
-            go_lib.call(s, tx);
-            dark.call(s, tx);
-        });
-        assert_eq!(rt.state.route, Route::Library(lib_id));
-        assert_eq!(rt.state.appearance.mode, Mode::Dark);
-
-        rt.update(|s, tx| settings.call(s, tx));
-        assert_eq!(rt.state.route, Route::Settings(SettingsPane::Appearance));
-
-        let back = find_item(
-            &build_items(&Snapshot::from_state(&rt.state, false)),
-            "go-back",
-        )
-        .unwrap()
-        .action()
-        .unwrap();
-        rt.update(|s, tx| back.call(s, tx));
-        assert!(matches!(rt.state.route, Route::Library(_)));
-    }
-
-    #[test]
-    fn playback_menu_enables_controls_and_reflects_pause_and_mute() {
-        let mut s = State::demo();
-        s.route = Route::Player(fixtures::BREAKWATER.into());
-        let mut rt = Runtime::new(s, crate::ui::view, (1280., 720.), Env::default());
-        rt.frame(0.);
-
-        let items = build_items(&Snapshot::from_state(&rt.state, false));
-        let toggle = find_item(&items, "playback-toggle").unwrap();
-        assert!(toggle.is_enabled());
-        assert_eq!(toggle.title(), "Pause");
-        assert!(find_item(&items, "playback-audio").unwrap().is_enabled());
-        assert!(
-            find_item(&items, "playback-subtitles")
-                .unwrap()
-                .is_enabled()
-        );
-
-        let toggle_action = toggle.action().unwrap();
-        let mute_action = find_item(&items, "playback-mute")
-            .unwrap()
-            .action()
-            .unwrap();
-        rt.update(|s, tx| {
-            toggle_action.call(s, tx);
-            mute_action.call(s, tx);
-        });
-        rt.frame(0.1);
-
-        let updated = build_items(&Snapshot::from_state(&rt.state, true));
-        assert_eq!(
-            find_item(&updated, "playback-toggle").unwrap().title(),
-            "Play"
-        );
-        assert!(find_item(&updated, "playback-mute").unwrap().is_checked());
-        assert_eq!(
-            find_item(&updated, "view-fullscreen").unwrap().title(),
-            "Exit Full Screen"
-        );
     }
 }

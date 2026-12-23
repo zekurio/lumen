@@ -135,9 +135,7 @@ fn current(s: &State) -> Option<Resource> {
 }
 
 pub fn page_state(s: &State) -> Option<Result<(), &str>> {
-    if s.is_demo() || s.client.is_none() {
-        return None;
-    }
+    s.client.as_ref()?;
     let key = current(s)?;
     let Some(load) = s.online.requests.get(&key) else {
         return Some(Ok(()));
@@ -159,9 +157,7 @@ pub fn retry(s: &mut State) {
 
 /// Keep the series and season picker available while one season loads.
 pub fn season_state<'a>(s: &'a State, season: &str) -> Option<Result<(), &'a str>> {
-    if s.is_demo() || s.client.is_none() {
-        return None;
-    }
+    s.client.as_ref()?;
     let load = s.online.requests.get(&Resource::Episodes(season.into()));
     if load.is_some_and(|l| l.visible) {
         None
@@ -577,7 +573,7 @@ fn previews(s: &mut State, client: &Client, now: f64) {
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    if s.is_demo() || s.session != Session::SignedIn {
+    if s.session != Session::SignedIn {
         return false;
     }
     let Some(client) = s.client.clone() else {
@@ -688,16 +684,19 @@ pub fn change(s: &mut State, id: Id, change: Change) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::fixtures::{TIDEWATER, TIDEWATER_S2};
 
     #[test]
     fn returning_from_playback_keeps_visible_pages_through_refresh_and_failure() {
-        let mut s = State::demo();
-        s.demo = false;
-        s.client = Some(crate::backend::client("http://127.0.0.1", "device".into()).unwrap());
+        let mut s = State {
+            session: Session::SignedIn,
+            client: Some(crate::backend::client("http://127.0.0.1", "device".into()).unwrap()),
+            ..State::default()
+        };
+        let series_id = "series-1";
+        let season_id = "season-2";
         for route in [
             Route::Home,
-            Route::Detail(TIDEWATER.into()),
+            Route::Detail(series_id.into()),
             Route::Library("movies".into()),
         ] {
             s.route = route;
@@ -716,13 +715,13 @@ mod tests {
             s.online.requests.get_mut(&key).unwrap().error = Some("Offline".into());
             assert_eq!(page_state(&s), None);
         }
-        let key = Resource::Episodes(TIDEWATER_S2.into());
-        assert_eq!(season_state(&s, TIDEWATER_S2), Some(Ok(())));
+        let key = Resource::Episodes(season_id.into());
+        assert_eq!(season_state(&s, season_id), Some(Ok(())));
         let ticket = s.online.begin(&key).unwrap();
         assert!(s.online.finish(&key, ticket, true));
         s.online.refresh();
-        assert_eq!(season_state(&s, TIDEWATER_S2), None);
+        assert_eq!(season_state(&s, season_id), None);
         assert!(s.online.begin(&key).is_some());
-        assert_eq!(season_state(&s, TIDEWATER_S2), None);
+        assert_eq!(season_state(&s, season_id), None);
     }
 }

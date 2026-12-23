@@ -11,13 +11,10 @@
 //!   arguments.
 //! - Sizes, radii and spacing come from `theme::tok`. Type comes from `ui::font`.
 //! - What you press is round, what you look at is square.
-//! - Each module has a `gallery(t)` that shows every variant and state. The debug scenes
-//!   render it.
 
-use rune::{El, col, row, text};
+use rune::El;
 
-use crate::theme::{Theme, tok::space};
-use crate::ui::font;
+use crate::theme::Theme;
 
 pub mod badge;
 pub mod button;
@@ -42,46 +39,4 @@ pub fn focus_ring(el: El, t: &Theme) -> El {
 pub fn pop_shadow(el: El, t: &Theme) -> El {
     el.shadow(14.0, 36.0, t.shadow_far)
         .shadow(2.0, 6.0, t.shadow_near)
-}
-
-/// A titled block on a gallery page.
-#[cfg(any(debug_assertions, test))]
-pub fn specimen(t: &Theme, title: &str, body: El) -> El {
-    col()
-        .gap(space::S3)
-        .child(text(title).font(font::HEAD_S).color(t.fg_3))
-        .child(body)
-}
-
-/// A wrapping row of gallery samples.
-#[cfg(any(debug_assertions, test))]
-pub fn samples(items: impl IntoIterator<Item = El>) -> El {
-    row()
-        .gap(space::S3)
-        .flex_wrap()
-        .items_center()
-        .children(items)
-}
-
-/// A gallery page: a title over specimens, on the window background.
-#[cfg(any(debug_assertions, test))]
-pub fn gallery_page(t: &Theme, title: &str, specimens: impl IntoIterator<Item = El>) -> El {
-    col()
-        .key("gallery")
-        .w_full()
-        .fill(t.bg)
-        .padding(space::S6)
-        .gap(space::S6)
-        .child(text(title).font(font::HEAD_L).color(t.fg))
-        .children(specimens)
-}
-
-/// The foundation's own gallery page: buttons, badges and progress bars.
-#[cfg(any(debug_assertions, test))]
-pub fn gallery(t: &Theme) -> El {
-    gallery_page(
-        t,
-        "Buttons, badges, progress",
-        [button::gallery(t), badge::gallery(t), progress::gallery(t)],
-    )
 }

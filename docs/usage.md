@@ -1,6 +1,6 @@
 # Using Lumen
 
-[Install](../README.md#get-started) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
+[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
 
 ## Sign in
 
@@ -9,10 +9,6 @@ Enter your Silo server address on the start screen and press **Connect** or **En
 ```sh
 lumen --server https://media.example.org
 ```
-
-<p align="center">
-  <img src="images/start.png" width="840" alt="Lumen start screen over the seascape illustration with the server address field and Connect button." />
-</p>
 
 Lumen uses whichever sign-in method your server offers.
 

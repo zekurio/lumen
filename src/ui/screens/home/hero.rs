@@ -14,7 +14,7 @@ use crate::theme::{
 };
 use crate::ui::kit::button::Size;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu};
-use crate::ui::kit::{self, Badge, Button, IconButton, overlay::Toast};
+use crate::ui::kit::{self, Badge, Button, IconButton};
 use crate::ui::{art, font, icons};
 
 use super::layout::Metrics;
@@ -364,39 +364,13 @@ fn menus(s: &mut State) -> &mut kit::overlay::Open {
 }
 
 /// Does what the menu item `id` names.
-fn pick(s: &mut State, id: &str, tx: &mut Tx) {
+fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
     let Some(item) = item(&s.catalog) else { return };
     let item_id = item.id.clone();
     let target = info_target(&s.catalog, item);
     match id {
-        "watched" => {
-            let now = !item.user.played;
-            if !s.is_demo() {
-                return online::change(s, item_id, Change::Watched(now));
-            }
-            s.catalog.set_played(&[item_id], now);
-            let message = if now {
-                tr("actions.marked_watched")
-            } else {
-                tr("actions.marked_unwatched")
-            };
-            s.toasts.push(Toast::ok(message), tx);
-        }
-        "watchlist" => {
-            if !s.is_demo() {
-                return online::change(s, target.id, Change::Watchlist(!target.user.in_watchlist));
-            }
-            let Some(user) = s.catalog.user_mut(&target.id) else {
-                return;
-            };
-            user.in_watchlist = !user.in_watchlist;
-            let message = if user.in_watchlist {
-                trf!("home.watchlist_added", title = target.title)
-            } else {
-                trf!("home.watchlist_removed", title = target.title,)
-            };
-            s.toasts.push(Toast::ok(message), tx);
-        }
+        "watched" => online::change(s, item_id, Change::Watched(!item.user.played)),
+        "watchlist" => online::change(s, target.id, Change::Watchlist(!target.user.in_watchlist)),
         "info" => s.go(Route::Detail(target.id)),
         _ => {}
     }

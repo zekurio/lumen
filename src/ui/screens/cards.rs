@@ -182,7 +182,6 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
             &s.menus,
             |s: &mut State| &mut s.menus,
             move |s, action, tx| {
-                let is_demo = s.is_demo();
                 let Some(item) = s.catalog.item(&id) else {
                     return;
                 };
@@ -193,18 +192,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
                     "watched" => Change::Watched(!item.is_played()),
                     _ => return,
                 };
-                if !is_demo {
-                    return online::change(s, id.clone(), change);
-                }
-                let Some(user) = s.catalog.user_mut(&id) else {
-                    return;
-                };
-                match change {
-                    Change::Watchlist(on) => user.in_watchlist = on,
-                    Change::Favourite(on) => user.is_favorite = on,
-                    Change::Watched(on) => s.catalog.mark_group(&id, on),
-                    Change::ClearProgress => unreachable!(),
-                }
+                online::change(s, id.clone(), change);
             },
         )
         .map(|menu| menu.focus_return(&selected.tile))

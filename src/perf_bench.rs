@@ -372,9 +372,12 @@ fn large_catalog() -> Catalog {
 }
 
 fn make_runtime(catalog: Catalog) -> Runtime<State> {
-    let mut state = State::demo();
-    state.catalog = catalog;
-    state.route = Route::Home;
+    let state = State {
+        session: app::Session::SignedIn,
+        catalog,
+        route: Route::Home,
+        ..State::default()
+    };
     let mut rt = Runtime::new(state, ui::view, SIZE, Env::default());
     rt.poll = Some(app::poll);
     rt.on_key = Some(app::on_key);

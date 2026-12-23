@@ -18,12 +18,3 @@ pub use grid::{
 pub use mark::Mark;
 pub use row::{Lead, ListRow, folded, rows};
 pub use shelf::Shelf;
-
-#[cfg(any(debug_assertions, test))]
-pub use gallery::{gallery, gallery_setup};
-
-#[cfg(any(debug_assertions, test))]
-mod gallery;
-
-#[cfg(test)]
-mod tests;

@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use rune::{Align, Color, El, Tx, icon, row, text_input};
+use rune::{Align, Color, El, InputMode, Tx, icon, row, text_input};
 
 use crate::app::State;
 use crate::i18n::tr;
@@ -42,6 +42,7 @@ pub struct TextField<'a> {
     height: f32,
     numeric: bool,
     secret: bool,
+    input_mode: Option<InputMode>,
     on_art: bool,
     disabled: bool,
     focused: bool,
@@ -65,6 +66,7 @@ impl<'a> TextField<'a> {
             height: 32.0,
             numeric: false,
             secret: false,
+            input_mode: None,
             on_art: false,
             disabled: false,
             focused: false,
@@ -111,6 +113,11 @@ impl<'a> TextField<'a> {
     /// Dots instead of the text, for a PIN or a password.
     pub fn secret(mut self, secret: bool) -> Self {
         self.secret = secret;
+        self
+    }
+
+    pub fn input_mode(mut self, mode: InputMode) -> Self {
+        self.input_mode = Some(mode);
         self
     }
 
@@ -189,6 +196,9 @@ impl<'a> TextField<'a> {
             .disabled(self.disabled);
         if self.secret {
             input = input.secure();
+        }
+        if let Some(mode) = self.input_mode {
+            input = input.input_mode(mode);
         }
         if !self.disabled {
             input = input.on_edit(move |s: &mut State| access(s));

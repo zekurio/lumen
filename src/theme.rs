@@ -380,8 +380,8 @@ macro_rules! roles {
             /// Role names as theme files spell them.
             pub const ROLES: &'static [&'static str] = &[$($name),*];
 
-            /// The galleries and the tests read a role by name.
-            #[cfg(any(debug_assertions, test))]
+            /// The tests read a role by name.
+            #[cfg(test)]
             pub fn role(&self, name: &str) -> Option<Color> {
                 match name {
                     $($name => Some(self.$field),)*

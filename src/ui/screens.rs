@@ -1,11 +1,10 @@
-//! One module per page. Each exposes the same five things:
+//! One module per page. Each exposes the same four things:
 //!
 //! - `pub struct Screen`: what the page keeps between frames. `State::screens` holds one.
 //! - `pub fn view(s, t, cx) -> El`: the page, window-sized.
 //! - `pub fn on_key(s, key, tx) -> bool`: keys no focused control took while the page is open.
 //! - `pub fn poll(s, now, tx) -> bool`: the page's turn between frames. True when it changed
 //!   something.
-//! - `pub const SCENES: &[Scene]`, in debug builds: named states for headless renders.
 
 use rune::{Cx, El, KeyEvent, Tx};
 
@@ -14,9 +13,6 @@ use crate::i18n::tr;
 use crate::theme::Theme;
 
 pub mod start;
-
-#[cfg(any(debug_assertions, test))]
-pub mod gallery;
 
 pub(super) mod cards;
 pub mod detail;
@@ -67,7 +63,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .child(
                     rune::text(message.to_owned())
                         .wrap()
-                        .max_w(420.)
+                        .max_w(520.)
                         .color(t.fg)
                         .font(font::BODY),
                 )
@@ -82,7 +78,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         return shell::page(s, t, cx, shell::Page::new(body).loading());
     }
     match &s.route {
-        Route::Start | Route::SignIn => start::view(s, cx),
+        Route::Start | Route::SignIn => start::view(s, t, cx),
         Route::Home => home::view(s, t, cx),
         Route::Library(_) => library::view(s, t, cx),
         Route::Person(id) => detail::person(s, t, cx, id),
@@ -117,19 +113,4 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             Route::Settings(_) => settings::poll(s, now, tx),
             Route::Start => false,
         }
-}
-
-/// Every page's scenes, for `main.rs` to register.
-#[cfg(any(debug_assertions, test))]
-pub fn scenes() -> Vec<crate::app::Scene> {
-    let mut all: Vec<crate::app::Scene> = Vec::new();
-    all.extend_from_slice(crate::ui::shell::SCENES);
-    all.extend_from_slice(signin::SCENES);
-    all.extend_from_slice(home::SCENES);
-    all.extend_from_slice(detail::SCENES);
-    all.extend_from_slice(library::SCENES);
-    all.extend_from_slice(watch::SCENES);
-    all.extend_from_slice(party::SCENES);
-    all.extend_from_slice(settings::SCENES);
-    all
 }
