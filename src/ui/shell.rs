@@ -333,6 +333,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         .child(header.absolute(0., 0.));
     let mut layer = page.overlays;
     if page.chrome != Chrome::Bare && !guest {
+        layer.extend(super::screens::cards::held_button(s, t, cx));
         layer.extend(super::screens::cards::menu(s, t, cx));
         layer.extend(bar::overlays(s, t, cx, !solid));
     }

@@ -267,6 +267,24 @@ fn entries(item: &Item) -> Vec<Entry> {
     ]
 }
 
+/// The button of the open menu, over the page. The tile shows its own only under the pointer,
+/// which the menu takes away, and drawing it here spares the page a rebuild. A menu opened at
+/// the pointer has no button to hang from.
+pub(in crate::ui) fn held_button(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
+    let selected = s.shell.card.as_ref().filter(|_| s.menus.is(ACTIONS))?;
+    if s.menus.at.is_some() {
+        return None;
+    }
+    let [x, y, _, _] = cx.window_layout(&selected.button_key())?;
+    Some(
+        more_button(t)
+            .key("card-actions-button")
+            .absolute(x, y)
+            .a11y_hidden()
+            .inert(),
+    )
+}
+
 pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let selected = s.shell.card.as_ref().filter(|_| s.menus.is(ACTIONS))?;
     let item = s.catalog.item(&selected.id)?;
@@ -460,6 +478,11 @@ mod tests {
         assert!(
             rt.find(&menu::item_key(ACTIONS, "mark-unwatched"))
                 .is_some()
+        );
+        // The button stays in its place while its menu is open.
+        assert_eq!(
+            rt.presented("card-actions-button").unwrap().0,
+            rt.presented("detail-ep-started-more").unwrap().0
         );
         rt.click(&menu::item_key(ACTIONS, "restart"));
         rt.frame(0.3);
