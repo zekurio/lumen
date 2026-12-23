@@ -194,13 +194,13 @@ fn the_language_switches_the_open_page() {
         let mut elements = rt.elements().into_iter();
         elements.any(|e| e.text.as_deref() == Some(words))
     };
-    assert!(shows(&rt, "Copy theme code"));
+    assert!(shows(&rt, "Copy theme TOML"));
     click(&mut rt, "settings-language-2");
     assert_eq!(rt.state.connection.language, "de");
-    assert!(shows(&rt, "Design-Code kopieren"));
+    assert!(shows(&rt, "Theme-TOML kopieren"));
     click(&mut rt, "settings-language-1");
     assert_eq!(rt.state.connection.language, "en");
-    assert!(shows(&rt, "Copy theme code"));
+    assert!(shows(&rt, "Copy theme TOML"));
 }
 
 #[test]

@@ -67,7 +67,7 @@ const PANE_TRIGGER: &str = "settings-pane-trigger";
 /// Below this window width the side navigation folds into a menu above the pane.
 const NAV_FOLDS_BELOW: f32 = size::COMPACT_BELOW;
 /// Maximum width of the shared settings column.
-const COLUMN_WIDTH: f32 = 698.0;
+const COLUMN_WIDTH: f32 = 856.0;
 
 fn pane_of(s: &State) -> SettingsPane {
     match s.route {
@@ -117,13 +117,10 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let folded = width < NAV_FOLDS_BELOW || height - cx.chrome_insets().top < crate::MIN_SIZE.1;
 
     let mut overlays: Vec<El> = Vec::new();
+    let column_width = (width - 2. * m - if folded { 0. } else { 200. }).min(COLUMN_WIDTH);
     let content = match pane {
-        SettingsPane::Appearance => appearance::pane(s, t, width),
-        SettingsPane::About => overview::about(
-            s,
-            t,
-            (width - 2. * m - if folded { 0. } else { 200. }).min(COLUMN_WIDTH),
-        ),
+        SettingsPane::Appearance => appearance::pane(s, t, column_width),
+        SettingsPane::About => overview::about(s, t, column_width),
         SettingsPane::Server => overview::server(s, t),
         other => other::pane(s, t, other, &mut overlays),
     };
