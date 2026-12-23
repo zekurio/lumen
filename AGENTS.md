@@ -39,7 +39,7 @@ Build conventions:
 
 ## Module map
 
-See the [workspace boundaries](docs/architecture.md) for dependency direction and ownership. [config.rs](src/config.rs) resolves the one folder for settings, themes and the artwork cache, and imports preferences. Write new files there through `app_dir` or `cache_dir`. [appearance.rs](src/theme/appearance.rs) owns theme selection.
+See the [workspace boundaries](docs/architecture.md) for dependency direction and ownership. [config.rs](src/config.rs) resolves the one folder for settings and themes, and imports preferences. Put new files the user would want to keep there through `app_dir`. Files Lumen can fetch again go to the system's cache folder, as in [artwork.rs](src/artwork.rs). [appearance.rs](src/theme/appearance.rs) owns theme selection.
 
 | File | Responsibility |
 | --- | --- |

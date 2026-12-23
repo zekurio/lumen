@@ -1,11 +1,12 @@
-//! The one folder Lumen keeps its files in, and first-launch migration.
+//! The one folder Lumen keeps its settings and themes in, and first-launch migration.
 //!
 //! | Path | Contents |
 //! | --- | --- |
 //! | `connection.toml` | Server, playback preferences and shortcuts |
 //! | `appearance.toml` | The Appearance settings |
 //! | `themes/` | Theme files, watched while Lumen runs |
-//! | `cache/` | Artwork. Safe to delete |
+//!
+//! Artwork goes to the system's cache folder instead. See `artwork.rs`.
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -15,8 +16,7 @@ fn absolute(var: &str) -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
-/// Lumen's folder. Everything it writes goes in here, apart from the login in the keyring. Rune
-/// and the graphics driver keep compiled shaders in the system's cache folder.
+/// Lumen's folder. Everything worth keeping goes in here, apart from the login in the keyring.
 /// - On Windows: `%APPDATA%\lumen`, falling back to `%USERPROFILE%\AppData\Roaming\lumen`.
 /// - On macOS: `~/Library/Application Support/dev.zekurio.Lumen`. It does not read
 ///   `XDG_CONFIG_HOME`, which a terminal has and the Dock does not.
@@ -47,31 +47,6 @@ fn xdg_dir(xdg_config_home: Option<PathBuf>, home: Option<PathBuf>) -> Option<Pa
     xdg_config_home
         .or_else(|| home.map(|home| home.join(".config")))
         .map(|dir| dir.join("lumen"))
-}
-
-/// Files Lumen can fetch again, inside [`app_dir`]. Tests get none unless `LUMEN_BENCH_CACHE`
-/// names a folder, so they never write to the user's.
-pub(crate) fn cache_dir() -> Option<PathBuf> {
-    if cfg!(test) {
-        return absolute("LUMEN_BENCH_CACHE");
-    }
-    app_dir().map(|dir| dir.join("cache"))
-}
-
-/// Creates a folder in `cache` and marks the cache so backup tools leave it out.
-/// See <https://bford.info/cachedir/>.
-pub(crate) fn create_cache(cache: &Path, name: &str) -> io::Result<PathBuf> {
-    let dir = cache.join(name);
-    std::fs::create_dir_all(&dir)?;
-    let tag = cache.join("CACHEDIR.TAG");
-    if !tag.try_exists()? {
-        std::fs::write(
-            tag,
-            "Signature: 8a477f597d28d172789f06886806bc55\n\
-             # Artwork Lumen downloaded. It is safe to delete this folder.\n",
-        )?;
-    }
-    Ok(dir)
 }
 
 /// Only the real desktop launch imports preferences. Headless scenes may
@@ -263,16 +238,5 @@ pub(crate) mod tests {
             std::fs::read_to_string(new.join("connection.toml")).unwrap(),
             "device = 'desktop'"
         );
-    }
-
-    #[test]
-    fn the_cache_is_tagged_for_backup_tools() {
-        let root = TempDir::new("cache");
-        let cache = root.0.join("cache");
-        let dir = create_cache(&cache, "artwork").unwrap();
-        assert!(dir.is_dir());
-        let tag = std::fs::read_to_string(cache.join("CACHEDIR.TAG")).unwrap();
-        assert!(tag.starts_with("Signature: 8a477f597d28d172789f06886806bc55"));
-        create_cache(&cache, "artwork").unwrap();
     }
 }

@@ -173,7 +173,7 @@ def main():
             RUNE_SCROLL_PIXEL_SNAP=os.environ.get("RUNE_SCROLL_PIXEL_SNAP", "1"),
             HOME=str(tmp / "home"),
             # Test builds only keep artwork on disk when they are told where.
-            LUMEN_BENCH_CACHE=str(tmp / "cache"),
+            XDG_CACHE_HOME=str(tmp / "cache"),
         )
         app = subprocess.Popen(
             [args.binary, "perf_bench::live::window", "--exact", "--ignored", "--nocapture", "--test-threads=1"],

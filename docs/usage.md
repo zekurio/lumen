@@ -90,7 +90,7 @@ In **Settings → Shortcuts**, select a playback letter and press a new one. Cho
 
 ## Local files
 
-Lumen keeps its settings, themes and cache in one folder.
+Lumen keeps its settings and themes in one folder.
 
 | System | Folder |
 | --- | --- |
@@ -103,12 +103,17 @@ Lumen keeps its settings, themes and cache in one folder.
 | `connection.toml` | Server type, server address, stable device ID, sign-out flag, playback preferences, shortcut bindings, language, and locally dismissed notification IDs per server and profile. |
 | `appearance.toml` | Selected theme, preferred light and dark variants, colour mode and any adjustments made in **Settings → Appearance**. |
 | `themes/*.toml` | Your own themes. Lumen reloads them while it runs. See [Themes](themes.md). |
-| `cache/artwork` | Up to 512 MiB of posters and backdrops. You can delete `cache` at any time. |
 
 Passwords, profile PINs, and refresh tokens are never written to these files. Refresh tokens live in your desktop keyring under `dev.zekurio.Lumen.silo`, scoped to the exact server URL.
 
-Lumen never writes presigned or token-bearing URLs to disk. `cache` contains a `CACHEDIR.TAG`, which tells backup tools such as Borg and restic that they can skip it. Exclude `cache` yourself if you keep the folder in Git.
+The artwork cache holds up to 512 MiB of posters and backdrops in the system's cache folder. You can delete it at any time. Lumen never writes presigned or token-bearing URLs to disk.
 
-Earlier builds kept artwork in `~/.cache/lumen` on Linux, `~/Library/Caches/dev.zekurio.Lumen` on macOS and `%LOCALAPPDATA%\lumen\cache` on Windows. Lumen no longer reads those folders, so you can delete them. The window toolkit and the graphics driver still keep compiled shaders in the system's cache folder, such as `~/.cache/rune` on Linux.
+| System | Artwork cache |
+| --- | --- |
+| Linux | `~/.cache/lumen/artwork` |
+| macOS | `~/Library/Caches/dev.zekurio.Lumen/artwork` |
+| Windows | `%LOCALAPPDATA%\lumen\cache\artwork`, or under `%USERPROFILE%\AppData\Local` when `LOCALAPPDATA` is missing |
 
-On macOS, the first start copies settings and themes from `~/.config/lumen` if the Application Support folder does not exist yet. macOS ignores `XDG_CONFIG_HOME`, because an app opened from the Dock would not see it.
+On Linux and macOS, `XDG_CACHE_HOME` moves the cache to `$XDG_CACHE_HOME/lumen/artwork`.
+
+On macOS, the first start copies settings and themes from `~/.config/lumen` if the Application Support folder does not exist yet. For this folder, macOS ignores `XDG_CONFIG_HOME`, because an app opened from the Dock would not see it.
