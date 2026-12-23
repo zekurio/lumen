@@ -263,6 +263,11 @@ left = "Noch {time}"
 ends_at = "Endet um {time}"
 date = "{day}. {month} {year}"
 airs = "Kommt am {day}. {month}"
+just_now = "Gerade eben"
+minutes_ago = "vor {minutes} Min."
+hours_ago = "vor {hours} Std."
+yesterday = "Gestern"
+days_ago = "vor {days} Tagen"
 
 # The short names go in dates, the long ones in air dates.
 [months]
@@ -370,7 +375,6 @@ stop_unconfirmed = "Unklar, ob der Server das Ende mitbekommen hat. {reason}"
 wrong_title = "Der Server hat einen anderen Titel geschickt."
 stopped = "Wiedergabe gestoppt"
 opening = "Video wird geöffnet"
-opening_status = "Öffne Video…"
 
 [subtitle_search]
 bad_code = "Nimm einen Sprachcode wie en, de oder pt-BR."
