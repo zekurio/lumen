@@ -25,6 +25,7 @@ pub struct Party {
     pub active: bool,
     pub room: Option<Box<Room>>,
     code: TextEdit,
+    create_with_vote: bool,
     episode: Option<String>,
     busy: bool,
     access: Option<Access>,

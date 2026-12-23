@@ -261,6 +261,11 @@ fn party_dialog_opens_from_the_header_and_escape_returns_to_the_page() {
     rt.click("party-open");
     rt.frame(0.1);
     assert!(rt.find("party-code").is_some());
+    assert!(!rt.state.screens.party.create_with_vote);
+    rt.click("party-mode-1");
+    rt.frame(0.15);
+    assert!(rt.state.screens.party.create_with_vote);
+    assert!(rt.state.screens.party.room.is_none());
     rt.key(rune::KeyEvent {
         key: rune::Key::Escape,
         mods: Default::default(),
@@ -268,6 +273,57 @@ fn party_dialog_opens_from_the_header_and_escape_returns_to_the_page() {
     rt.frame(0.2);
     assert!(!rt.state.screens.party.open);
     assert_eq!(rt.state.route, Route::Home);
+}
+
+#[test]
+fn lobby_keeps_its_bounds_when_the_host_connects_and_the_title_loads() {
+    crate::i18n::set("de");
+    let mut s = State {
+        session: Session::SignedIn,
+        route: Route::Home,
+        ..State::default()
+    };
+    let mut caps = Capabilities::default();
+    caps.selection_mode_switch = true;
+    caps.party_upgrades = true;
+    s.screens.party.caps = Some(caps);
+    open(&mut s);
+    let mut rt = Runtime::new(s, crate::ui::view, (800., 600.), Env::default());
+    let lobby = || {
+        Box::new(Room {
+            code: "UBUFMBWC".into(),
+            phase: "lobby".into(),
+            selection_mode: "vote".into(),
+            self_can_manage_room: true,
+            ..Default::default()
+        })
+    };
+    rt.update(|s, tx| snapshot(s, lobby(), false, tx));
+    rt.frame(0.);
+    rt.frame(0.5);
+    let connecting = rt.presented("party-content").unwrap().0;
+    rt.update(|s, tx| {
+        let mut room = lobby();
+        room.members.push(crate::backend::party::Member {
+            is_self: true,
+            is_host: true,
+            connected: true,
+            display_name: "zekurio".into(),
+            ..Default::default()
+        });
+        snapshot(s, room, true, tx);
+    });
+    rt.frame(1.);
+    assert_eq!(rt.presented("party-content").unwrap().0, connecting);
+
+    rt.update(|s, _| {
+        s.screens.party.room.as_mut().unwrap().selected_content_id = Some("film".into());
+    });
+    rt.frame(1.5);
+    let loading = rt.presented("party-content").unwrap().0;
+    rt.update(|s, _| s.screens.party.title = Some("Ein sehr langer Filmtitel ".repeat(5)));
+    rt.frame(2.);
+    assert_eq!(rt.presented("party-content").unwrap().0, loading);
 }
 
 #[test]
