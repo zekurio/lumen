@@ -45,5 +45,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .fill(t.bg)
         .child(page.grow(1.0).min_h(0.0))
+        .children(
+            s.screens
+                .party
+                .open
+                .then(|| screens::party::dialog(s, &t, cx.window_height())),
+        )
         .children(toasts)
 }

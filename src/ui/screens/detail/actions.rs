@@ -159,6 +159,13 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
             .disabled(playable.is_none())
             .into(),
     );
+    if playable.is_some() && s.screens.party.available() {
+        out.push(
+            MenuItem::new("party", tr("party.title"))
+                .icon(&icons::USERS)
+                .into(),
+        );
+    }
     if let Some(season) = target.season {
         let name = mid_sentence(
             &season
@@ -268,6 +275,7 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
 fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "restart" => restart(s, tx),
+        "party" => crate::ui::screens::party::open(s),
         "season-watched" => toggle_season(s, tx),
         "copy-link" if !s.is_demo() => {
             if let Some(client) = s.client.as_ref()

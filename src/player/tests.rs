@@ -19,6 +19,8 @@ fn worker() -> (
             library: "films".into(),
             file: None,
             restart: false,
+            room_position: None,
+            preparation: None,
             prefs: Default::default(),
             muted: true,
             speed: 1.,
@@ -52,6 +54,8 @@ fn clip(url: String, duration: f64) -> Input {
         },
         item: Box::new(item),
         info: Info {
+            session_id: "test".into(),
+            prepared_episode: false,
             method: PlayMethod::DirectPlay,
             quality: "auto".into(),
             active: None,
