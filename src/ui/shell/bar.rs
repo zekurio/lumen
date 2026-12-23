@@ -597,20 +597,15 @@ pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool)
             .key(key)
             .no_window_drag()
     };
-    let mut group = row()
-        .key("window-buttons")
-        .gap(2.0)
-        .pl(10.0)
-        .items_center()
-        .child(
+    let mut group = row().key("window-buttons").gap(2.0).items_center();
+    if in_bar {
+        group = group.pl(10.0).ml(10.0 - GAP).child(
             el().absolute(0.0, 0.0)
                 .w(1.0)
                 .h(size::CONTROL_SM)
                 .fill(look.line)
                 .a11y_hidden(),
         );
-    if in_bar {
-        group = group.ml(10.0 - GAP);
     }
     if actions.minimize != Some(false) {
         group = group.child(

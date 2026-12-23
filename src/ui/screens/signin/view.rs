@@ -342,8 +342,8 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
     )
 }
 
-/// Keep labels visible after typing. In short windows they move to the
-/// left of the input, saving both lines for the submit action.
+/// Keep labels visible above each field, falling back to full-width placeholders
+/// in short windows so every control stays aligned and the submit action fits.
 fn field(
     t: &Theme,
     label: &'static str,
@@ -351,19 +351,19 @@ fn field(
     error: Option<&'static str>,
     short: bool,
 ) -> El {
-    let label = text(label).font(LABEL).color(t.fg_2).a11y_hidden();
+    let field = if short {
+        field.placeholder(label)
+    } else {
+        field
+    };
     let mut built = field.build(t);
     if error.is_some() {
         built = built.border(1., t.danger);
     }
     let mut pair = if short {
-        row()
-            .w_full()
-            .items_center()
-            .gap(space::S2)
-            .child(label.w(92.))
-            .child(built)
+        built
     } else {
+        let label = text(label).font(LABEL).color(t.fg_2).a11y_hidden();
         col().w_full().gap(6.).child(label).child(built)
     };
     if let Some(message) = error {
