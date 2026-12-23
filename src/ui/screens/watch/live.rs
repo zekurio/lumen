@@ -319,13 +319,15 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     }
     let mut body = col().size(w, h).center().gap(space::S4).px(space::S5);
     let error = current.and_then(|p| p.error.as_deref());
-    let back = Button::new(tr("common.go_back"))
-        .icon(&icons::ARROW_LEFT)
-        .on_art(true)
-        .build(t)
-        .key("watch-leave")
-        .on_press(leave);
+    let insets = cx.chrome_insets();
+    let mut arrow = None;
     if let Some(reason) = error {
+        let back = Button::new(tr("common.go_back"))
+            .icon(&icons::ARROW_LEFT)
+            .on_art(true)
+            .build(t)
+            .key("watch-leave")
+            .on_press(leave);
         body = body
             .key("watch-error")
             .role("alert")
@@ -352,20 +354,17 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
             .key("watch-loading")
             .role("status")
             .label(tr("watch.opening"))
-            .child(kit::brand::loader(t, cx, 32.))
-            .child(
-                text(tr("watch.opening_status"))
-                    .font(font::BODY)
-                    .color(t.on_ink_2),
-            )
-            .child(back);
+            .child(kit::brand::loader(t, cx, 32.));
+        // The loader and the arrow stay where they are once the player takes over.
+        let on = player::on_action(|s, _, tx| leave(s, tx));
+        arrow = Some(player::back_alone(t, insets, &on));
     }
-    let top_inset = cx.chrome_insets().top;
     Some(
         el().size(w, h)
             .fill(crate::theme::VIDEO_BLACK)
             .child(body)
-            .child(drag_band(w, top_inset))
+            .child(drag_band(w, insets.top))
+            .children(arrow)
             .child(corner(t, cx, &[], w)),
     )
 }
@@ -394,6 +393,24 @@ mod tests {
     use super::*;
     use crate::app::Session;
     use rune::{Env, Runtime};
+
+    #[test]
+    fn an_opening_video_shows_only_the_loader_and_the_way_back() {
+        let mut s = State {
+            session: Session::SignedIn,
+            route: crate::app::Route::Player("film".into()),
+            ..State::default()
+        };
+        s.client = Some(crate::backend::client("http://127.0.0.1:9", "test".into()).unwrap());
+        let mut rt = Runtime::new(s, crate::ui::view, (640., 360.), Env::default());
+        rt.frame(0.);
+        assert!(rt.find("watch-loading").is_some());
+        let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(words.is_empty(), "{words:?}");
+        rt.click("back");
+        rt.frame(0.1);
+        assert_eq!(rt.state.route, crate::app::Route::Home);
+    }
 
     #[test]
     fn a_delayed_stop_only_refreshes_its_own_profile() {

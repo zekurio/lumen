@@ -18,7 +18,7 @@ mod controls;
 mod lists;
 mod seek;
 
-pub use bars::{BAR_H, chrome, chrome_with_insets};
+pub use bars::{BAR_H, back_alone, chrome, chrome_with_insets};
 pub use lists::SPEEDS;
 pub use seek::seek_bar;
 

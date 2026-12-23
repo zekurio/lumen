@@ -264,6 +264,11 @@ left = "{time} left"
 ends_at = "Ends at {time}"
 date = "{day} {month} {year}"
 airs = "Airs {day} {month}"
+just_now = "Just now"
+minutes_ago = "{minutes} min ago"
+hours_ago = "{hours} h ago"
+yesterday = "Yesterday"
+days_ago = "{days} days ago"
 
 # The short names go in dates, the long ones in air dates.
 [months]
@@ -371,7 +376,6 @@ stop_unconfirmed = "Could not confirm playback stopped. {reason}"
 wrong_title = "The server returned a different title."
 stopped = "Playback stopped"
 opening = "Opening video"
-opening_status = "Opening video…"
 
 [subtitle_search]
 bad_code = "Use a language code such as en, de or pt-BR."

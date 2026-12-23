@@ -6,6 +6,7 @@ use crate::app::{Route, Session, State, online};
 use crate::backend::ErrorMessage;
 use crate::backend::Inbox;
 use crate::i18n::tr;
+use crate::model::{PictureRef, format};
 use crate::theme::{
     Theme,
     tok::{radius, space},
@@ -14,7 +15,11 @@ use crate::ui::{
     font, icons,
     kit::{Button, IconButton},
 };
-use rune::{El, Tx, col, row, text};
+use rune::{El, Tx, col, el, icon, row, text};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+/// A row's poster.
+const POSTER: (f32, f32) = (40., 60.);
 
 #[derive(Default)]
 pub struct Notifications {
@@ -214,21 +219,26 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
             .wrap()
             .w_full()
     };
-    if let Some(message) = &n.error {
-        return body.child(note(message)).child(
-            Button::new(tr("common.try_again"))
-                .build(t)
-                .key("inbox-retry")
-                .on_press(load),
+    // Lines up with the heading and with what the rows hold.
+    let message = || col().w_full().px(space::S2).gap(space::S3);
+    if let Some(error) = &n.error {
+        return body.child(
+            message().child(note(error)).child(
+                Button::new(tr("common.try_again"))
+                    .build(t)
+                    .key("inbox-retry")
+                    .on_press(load),
+            ),
         );
     }
     if entries.is_empty() {
-        return body.child(note(if n.loading {
+        return body.child(message().child(note(if n.loading {
             tr("inbox.checking")
         } else {
             tr("inbox.empty")
-        }));
+        })));
     }
+    let now = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
     let mut list = col()
         .w_full()
         .max_h((h - 160.).clamp(110., 420.))
@@ -237,7 +247,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
         let id = entry.id.clone();
         let unread = entry.read_at.is_none();
         let series = entry.series_id.clone().filter(|id| !id.is_empty());
-        let mut words = col()
+        let words = col()
             .grow(1.)
             .shrink()
             .min_w(0.)
@@ -249,10 +259,18 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                     .wrap()
                     .w_full(),
             )
-            .child(note(&entry.detail()));
+            .child(note(&entry.detail(now)));
+        let mut content = row()
+            .grow(1.)
+            .shrink()
+            .min_w(0.)
+            .gap(space::S3)
+            .items_center()
+            .child(picture(s, t, entry))
+            .child(words);
         if let Some(series) = series {
             let read = id.clone();
-            words = words
+            content = content
                 .role("link")
                 .focusable(true)
                 .label(entry.label())
@@ -271,7 +289,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
             .radius(radius::R2)
             .key(format!("notification-{id}"))
             .hover_fill(t.line_2)
-            .child(words);
+            .child(content);
         if unread {
             let read = id.clone();
             item = item.child(
@@ -311,10 +329,27 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     body.child(list)
 }
 
+/// The poster of the title a notification is about, or a bell when it is about none.
+fn picture(s: &State, t: &Theme, entry: &lumen_silo::Notification) -> El {
+    let (w, h) = POSTER;
+    let frame = el().size(w, h).clip_rounded(radius::R1).a11y_hidden();
+    let Some(title) = entry.title() else {
+        return frame
+            .fill(t.line_2)
+            .items_center()
+            .justify_center()
+            .child(icon(&icons::BELL, 20.).color(t.fg_3));
+    };
+    let mut source = PictureRef::new(title);
+    source.remote = entry.poster();
+    frame.child(s.poster(&source).el(t, w, h))
+}
+
 trait NotificationText {
     fn event(&self) -> String;
+    fn title(&self) -> Option<&str>;
     fn label(&self) -> String;
-    fn detail(&self) -> String;
+    fn detail(&self, now: OffsetDateTime) -> String;
 }
 impl NotificationText for lumen_silo::Notification {
     fn event(&self) -> String {
@@ -334,15 +369,18 @@ impl NotificationText for lumen_silo::Notification {
         .to_owned()
     }
 
-    fn label(&self) -> String {
+    fn title(&self) -> Option<&str> {
         self.series_title
-            .clone()
+            .as_deref()
             .filter(|v| !v.is_empty())
-            .or_else(|| self.flag("title").map(str::to_owned))
-            .unwrap_or_else(|| self.event())
+            .or_else(|| self.flag("title"))
     }
 
-    fn detail(&self) -> String {
+    fn label(&self) -> String {
+        self.title().map_or_else(|| self.event(), str::to_owned)
+    }
+
+    fn detail(&self, now: OffsetDateTime) -> String {
         let mut words = Vec::new();
         let event = self.event();
         if self.label() != event {
@@ -361,9 +399,74 @@ impl NotificationText for lumen_silo::Notification {
         {
             words.push(title.clone());
         }
-        if let Some(date) = self.created_at.get(..10) {
-            words.push(date.to_owned());
+        if let Ok(at) = OffsetDateTime::parse(&self.created_at, &Rfc3339) {
+            words.push(format::ago(at, now));
         }
         words.join(" · ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Runtime};
+
+    fn open(inbox: serde_json::Value) -> Runtime<State> {
+        let mut s = State {
+            session: Session::SignedIn,
+            route: Route::Home,
+            ..State::default()
+        };
+        s.shell.notifications.inbox = serde_json::from_value(inbox).unwrap();
+        s.menus.toggle(bar::BELL_MENU, &[]);
+        let mut rt = Runtime::new(s, crate::ui::view, (1000., 700.), Env::default());
+        rt.frame(0.);
+        rt.frame(1.);
+        rt
+    }
+
+    fn left(rt: &Runtime<State>, words: &str) -> f32 {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.text.as_deref() == Some(words))
+            .unwrap_or_else(|| panic!("no {words:?}"))
+            .rect[0]
+    }
+
+    #[test]
+    fn an_empty_inbox_lines_up_with_its_heading() {
+        let rt = open(serde_json::json!({ "items": [], "read_cutoff": "" }));
+        assert_eq!(
+            left(&rt, "Notifications"),
+            left(&rt, "No notifications to show.")
+        );
+    }
+
+    #[test]
+    fn the_poster_opens_the_title_too() {
+        let mut rt = open(serde_json::json!({ "read_cutoff": "", "items": [{
+            "id": "1", "type": "request.fulfilled", "series_id": "dune", "series_title": "Dune",
+            "poster_url": "/api/v2/artwork/dune", "created_at": "2025-12-01T12:00:00.000Z",
+            "read_at": "2025-12-02T12:00:00.000Z"
+        }]}));
+        let edge = left(&rt, "Notifications");
+        assert_eq!(
+            left(&rt, "Now available · 1 Dec 2025"),
+            edge + POSTER.0 + space::S3
+        );
+        assert_eq!(
+            rt.state.shell.notifications.inbox.items[0]
+                .poster()
+                .unwrap()
+                .address(),
+            "/api/v2/artwork/dune"
+        );
+        let row = rt.presented("notification-1").unwrap().0;
+        let (x, y) = (edge + POSTER.0 / 2., row[1] + row[3] / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.1);
+        assert_eq!(rt.state.route, Route::Detail("dune".into()));
     }
 }

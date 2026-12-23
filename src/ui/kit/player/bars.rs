@@ -27,6 +27,8 @@ const SEEK_INSET: f32 = 4.0;
 /// The control bar's height: padding, seek bar, its gap and the row of buttons.
 pub const BAR_H: f32 = PAD.0 + seek::HEIGHT + SEEK_INSET + controls::SIDE_LG + PAD.2;
 const LIST_W: f32 = 228.0;
+/// Sets the back arrow level with the title.
+const BACK_DROP: f32 = 2.0;
 /// The least room a list gets above the bar.
 const ROW_MIN: f32 = 120.0;
 /// How far below the window's top edge an open list may reach.
@@ -35,6 +37,32 @@ const LIST_TOP: f32 = 56.0;
 fn press<S: 'static>(el: El, on: &OnAction<S>, action: Action) -> El {
     let on = on.clone();
     el.on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
+}
+
+/// Where the top bar's content starts, clear of the window's own buttons.
+fn top_corner(insets: rune::ChromeInsets) -> (f32, f32) {
+    let left = if insets.leading > 0.0 {
+        20.0_f32.max(insets.leading + 12.0)
+    } else {
+        20.0
+    };
+    (left, 16.0 + insets.top)
+}
+
+fn back<S: 'static>(t: &Theme, on: &OnAction<S>) -> El {
+    press(
+        controls::sized(t, &icons::ARROW_LEFT, tr("common.back"), 40.0, 24.0, false),
+        on,
+        Action::Back,
+    )
+    .key("back")
+}
+
+/// The top bar's back arrow without the bar, in the same place. For a video that is still
+/// opening.
+pub fn back_alone<S: 'static>(t: &Theme, insets: rune::ChromeInsets, on: &OnAction<S>) -> El {
+    let (left, top) = top_corner(insets);
+    back(t, on).absolute(left, top + BACK_DROP)
 }
 
 /// The bar over the top of the picture: back, the title over the episode line, then the
@@ -53,24 +81,13 @@ pub fn top_bar_with_insets<S: 'static>(
     on: &OnAction<S>,
 ) -> El {
     let narrow = w < NARROW_BELOW;
-    let pad_left = if insets.leading > 0.0 {
-        20.0_f32.max(insets.leading + 12.0)
-    } else {
-        20.0
-    };
+    let (pad_left, pad_top) = top_corner(insets);
     let pad_right = if insets.trailing > 0.0 {
         20.0_f32.max(insets.trailing + 12.0)
     } else {
         20.0
     };
-    let pad_top = 16.0 + insets.top;
-    let back = press(
-        controls::sized(t, &icons::ARROW_LEFT, tr("common.back"), 40.0, 24.0, false),
-        on,
-        Action::Back,
-    )
-    .key("back")
-    .mt(2.0);
+    let back = back(t, on).mt(BACK_DROP);
     let mut title = col()
         .h(44.0)
         .justify_center()

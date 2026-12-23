@@ -1,6 +1,8 @@
 //! The exact strings the boards show, built from model values. Views call these rather than
 //! formatting numbers themselves, so every screen writes a runtime or an episode the same way.
 
+use time::OffsetDateTime;
+
 use super::{Date, TimeOfDay};
 use crate::i18n::{code, later, tr, trf};
 
@@ -143,6 +145,31 @@ pub fn date(d: Date) -> String {
     trf!("time.date", day = d.day, month = tr(month), year = d.year,)
 }
 
+/// How long ago something happened: "Just now", "5 min ago", "3 h ago", "Yesterday" or
+/// "4 days ago". From a week on it is the date. Days are counted in the time zone of `now`.
+pub fn ago(at: OffsetDateTime, now: OffsetDateTime) -> String {
+    let at = at.to_offset(now.offset());
+    let minutes = (now - at).whole_minutes();
+    if minutes < 1 {
+        return tr("time.just_now").to_owned();
+    }
+    if minutes < 60 {
+        return trf!("time.minutes_ago", minutes);
+    }
+    if minutes < 24 * 60 {
+        return trf!("time.hours_ago", hours = minutes / 60);
+    }
+    match (now.date() - at.date()).whole_days() {
+        ..=1 => tr("time.yesterday").to_owned(),
+        days @ 2..7 => trf!("time.days_ago", days),
+        _ => date(Date::new(
+            u16::try_from(at.year()).unwrap_or_default(),
+            at.month().into(),
+            at.day(),
+        )),
+    }
+}
+
 /// A future air date: "Airs 14 March". The month is spelled out and the year left off.
 pub fn airs(d: Date) -> String {
     let month = MONTHS_LONG[usize::from(d.month.clamp(1, 12)) - 1];
@@ -196,5 +223,32 @@ pub fn subtitle_codec(codec: &str) -> String {
         "webvtt" | "vtt" => "VTT".to_owned(),
         "dvd_subtitle" | "vobsub" => "VobSub".to_owned(),
         other => other.to_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::format_description::well_known::Rfc3339;
+
+    #[test]
+    fn a_recent_time_is_relative_and_an_older_one_a_date() {
+        let read = |s: &str| OffsetDateTime::parse(s, &Rfc3339).unwrap();
+        let now = read("2026-12-23T00:30:00+01:00");
+        for (at, said) in [
+            // A server whose clock runs ahead.
+            ("2026-12-22T23:31:00.000Z", "Just now"),
+            ("2026-12-22T23:29:30.000Z", "Just now"),
+            ("2026-12-22T22:31:00.000Z", "59 min ago"),
+            ("2026-12-22T22:30:00.000Z", "1 h ago"),
+            ("2026-12-21T23:31:00.000Z", "23 h ago"),
+            ("2026-12-21T23:30:00.000Z", "Yesterday"),
+            // Already the 21st in the window's time zone.
+            ("2026-12-20T23:10:00.000Z", "2 days ago"),
+            ("2026-12-16T23:10:00.000Z", "6 days ago"),
+            ("2026-12-15T23:10:00.000Z", "16 Dec 2026"),
+        ] {
+            assert_eq!(ago(read(at), now), said, "{at}");
+        }
     }
 }
