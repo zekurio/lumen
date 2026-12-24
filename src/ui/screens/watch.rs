@@ -4,7 +4,7 @@ use crate::model::ItemText;
 use std::borrow::Cow;
 use std::cell::Cell;
 
-use rune::{Align, Cursor, Cx, El, Key, KeyEvent, PointerEvent, Tx, col, el, row, text};
+use rune::{Align, Cursor, Cx, El, Key, KeyEvent, MediaKey, PointerEvent, Tx, col, el, row, text};
 
 use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
@@ -69,6 +69,7 @@ pub struct Screen {
     pub last_activity: f64,
     /// The pointer rests on the top bar or the control bar, which keeps them showing.
     pub over_controls: bool,
+    navigating: bool,
     /// Current full-screen state, kept in sync with `cx.is_full_screen()` on every OS
     /// transition (such as macOS's green traffic light or `Ctrl+Cmd+F`) and updated when Lumen
     /// requests a change.
@@ -93,6 +94,7 @@ impl Default for Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
+            navigating: false,
             fullscreen: Cell::new(false),
             os_fullscreen: Cell::new(false),
             skipped_intro: false,
@@ -118,6 +120,7 @@ impl Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
+            navigating: false,
             fullscreen: self.fullscreen.clone(),
             os_fullscreen: self.os_fullscreen.clone(),
             skipped_intro: false,
@@ -236,7 +239,27 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .size(w, h)
         .fill(crate::theme::VIDEO_BLACK)
         .on_layout(|s: &mut State, rect| s.screens.watch.picture_height = rect[3])
-        .on_key_preview(|s: &mut State, key, tx| {
+        .on_key_preview(move |s: &mut State, key, tx| {
+            if s.tv_mode() && !s.screens.subtitles.open && !s.screens.party.open {
+                if tx.focused() == Some("volume-slider")
+                    && matches!(key.key, Key::Left | Key::Right)
+                {
+                    tx.focus(
+                        if key.key == Key::Left {
+                            "mute"
+                        } else if w < NARROW_BELOW {
+                            "more"
+                        } else {
+                            "subtitles"
+                        },
+                        true,
+                    );
+                    return true;
+                }
+                if matches!(key.key, Key::Up | Key::Down | Key::Left | Key::Right) {
+                    activity(s, tx);
+                }
+            }
             // Mouse focus on a track button must not eat the next Space or
             // Escape. Keep native button activation for keyboard navigation.
             (key.key == Key::Escape
@@ -277,6 +300,14 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     }
     if s.screens.subtitles.open {
         return root.child(subtitles::dialog(s, t, w, h));
+    }
+    if s.tv_mode() {
+        root = root.on_focus_within_change(|s: &mut State, focused, _| {
+            s.screens.watch.navigating = focused
+        });
+        if screen.navigating && c.visible {
+            root = root.directional_focus();
+        }
     }
     if !c.visible {
         root = root.cursor(Cursor::Hidden);
@@ -410,7 +441,18 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
         return;
     };
     activity(s, tx);
-    if s.screens.watch.chrome.apply(&action) {
+    let was_open = s.screens.watch.chrome.open.is_some();
+    let handled = s.screens.watch.chrome.apply(&action);
+    if s.tv_mode() {
+        if matches!(action, Action::Open(Some(_)) | Action::SubtitleSettings)
+            && s.screens.watch.chrome.open.is_some()
+        {
+            tx.focus("player-list", true);
+        } else if was_open && s.screens.watch.chrome.open.is_none() {
+            tx.focus("play", true);
+        }
+    }
+    if handled {
         return;
     }
     let (previous, next) = match s.catalog.item(&id) {
@@ -497,7 +539,7 @@ pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
     tx.instant();
     s.screens.watch.id = None;
     s.screens.watch.chrome = Chrome::default();
-    if s.screens.watch.take_fullscreen() {
+    if s.screens.watch.take_fullscreen() && !s.tv_mode() {
         tx.set_full_screen(false);
     }
 }
@@ -628,7 +670,29 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     activity(s, tx);
     let w = &s.screens.watch;
     let level = if w.muted { 0.0 } else { w.volume };
+    // A direction at the edge of an active control group must not seek or
+    // change the volume when focus cannot move further.
+    if s.tv_mode()
+        && tx.focused().is_some()
+        && matches!(key.key, Key::Left | Key::Right | Key::Up | Key::Down)
+    {
+        return true;
+    }
     let action = match &key.key {
+        Key::Media(MediaKey::PlayPause) => Action::TogglePlay,
+        Key::Media(MediaKey::Play) if w.paused => Action::TogglePlay,
+        Key::Media(MediaKey::Pause) if !w.paused => Action::TogglePlay,
+        Key::Media(MediaKey::Stop) => Action::Back,
+        Key::Media(MediaKey::Next) => Action::Next,
+        Key::Media(MediaKey::Previous) => Action::Previous,
+        Key::Media(MediaKey::FastForward) => Action::SeekBy(interval(s, true)),
+        Key::Media(MediaKey::Rewind) => Action::SeekBy(interval(s, false)),
+        Key::Function(7) if s.tv_mode() => Action::Open(Some(Panel::Subtitles)),
+        Key::Enter if s.tv_mode() && tx.focused().is_none() => Action::TogglePlay,
+        Key::Up | Key::Down if s.tv_mode() && tx.focused().is_none() => {
+            tx.focus("play", true);
+            return true;
+        }
         Key::Left => Action::SeekBy(interval(s, false)),
         Key::Right => Action::SeekBy(interval(s, true)),
         Key::Up => Action::SetVolume((level + VOLUME_STEP).min(1.0)),
@@ -638,7 +702,11 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if w.chrome.open.is_some() {
                 Action::Open(None)
-            } else if w.is_fullscreen() {
+            } else if s.tv_mode() && tx.focused().is_some() {
+                tx.blur();
+                s.screens.watch.chrome.visible = false;
+                return true;
+            } else if w.is_fullscreen() && !s.tv_mode() {
                 Action::Fullscreen
             } else {
                 Action::Back

@@ -161,13 +161,13 @@ pub(super) fn has_people(item: &Item) -> bool {
         || item.crew.iter().any(|p| !p.name.trim().is_empty())
 }
 
-pub(super) fn people_paging(item: &Item, cx: &Cx<State>) -> (bool, bool) {
+pub(super) fn people_paging(s: &State, item: &Item, cx: &Cx<State>) -> (bool, bool) {
     if !has_people(item) {
         return (false, false);
     }
     let count = item.cast.len() + item.crew.len();
     let tile_w = lane(cx.window_width(), PORTRAIT_W).tile;
-    Shelf::directions(cx, "detail-person-0", count, tile_w)
+    Shelf::directions(s, cx, "detail-person-0", count, tile_w)
 }
 
 pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
@@ -184,7 +184,7 @@ pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool
     }
     let win_w = cx.window_width();
     let tile_w = lane(win_w, poster_target(win_w)).tile;
-    Shelf::directions(cx, "detail-similar-0", count, tile_w)
+    Shelf::directions(s, cx, "detail-similar-0", count, tile_w)
 }
 
 pub(super) fn people(
@@ -276,7 +276,7 @@ pub(super) fn open(s: &mut State, id: &str, _name: &str) {
 }
 
 pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
-    let win = cx.window_width();
+    let win = shell::content_width(s, cx);
     let mut body = col()
         .key("person")
         .w_full()

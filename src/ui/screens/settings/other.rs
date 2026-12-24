@@ -20,14 +20,14 @@ use crate::ui::kit::controls::SettingRow;
 
 fn title(t: &Theme, title: &str) -> El {
     text(title.to_owned())
-        .font(font::HEAD_M)
+        .font(font::HEAD_L)
         .color(t.fg)
         .role("heading")
         .mb(14.0)
 }
 
 fn line(t: &Theme, words: String) -> El {
-    text(words).font(font::BODY).color(t.fg_2).wrap().w_full()
+    text(words).font(font::BODY_L).color(t.fg_2).wrap().w_full()
 }
 
 const LANGUAGES: &[&str] = &[
@@ -214,6 +214,7 @@ impl List {
         );
         let button = menu::trigger(
             Button::new(&label_text)
+                .lg()
                 .trailing(&icons::CHEVRON_DOWN)
                 .build(t)
                 .max_w(320.),
@@ -268,13 +269,13 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
         let current = s.catalog.profile().is_some_and(|p| p.id == id);
         let mut entry = row()
             .w_full()
-            .py(space::S3)
+            .py(space::S4)
             .gap(space::S3)
             .items_center()
             .child(s.avatar(profile).build(t))
             .child(
                 text(profile.name.clone())
-                    .font(font::STRONG)
+                    .font(font::SETTING)
                     .color(t.fg)
                     .grow(1.)
                     .shrink(),
@@ -282,7 +283,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
         if current {
             entry = entry.child(
                 text(tr("settings.current_profile"))
-                    .font(font::SMALL)
+                    .font(font::BODY)
                     .color(t.accent_text),
             );
         } else {
@@ -323,6 +324,7 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
     SettingRow::new(label).label_width(None).end(true).build(
         t,
         Segmented::new(key, label, &["5s", "10s", "15s", "30s", "60s"], selected)
+            .large()
             .on_select(move |s: &mut State, i, _: &mut Tx| {
                 let prefs = &mut s.connection.playback;
                 if forward {
@@ -338,6 +340,7 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
 
 fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     use crate::ui::kit::controls::kbd;
+    body = body.child(line(t, tr("shortcuts.controller").into()).mb(space::S4));
     body = body.child(line(t, tr("shortcuts.help").into()).mb(space::S3));
     for &(action, default) in crate::app::connection::SHORTCUTS {
         let label = if s.screens.settings.binding == Some(default) {
@@ -352,7 +355,7 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
                 .build(
                     t,
                     Button::new(&label)
-                        .sm()
+                        .lg()
                         .build(t)
                         .key(format!("shortcut-{default}"))
                         .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
@@ -375,6 +378,9 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
         )
         .child(title(t, tr("shortcuts.other")).mt(space::S5));
     for (i, (action, keys)) in [
+        (tr("settings.tv"), "F9"),
+        (tr("header.sidebar"), "F2"),
+        (tr("shortcuts.keyboard"), "F8"),
         (tr("common.search"), kbd::SEARCH_SHORTCUT),
         (tr("common.go_back"), kbd::BACK_SHORTCUT),
         (tr("shortcuts.open_item"), "Enter"),
@@ -396,17 +402,22 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     {
         let setting = SettingRow::new(action).label_width(None).end(true);
         let setting = if i == 0 { setting.first() } else { setting };
-        body = body.child(setting.build(t, Kbd::new(keys).build(t)));
+        // The last shortcuts are read-only. Give the remote a way to scroll
+        // through them past the final editable binding.
+        body = body.child(
+            setting
+                .build(t, Kbd::new(keys).build(t))
+                .key(format!("settings-shortcut-info-{i}"))
+                .focusable(s.tv_mode()),
+        );
     }
     body
 }
 
 pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El>) -> El {
-    let name = super::NAV[super::index_of(pane)].1;
     let body = col()
         .key(format!("settings-pane-{pane:?}").to_lowercase())
-        .w_full()
-        .child(title(t, tr(name)));
+        .w_full();
     let prefs = &s.connection.playback;
     match pane {
         SettingsPane::Playback => body
@@ -453,6 +464,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                                 selected,
                             )
                             .tight(true)
+                            .large()
                             .on_select(move |s, i, _| {
                                 s.connection.playback.subtitle_scale = sizes[i];
                                 s.connection.save();

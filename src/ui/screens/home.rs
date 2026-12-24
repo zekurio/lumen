@@ -21,7 +21,8 @@ use layout::Metrics;
 pub struct Screen;
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let (w, h) = cx.window_size();
+    let w = shell::content_width(s, cx);
+    let h = cx.window_height();
     let m = Metrics::new(w, h);
     let c = &s.catalog;
     let Some(hero) = hero::item(c) else {

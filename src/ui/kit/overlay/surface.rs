@@ -45,6 +45,7 @@ pub fn popover<S: 'static>(
         .key(key.to_owned())
         .role("dialog")
         .label(label.to_owned())
+        .directional_focus()
         .modal(true, dismiss)
         .focus_return(anchor.to_owned())
         .anchored(anchor.to_owned(), Side::Bottom, Align::Start, space::S2)
@@ -113,6 +114,7 @@ pub fn dialog<S: 'static>(
             card.key(key.to_owned())
                 .role("dialog")
                 .label(label)
+                .directional_focus()
                 .modal(true, dismiss)
                 .focus_return(return_to.to_owned()),
         )

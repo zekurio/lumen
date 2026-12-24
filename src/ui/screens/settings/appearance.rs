@@ -332,7 +332,7 @@ fn display_dir_windows(dir: &str, appdata: Option<&str>, userprofile: Option<&st
 
 fn heading(t: &Theme, title: &str) -> El {
     text(title.to_owned())
-        .font(font::HEAD_S)
+        .font(font::HEAD_L)
         .color(t.fg)
         .role("heading")
 }
@@ -341,7 +341,7 @@ fn heading(t: &Theme, title: &str) -> El {
 fn section(t: &Theme, first: bool, body: El) -> El {
     let mut sec = col().w_full().child(body);
     if !first {
-        sec = sec.mt(14.0).pt(14.0).child(
+        sec = sec.mt(space::S5).pt(space::S5).child(
             el().absolute(0.0, 0.0)
                 .w_full()
                 .h(1.0)
@@ -354,7 +354,7 @@ fn section(t: &Theme, first: bool, body: El) -> El {
 
 /// The width of the label column for the width of the settings column.
 fn label_width(column_width: f32) -> f32 {
-    (column_width * 0.43).round().clamp(180.0, 320.0)
+    (column_width * 0.43).round().clamp(180.0, 480.0)
 }
 
 pub(super) fn pane(s: &State, t: &Theme, column_width: f32) -> El {
@@ -362,10 +362,23 @@ pub(super) fn pane(s: &State, t: &Theme, column_width: f32) -> El {
     col()
         .key("settings-appearance")
         .w_full()
-        .child(section(t, true, themes(s, t)))
+        .child(
+            SettingRow::new(tr("settings.tv"))
+                .help(tr("settings.tv_help"))
+                .label_width(None)
+                .first()
+                .build(
+                    t,
+                    Switch::new(s.tv_mode(), tr("settings.tv"))
+                        .build(t)
+                        .key("settings-tv")
+                        .on_press(State::toggle_tv),
+                ),
+        )
+        .child(language(s, t))
+        .child(section(t, false, themes(s, t, column_width)))
         .child(section(t, false, colours(s, t, lw)))
         .child(section(t, false, switches(s, t)))
-        .child(section(t, false, language(s, t)))
         .child(section(t, false, files(s, t)))
 }
 
@@ -446,7 +459,7 @@ fn add(_: &mut State, tx: &mut Tx) {
     );
 }
 
-fn themes(s: &State, t: &Theme) -> El {
+fn themes(s: &State, t: &Theme, width: f32) -> El {
     let mode = match s.appearance.mode {
         Mode::System => 0,
         Mode::Dark => 1,
@@ -461,7 +474,6 @@ fn themes(s: &State, t: &Theme) -> El {
         .child(heading(t, tr("appearance.themes")).grow(1.))
         .child(
             Button::new(tr("appearance.create"))
-                .sm()
                 .icon(&icons::PALETTE)
                 .disabled(screen.saving)
                 .build(t)
@@ -475,7 +487,6 @@ fn themes(s: &State, t: &Theme) -> El {
         )
         .child(
             Button::new(tr("appearance.add"))
-                .sm()
                 .icon(&icons::PLUS)
                 .disabled(screen.saving)
                 .build(t)
@@ -490,6 +501,7 @@ fn themes(s: &State, t: &Theme) -> El {
                 &[tr("common.system"), tr("common.dark"), tr("common.light")],
                 mode,
             )
+            .large()
             .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
                 s.appearance.mode = match i {
                     1 => Mode::Dark,
@@ -550,11 +562,15 @@ fn themes(s: &State, t: &Theme) -> El {
             entries.push((&choice.theme, Some(choice)));
         }
     }
+    let columns = ((width / 245.).floor() as usize).clamp(2, 4);
     let mut cards = col().key("settings-swatches").w_full().gap(space::S2);
-    for (r, group) in entries.chunks(3).enumerate() {
-        let mut line = row().w_full().gap(space::S2);
+    for (r, group) in entries.chunks(columns).enumerate() {
+        let mut line = row()
+            .key(format!("settings-swatches-{columns}-{r}"))
+            .w_full()
+            .gap(space::S2);
         for (j, &(def, choice)) in group.iter().enumerate() {
-            let i = r * 3 + j;
+            let i = r * columns + j;
             let key = if i == s.themes.len() {
                 "settings-swatch-custom".to_owned()
             } else {
@@ -562,7 +578,7 @@ fn themes(s: &State, t: &Theme) -> El {
             };
             line = line.child(theme_card(s, t, def, choice, &key));
         }
-        for _ in group.len()..3 {
+        for _ in group.len()..columns {
             line = line.child(el().flex_basis(0.).grow(1.));
         }
         cards = cards.child(line);
@@ -617,7 +633,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
         };
         let mut previews = row()
             .w_full()
-            .h(80.)
+            .h(98.)
             .pt(4.)
             .gap(gap)
             .center()
@@ -668,7 +684,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
             .gap(space::S1)
             .child(
                 text(def.name.clone())
-                    .font(ui(14., 650.))
+                    .font(ui(16., 650.))
                     .color(t.fg)
                     .grow(1.)
                     .shrink()
@@ -995,10 +1011,10 @@ fn language(s: &State, t: &Theme) -> El {
     SettingRow::new(tr("common.language"))
         .help(tr("appearance.language_help"))
         .label_width(None)
-        .first()
         .build(
             t,
             Segmented::new("settings-language", tr("common.language"), &names, selected)
+                .large()
                 .on_select(move |s: &mut State, i: usize, _tx: &mut Tx| {
                     s.connection.set_language(codes[i]);
                     // Pages keep some names they loaded, such as Watchlist.

@@ -307,6 +307,8 @@ pub fn chrome_with_insets<S: 'static>(
         let list = list_panel(t, content)
             .max_h(room)
             .key("player-list")
+            .focus_group()
+            .focus_group_axis(rune::FocusGroupAxis::Vertical)
             .transition_motion(motion::SETTLE, motion::SNAP);
         // Bottom edge 16 points above the bar; the column grows upwards from there.
         root = root.child(

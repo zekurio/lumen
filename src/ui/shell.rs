@@ -22,6 +22,12 @@ pub use crate::theme::tok::size::margin;
 use inbox::Notifications;
 mod places;
 mod search;
+pub(super) mod sidebar;
+
+/// Space left for the page after reserving the TV sidebar.
+pub fn content_width(s: &State, cx: &Cx<State>) -> f32 {
+    cx.window_width() - sidebar::width(s, cx)
+}
 
 /// How the header sits on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,14 +259,24 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     // asked for, because no page with a hero opens without a profile.
     let guest = page.chrome != Chrome::Bare && s.session != Session::SignedIn;
     let (over, solid) = if guest { (false, true) } else { (over, solid) };
+    let side = sidebar::width(s, cx);
+    let tv = side > 0.;
     let header = match page.chrome {
         Chrome::Bare => bar::bare(t, cx),
         _ if guest => bar::guest(t, cx),
+        _ if tv => sidebar::view(s, t, cx),
         _ => bar::header(s, t, cx, !solid),
     };
 
     let top_inset = cx.chrome_insets().top;
-    let follows = page.chrome == Chrome::OverArt && !page.own_scroll && !guest;
+    let band = if !tv {
+        size::HEADER + top_inset
+    } else if bar::frame_buttons(cx) || cx.chrome_insets().trailing > 0. {
+        size::CONTROL_LG + top_inset
+    } else {
+        top_inset
+    };
+    let follows = page.chrome == Chrome::OverArt && !page.own_scroll && !guest && !tv;
     if !follows {
         s.shell.fade.set(if solid { 1.0 } else { 0.0 });
     }
@@ -268,11 +284,12 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         page.body.grow(1.0).min_h(0.0)
     } else {
         let mut content = col().w_full().child(page.body);
-        if page.chrome == Chrome::OverArt {
+        if page.chrome == Chrome::OverArt && !tv {
             content = content.child(fold_watch(page.hero, top_inset));
         }
         let scroller = col()
             .key(SCROLL_KEY)
+            .scroll_padding_sides([band, 0., 12., 0.])
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -308,7 +325,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .pt(if over { 0. } else { size::HEADER + top_inset })
+        .pt(if over { 0. } else { band })
         .fill(t.bg)
         .child(body);
     // The loader waits before it shows, so that page keeps its entrances.
@@ -317,13 +334,19 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     } else {
         body.instant_entrances()
     };
+    let body = if loading {
+        body
+    } else {
+        body.on_mount(super::tv::enter)
+    };
     let content = col()
         .key("page-content")
         .w_full()
+        .pl(side)
         .grow(1.)
         .min_h(0.)
         .child(body);
-    let root = col()
+    let mut root = col()
         .key("shell")
         .w_full()
         .h_full()
@@ -331,6 +354,28 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         .fill(t.bg)
         .child(content)
         .child(header.absolute(0., 0.));
+    if tv {
+        if let Some(buttons) = bar::buttons(t, cx, !solid && t.dark, false) {
+            root = root.child(
+                rune::row()
+                    .absolute(side, top_inset)
+                    .w(content_width(s, cx))
+                    .h(size::CONTROL_LG)
+                    .pr(12.)
+                    .justify_end()
+                    .items_center()
+                    .window_drag()
+                    .child(buttons),
+            );
+        }
+        if s.shell.search_open {
+            let width = bar::search_width(s, cx);
+            root = root.child(
+                search::field(s, t, false, width)
+                    .absolute(side + (content_width(s, cx) - width) / 2., top_inset + 12.),
+            );
+        }
+    }
     let mut layer = page.overlays;
     if page.chrome != Chrome::Bare && !guest {
         layer.extend(super::screens::cards::held_button(s, t, cx));

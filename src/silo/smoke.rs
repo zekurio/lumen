@@ -661,6 +661,46 @@ fn browser_playback() {
         home.libraries.len(),
         home.sections.len()
     );
+    let mut state = State {
+        session: app::Session::SignedIn,
+        catalog: crate::model::Catalog::new(
+            home.libraries.clone(),
+            home.items,
+            home.sections,
+            profiles.clone(),
+        ),
+        route: Route::Home,
+        ..State::default()
+    };
+    state.connection.tv_mode = true;
+    // Use the live catalogue with writes and player creation disconnected.
+    let mut window = Runtime::new(state, crate::ui::view, (1920., 1080.), rune::Env::default());
+    window.on_key = Some(app::on_key);
+    window.frame(0.);
+    window.frame(0.1);
+    window.key(rune::Key::Down.into());
+    window.frame(0.2);
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|e| e.focused && e.focus_visible)
+    );
+    window.key(rune::Key::Function(2).into());
+    window.frame(0.2);
+    assert!(
+        window
+            .elements()
+            .iter()
+            .any(|e| e.focused && e.key.as_deref() == Some("tv-home"))
+    );
+    window.key(rune::Key::Down.into());
+    window.frame(0.2);
+    window.key(rune::Key::Enter.into());
+    window.frame(0.2);
+    assert!(matches!(window.state.route, Route::Library(_)));
+    drop(window);
+    eprintln!("Navigated TV home and opened a library from the sidebar");
     let lib = home
         .libraries
         .iter()

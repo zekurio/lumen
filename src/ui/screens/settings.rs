@@ -1,10 +1,13 @@
 //! Settings for this installation, plus the active account and server.
 
-use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row};
+use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row, text};
 
 use crate::app::{Route, SettingsPane, State};
 use crate::i18n::{later, tr};
-use crate::theme::{Theme, tok::size};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
 use crate::ui::icons;
 use crate::ui::kit::Button;
 use crate::ui::kit::controls::SideNav;
@@ -62,7 +65,7 @@ const PANE_TRIGGER: &str = "settings-pane-trigger";
 /// Below this window width the side navigation folds into a menu above the pane.
 const NAV_FOLDS_BELOW: f32 = size::COMPACT_BELOW;
 /// Maximum width of the shared settings column.
-const COLUMN_WIDTH: f32 = 856.0;
+const COLUMN_WIDTH: f32 = 1360.0;
 
 fn pane_of(s: &State) -> SettingsPane {
     match s.route {
@@ -105,14 +108,18 @@ fn pane_entries(current: SettingsPane) -> Vec<Entry> {
 }
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let (width, height) = cx.window_size();
-    let m = shell::margin(width);
+    let width = shell::content_width(s, cx);
+    let height = cx.window_height();
+    let m = (width * 0.04)
+        .round()
+        .clamp(shell::margin(width), space::S8);
+    let nav_w = (width * 0.22).round().clamp(224., 340.);
     let pane = pane_of(s);
     // Native chrome can leave less than the minimum window height for the fixed list.
-    let folded = width < NAV_FOLDS_BELOW || height - cx.chrome_insets().top < crate::MIN_SIZE.1;
+    let folded = width < NAV_FOLDS_BELOW || height - cx.chrome_insets().top < 420.;
 
     let mut overlays: Vec<El> = Vec::new();
-    let column_width = (width - 2. * m - if folded { 0. } else { 200. }).min(COLUMN_WIDTH);
+    let column_width = (width - 2. * m - if folded { 0. } else { nav_w }).min(COLUMN_WIDTH);
     let content = match pane {
         SettingsPane::Appearance => appearance::pane(s, t, column_width),
         SettingsPane::About => overview::about(s, t, column_width),
@@ -129,11 +136,44 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     let scroll = col()
         .key(format!("settings-scroll-{pane:?}"))
+        .on_key_preview(move |s: &mut State, ev, tx| {
+            if s.tv_mode()
+                && matches!(ev.key, rune::Key::Up | rune::Key::Down)
+                && tx.focused().is_some_and(|k| {
+                    matches!(k, "settings-hue" | "settings-depth" | "settings-tint")
+                })
+            {
+                let key = format!("settings-scroll-{pane:?}");
+                if ev.key == rune::Key::Up {
+                    tx.focus_previous_in(key, true);
+                } else {
+                    tx.focus_next_in(key, true);
+                }
+                return true;
+            }
+            false
+        })
         .grow(1.)
         .min_h(0.)
         .min_w(0.)
         .scroll(rune::ScrollSpec::default())
-        .child(column(content).pt(20.).pb(32.));
+        .scroll_padding_sides([space::S4, 0., space::S4, 0.])
+        .child(
+            column(
+                col()
+                    .w_full()
+                    .gap(space::S4)
+                    .children((!folded).then(|| {
+                        text(tr(NAV[index_of(pane)].1))
+                            .font(crate::ui::font::PANE)
+                            .color(t.fg)
+                            .role("heading")
+                    }))
+                    .child(content),
+            )
+            .pt(if folded { space::S4 } else { space::S6 })
+            .pb(space::S7),
+        );
     let body = if folded {
         let entries = pane_entries(pane);
         overlays.extend(
@@ -172,17 +212,26 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .w_full()
             .pt(16.0)
             .min_h(0.)
-            .child(column(row().child(trigger)))
+            .child(column(row().key("settings-navigation").child(trigger)))
             .child(scroll.w_full())
     } else {
         let entries = NAV.iter().map(|&(glyph, label)| (glyph, tr(label)));
         let entries: Vec<_> = entries.collect();
         let nav = col()
-            .w(200.0)
+            .key("settings-navigation")
+            .w(nav_w)
             .h_full()
-            .pt(20.0)
-            .pl(m - 12.0)
-            .pr(12.0)
+            .fill(t.surface_1)
+            .px(space::S4)
+            .py(space::S5)
+            .scroll(rune::ScrollSpec::default())
+            .child(
+                text(tr("common.settings"))
+                    .font(crate::ui::font::HEAD_L)
+                    .color(t.fg)
+                    .pl(space::S3)
+                    .mb(space::S4),
+            )
             .child(
                 SideNav::new("settings-nav", &entries, index_of(pane))
                     .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
@@ -193,7 +242,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     .build(t),
             )
             .child(
-                el().absolute(199.0, 0.0)
+                el().absolute(nav_w - 1., 0.)
                     .w(1.0)
                     .h_full()
                     .fill(t.line)
@@ -203,6 +252,16 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .key("settings")
             .w_full()
             .min_h(0.)
+            .on_key_preview(move |s: &mut State, ev, tx| {
+                if s.tv_mode()
+                    && tx.focus_within("settings-nav")
+                    && matches!(ev.key, rune::Key::Right | rune::Key::Enter)
+                {
+                    tx.focus_next_in(format!("settings-scroll-{pane:?}"), true);
+                    return true;
+                }
+                false
+            })
             .child(nav)
             .child(scroll.shrink().h_full())
     };
@@ -225,7 +284,17 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 }
 
 /// Keys no focused control took while this page is open. True when the key was used.
-pub fn on_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
+pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if key.key == rune::Key::Escape
+        && s.tv_mode()
+        && s.menus.menu.is_none()
+        && !s.screens.settings.creating
+        && s.screens.settings.binding.is_none()
+        && tx.focus_within(&format!("settings-scroll-{:?}", pane_of(s)))
+    {
+        tx.focus_next_in("settings-navigation", true);
+        return true;
+    }
     if s.screens.settings.creating && key.key == rune::Key::Escape {
         s.screens.settings.creating = false;
         return true;
@@ -302,4 +371,37 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         );
     }
     appearance::sync_hex(s) || changed
+}
+
+#[test]
+fn all_settings_panes_fit_narrow_and_wide_windows() {
+    use crate::ui;
+    use rune::{Env, Runtime};
+    for size in [crate::MIN_SIZE, (960., 540.), (1920., 1080.)] {
+        let mut rt = Runtime::new(State::default(), ui::view, size, Env::default());
+        for &face in ui::font::FILES {
+            rt.add_font(face);
+        }
+        rt.set_font_families(ui::font::FAMILIES.0, ui::font::FAMILIES.1);
+        for &pane in &PANES {
+            rt.update(move |s, _| s.route = Route::Settings(pane));
+            rt.frame(0.);
+            rt.frame(0.3);
+            let body = rt.presented("settings").unwrap().0;
+            assert_eq!(body[2], size.0);
+            for e in rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.focusable && !e.exiting && e.path.contains("settings-scroll-"))
+            {
+                let [x, _, w, _] = e.target;
+                assert!(
+                    x >= 0. && x + w <= size.0 + 1.,
+                    "{pane:?} {size:?} {:?} {:?}",
+                    e.key,
+                    e.target
+                );
+            }
+        }
+    }
 }

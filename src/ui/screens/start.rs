@@ -153,7 +153,7 @@ fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
     .build(t)
     .on_mount(|s: &mut State, tx: &mut Tx| {
         if !s.screens.signin.busy {
-            tx.focus(INPUT, false);
+            tx.focus(INPUT, s.tv_mode());
         }
     });
     if error.is_some() && !busy {

@@ -70,7 +70,8 @@ pub fn shelves(
     } else {
         first_layout.poster_w
     };
-    let first_paging = Shelf::directions(cx, &format!("{first_key}-0"), first.items.len(), first_w);
+    let first_paging =
+        Shelf::directions(s, cx, &format!("{first_key}-0"), first.items.len(), first_w);
     let first_row = shelf(s, first, t, &first_layout, true, theme_rev, first_paging);
     if first_queue {
         out.push(
@@ -119,7 +120,7 @@ pub fn shelves(
                     layout.poster_w
                 };
                 let paging =
-                    Shelf::directions(cx, &format!("{key}-0"), section.items.len(), tile_w);
+                    Shelf::directions(s, cx, &format!("{key}-0"), section.items.len(), tile_w);
                 Meta {
                     section_id: section.section.id.clone(),
                     key,

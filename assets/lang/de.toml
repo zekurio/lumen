@@ -48,6 +48,9 @@ loading = "Lädt"
 and = "{first} und {last}"
 
 [header]
+sidebar = "Seitenleiste"
+shows = "Serien"
+movies = "Filme"
 unread = "Mitteilungen, {count} ungelesen"
 profile = "Profil: {name}"
 account = "Profil und Einstellungen"
@@ -415,6 +418,8 @@ direct_stream = "Direktstream"
 transcode = "Transkodiert"
 
 [settings]
+tv = "TV-Modus"
+tv_help = "Größere Bedienelemente und Steuerung mit Pfeiltasten. Mit F9 wechselst du den Modus."
 profiles = "Profile"
 shortcuts = "Tastenkürzel"
 about = "Info"
@@ -542,6 +547,8 @@ name_used = "„{name}“ heißt schon das Theme in {file}. Gib einem davon eine
 
 # Settings, Shortcuts.
 [shortcuts]
+keyboard = "Bildschirmtastatur im TV-Modus"
+controller = "Navigiere im TV-Modus mit dem Steuerkreuz oder dem linken Stick. Mit A wählst du aus oder tippst, mit B gehst du zurück und mit Y suchst du. X öffnet das Titelmenü. Beim Abspielen pausierst du mit X und springst mit den Schultertasten."
 play_pause = "Abspielen oder Pause"
 skip_back = "Zurückspringen"
 skip_forward = "Vorspringen"

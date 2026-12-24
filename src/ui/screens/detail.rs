@@ -132,7 +132,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let Some(target) = target(s) else {
         return missing(s, t, cx);
     };
-    let width = cx.window_width();
+    let width = shell::content_width(s, cx);
     let height = cx.window_height();
     let m = shell::margin(width);
     let theme_fp = t.fingerprint();
@@ -154,7 +154,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     } else {
         (false, false)
     };
-    let people_paging = related::people_paging(target.item, cx);
+    let people_paging = related::people_paging(s, target.item, cx);
     let similar_paging = related::similar_paging(s, target.item, cx);
 
     let mut body = col().key("detail").w_full().child(hero).child(info::info(
@@ -243,7 +243,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     body = body.child(rune::el().h(bottom));
 
-    let pinned = hero::pinned(s, t, &target, width);
+    let pinned = (!s.tv_mode()).then(|| hero::pinned(s, t, &target, width));
     let overlays = actions::menus(s, t, &target);
     shell::page(
         s,
@@ -252,7 +252,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         Page::new(body)
             .chrome(Chrome::OverArt)
             .hero(actions_top)
-            .overlays([pinned])
+            .overlays(pinned)
             .overlays(overlays),
     )
 }

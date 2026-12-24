@@ -60,6 +60,7 @@ Platform tracking: [#1](https://github.com/zekurio/lumen/issues/1) (Windows), [#
 
 ## Features
 
+- **[TV mode](docs/usage.md#tv-mode)** enlarges the interface for viewing from a distance. Press **F9** or launch with `--tv` to navigate with a controller or keyboard.
 - **Accounts and profiles.** Browser approval or password sign-in, profile switching, and PIN unlock. Refresh tokens stay in Secret Service (Linux), Credential Manager (Windows), or Keychain (macOS).
 - **Library browsing.** Home shelves in your profile's order, genre and year filters, grid and list views, cross-library search (`Ctrl+K` / `⌘K`), cast and crew pages, watchlists, and episode tracking.
 - **Playback.** Server-planned direct play, remuxing, and transcoding through libmpv. Switch versions, quality, audio, and subtitles; scrub with trickplay thumbnails; search and save subtitles back to Silo; skip intros and credits.

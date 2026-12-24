@@ -12,12 +12,14 @@ pub mod kit;
 pub mod picture;
 pub mod screens;
 pub mod shell;
+pub mod tv;
 
 use rune::{Cx, El, col};
 
 use crate::app::State;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    tv::configure(s, cx);
     let full = cx.is_full_screen();
     s.fullscreen.set(full);
     s.menu.sync(s, full);
@@ -28,12 +30,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // follows the visible focus, including in the sign-in flow and library.
     cx.press_on_return();
     cx.foreground(t.fg);
-    cx.focus_ring(2.0, 2.0, t.accent_text);
+    cx.focus_ring(if s.tv_mode() { 3. } else { 2. }, 2., t.accent_text);
     cx.help_look(kit::overlay::help_look(&t));
     let page = screens::view(s, &t, cx);
     let toasts =
         kit::overlay::toast::layer(&t, &s.toasts, |s: &mut State| &mut s.toasts, |_, _, _| {});
-    col()
+    let mut root = col()
         .w_full()
         .h_full()
         .min_h(0.0)
@@ -46,4 +48,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .then(|| screens::party::dialog(s, &t, cx.window_height())),
         )
         .children(toasts)
+        .children(tv::keyboard(s, &t, cx))
+        .on_key_preview(tv::preview);
+    if s.tv_mode() && (!matches!(s.route, crate::app::Route::Player(_)) || s.screens.party.open) {
+        root = root.directional_focus();
+    }
+    root
 }

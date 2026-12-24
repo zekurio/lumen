@@ -1,6 +1,6 @@
 # Using Lumen
 
-[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
+[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [TV mode](#tv-mode) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
 
 ## Sign in
 
@@ -33,6 +33,33 @@ Home follows the section order configured for your profile. Scroll vertically an
 - **Details.** Add or remove from your watchlist, toggle favourite or watched state, switch files with **Change version**, and browse seasons and episodes horizontally. The episode row opens near your current episode. Select a cast or crew portrait to see that person’s biography and titles in your library when Silo supplies a person ID.
 - **Notifications.** The bell opens your profile’s inbox. The check marks one notification as read. **Mark all read** applies to the inbox snapshot you opened. The × marks an unread entry as read and hides it on this device. Once the inbox is read, **Dismiss read** hides all displayed entries on this device. Other devices keep the entries.
 - **Pinned title bar.** As you scroll down a detail page, the title and **Play** or **Resume** button stay pinned under the header. Click the title to jump back to the top, or use the back arrow, **Alt+Left**, or **Escape** to return to the previous page.
+
+## TV mode
+
+Turn on **Settings → Appearance → TV mode** or press **F9**. Lumen remembers the choice on this device. Launch with `lumen --tv` to use TV mode for one session. Full screen is a separate control.
+
+| Action | Keyboard | Controller (Xbox layout) |
+| --- | --- | --- |
+| Move focus | Arrow keys | D-pad or left stick |
+| Select | Enter | A |
+| Close or go back | Esc | B |
+| Jump between the sidebar and the page | F2 | Start |
+| Search | Ctrl+K or ⌘K | Y |
+| Open a title’s actions | Menu or Shift+F10 | X |
+| Move between groups | Shift+Tab or Tab | Left or right bumper |
+| Open the on-screen keyboard in a field | F8 | A |
+| Delete a character | Backspace | X |
+| Toggle full screen | F11 | Select / View |
+
+Move left from the first card in a row to reach the sidebar. Press right to return to the same card. The profile menu sits at the top. Search, Watchlist and notifications are below Settings.
+
+To type with a controller, move to a character and press **A**. Select **⇧** for capitals and symbols. Press **B** to close the keyboard. In a field, **Start** submits the text.
+
+### During playback
+
+Press **A** or **Enter** to pause or resume. Left and right seek by the intervals in **Settings → Playback**. Up or down focuses the control bar. With a control focused, the arrows navigate and **A** or **Enter** activates it. Press **B** or **Esc** to close a list, dismiss the controls, then leave the player.
+
+**X** or **Start** toggles playback, **Y** opens subtitles, and the bumpers skip back or forward. Controller input is active only while the TV window has focus.
 
 ## Settings
 

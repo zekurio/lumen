@@ -134,7 +134,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
                 .key("signin-browser")
                 .on_mount(|s: &mut State, tx: &mut rune::Tx| {
                     if !s.screens.signin.busy {
-                        tx.focus("signin-browser", false);
+                        tx.focus("signin-browser", s.tv_mode());
                     }
                 })
                 .on_press(|s: &mut State, tx: &mut rune::Tx| super::start(s, tx, true)),
@@ -166,7 +166,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         .key("signin-form")
         .on_mount(|s: &mut State, tx: &mut rune::Tx| {
             if !s.screens.signin.busy {
-                tx.focus("signin-name-input", false);
+                tx.focus("signin-name-input", s.tv_mode());
             }
         })
         .child(heading(false))
@@ -246,8 +246,8 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         form = form
             .child(
                 field(t, tr("signin.profile_pin"), pin, None, short).on_mount(
-                    |_: &mut State, tx: &mut rune::Tx| {
-                        tx.focus("signin-pin-input", false);
+                    |s: &mut State, tx: &mut rune::Tx| {
+                        tx.focus("signin-pin-input", s.tv_mode());
                     },
                 ),
             )
@@ -286,7 +286,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
             short,
         ));
     } else {
-        for p in &page.profiles {
+        for (i, p) in page.profiles.iter().enumerate() {
             let id = p.id.clone();
             let mut choice = row()
                 .w_full()
@@ -312,6 +312,10 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
                         .grow(1.)
                         .shrink(),
                 );
+            if i == 0 && s.tv_mode() {
+                choice = choice
+                    .on_mount(|_: &mut State, tx: &mut rune::Tx| tx.focus("signin-profiles", true));
+            }
             if p.has_pin {
                 choice = choice.child(
                     icon(&icons::LOCK, 16.)

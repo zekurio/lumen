@@ -127,7 +127,7 @@ fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> 
 
 /// Moves focus between tiles with the arrow keys, `cols` to a row, and scrolls the tile it
 /// lands on into view.
-fn arrows(ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn arrows(s: &mut State, ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.shift || ev.mods.logo {
         return false;
     }
@@ -140,6 +140,10 @@ fn arrows(ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     };
     let j = match ev.key {
+        Key::Left if s.tv_mode() && i.is_multiple_of(cols) => {
+            crate::ui::tv::focus_sidebar(s, tx);
+            return true;
+        }
         Key::Left if i > 0 => i - 1,
         Key::Right if i + 1 < n => i + 1,
         Key::Up if i >= cols => i - cols,
@@ -202,7 +206,7 @@ pub fn grid(
     .virtual_overscan(1.0, 0.5)
     .virtual_fill(VirtualFill::Budgeted)
     .virtual_rows_version(version(ids_hash, (n, tile_w.to_bits())))
-    .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, n, ev, tx));
+    .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(s, &nav, n, ev, tx));
     col()
         .w_full()
         .pl(m)
@@ -269,7 +273,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
         .virtual_overscan(1.0, 0.5)
         .virtual_fill(VirtualFill::Budgeted)
         .virtual_rows_version(version(ids_hash, "list"))
-        .on_key(move |_s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, 1, ev, tx));
+        .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(s, &nav, 1, ev, tx));
     col()
         .w_full()
         .pl((m - space::S3).max(0.0))

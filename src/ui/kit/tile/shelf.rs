@@ -79,7 +79,16 @@ impl Shelf {
 
     /// Observe just the two edges. Scrolling through the middle of a
     /// long row does not invalidate its tiles on every frame.
-    pub fn directions(cx: &Cx<State>, first: &str, count: usize, tile_w: f32) -> (bool, bool) {
+    pub fn directions(
+        s: &State,
+        cx: &Cx<State>,
+        first: &str,
+        count: usize,
+        tile_w: f32,
+    ) -> (bool, bool) {
+        if s.tv_mode() {
+            return (false, false);
+        }
         let width = cx.window_width();
         let margin = size::margin(width);
         let gap = if width < size::COMPACT_BELOW {
@@ -155,6 +164,8 @@ impl Shelf {
             .items_start()
             .padding(BLEED)
             .focus_group()
+            .focus_group_axis(rune::FocusGroupAxis::Horizontal)
+            .focus_group_wrap(false)
             .children(
                 self.tiles
                     .into_iter()
@@ -219,9 +230,10 @@ fn arrow(t: &Theme, shelf: &str, row_key: &str, dir: i8, gap: f32, enabled: bool
         .tonal(true)
         .disabled(!enabled)
         .build(t)
-        .key(format!("{shelf}-{name}"));
+        .key(format!("{shelf}-{name}"))
+        .focusable(false);
     if !enabled {
-        return button.focusable(false);
+        return button;
     }
     button.on_press(move |_: &mut State, tx: &mut Tx| {
         let target = row_key.clone();

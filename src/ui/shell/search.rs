@@ -102,7 +102,10 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape if s.shell.jump || s.shell.search_open => {
             let empty = s.search.text.is_empty();
-            s.shell.close_search(empty);
+            s.shell.close_search(empty || s.tv_mode());
+            if s.tv_mode() {
+                tx.focus(bar::SEARCH_OPEN, true);
+            }
             true
         }
         _ => false,
@@ -130,7 +133,7 @@ pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
                 // The jump list's rows take no focus, so a press on one keeps the field
                 // focused. Anything else that takes focus closes search.
                 let empty = s.search.text.is_empty();
-                s.shell.close_search(empty);
+                s.shell.close_search(empty || s.tv_mode());
             }
         })
 }
@@ -226,7 +229,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
             .transition_motion(motion::SNAP, motion::SNAP)
             .on_escape(|s: &mut State, _: &mut Tx| {
                 let empty = s.search.text.is_empty();
-                s.shell.close_search(empty);
+                s.shell.close_search(empty || s.tv_mode());
             }),
     )
 }

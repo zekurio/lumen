@@ -2,6 +2,7 @@
 //! which page is open.
 
 pub mod connection;
+pub mod controller;
 pub mod curation;
 mod jobs;
 pub mod menu;
@@ -119,6 +120,7 @@ pub struct State {
     /// Where the Appearance settings are saved, what was saved last, and when.
     pub saved_appearance: Option<(PathBuf, Appearance, f64)>,
     pub connection: connection::Connection,
+    pub tv: crate::ui::tv::Television,
     pub jobs: jobs::Jobs,
     pub online: online::Online,
     pub client: Option<crate::backend::Client>,
@@ -237,6 +239,7 @@ impl State {
             themes_watch: None,
             saved_appearance: None,
             connection: connection::Connection::default(),
+            tv: Default::default(),
             jobs: jobs::Jobs::default(),
             online: online::Online::default(),
             client: None,
@@ -409,6 +412,7 @@ impl State {
     /// Discard profile-specific data and in-flight completions as one operation.
     pub fn clear_profile(&mut self) {
         self.profile_generation = self.profile_generation.wrapping_add(1);
+        self.tv.clear_profile();
         self.jobs.reset();
         self.online = online::Online::default();
         self.screens.subtitles = Default::default();
@@ -489,6 +493,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
         let wake = wake.clone();
         watch.start(move || wake());
     }
+    s.tv.launch = rune::extra_args().iter().any(|arg| arg == "--tv");
     s.jobs.wake = Some(wake);
     if rune::is_headless() {
         return;
@@ -509,8 +514,10 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 /// Runs between frames. Picks up theme files that changed, saves the Appearance settings at
 /// most once a second, retires toasts and gives the open page its turn.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    controller::poll(s, tx);
+    let tv_changed = crate::ui::tv::poll(s, tx);
     let waiting = online::page_state(s).is_some();
-    let mut changed = jobs::poll(s, tx);
+    let mut changed = jobs::poll(s, tx) || tv_changed;
     if waiting && online::page_state(s).is_none() {
         // Rune cuts to whatever a server brings. A page that arrives fades like any other.
         tx.animated();
@@ -549,5 +556,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if s.screens.party.open {
         return true;
     }
-    crate::ui::screens::on_key(s, key, tx) || crate::ui::shell::on_key(s, key, tx)
+    crate::ui::screens::on_key(s, key, tx)
+        || crate::ui::shell::on_key(s, key, tx)
+        || crate::ui::tv::shortcut(s, key, tx)
 }

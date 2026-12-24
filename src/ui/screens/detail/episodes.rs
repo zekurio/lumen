@@ -55,7 +55,7 @@ pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
         return (false, false);
     };
     let w = lane(cx.window_width()).tile;
-    Shelf::directions(cx, &format!("detail-ep-{}", first.id), episodes.len(), w)
+    Shelf::directions(s, cx, &format!("detail-ep-{}", first.id), episodes.len(), w)
 }
 
 pub fn section(

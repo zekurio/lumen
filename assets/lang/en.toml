@@ -49,6 +49,9 @@ loading = "Loading"
 and = "{first} and {last}"
 
 [header]
+sidebar = "Sidebar"
+shows = "Shows"
+movies = "Movies"
 unread = "Notifications, {count} unread"
 profile = "Profile: {name}"
 account = "Profile and settings"
@@ -416,6 +419,8 @@ direct_stream = "Direct stream"
 transcode = "Transcode"
 
 [settings]
+tv = "TV mode"
+tv_help = "Larger controls and directional navigation. Press F9 to switch modes."
 profiles = "Profiles"
 shortcuts = "Shortcuts"
 about = "About"
@@ -543,6 +548,8 @@ name_used = "The name \"{name}\" is already used by {file}. Give one of them ano
 
 # Settings, Shortcuts.
 [shortcuts]
+keyboard = "On-screen keyboard in TV mode"
+controller = "In TV mode, use the D-pad or left stick to move, A to select or type, B to go back and Y to search. X opens title actions. During playback, X pauses and the bumpers skip."
 play_pause = "Play or pause"
 skip_back = "Skip back"
 skip_forward = "Skip forward"

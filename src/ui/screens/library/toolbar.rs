@@ -257,7 +257,7 @@ fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
 
 /// The whole bar, with a second row for filters in narrower windows.
 pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, cx: &Cx<State>) -> El {
-    let (w, _) = cx.window_size();
+    let w = shell::content_width(s, cx);
     let m = shell::margin(w);
     let name = title(t, &library.name, &library.kind, count);
     if w >= ONE_LINE_FROM {

@@ -118,6 +118,9 @@ pub(super) fn trailing_pad(insets: rune::ChromeInsets) -> f32 {
 /// Field and results use the same width, including with native window controls.
 pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
     let width = cx.window_width();
+    if s.tv_mode() {
+        return (super::content_width(s, cx) - space::S7).min(520.);
+    }
     if width >= size::COMPACT_BELOW {
         return search::field_width(width);
     }
@@ -390,8 +393,8 @@ fn mark(t: &Theme, look: Look) -> El {
 
 /// Opens a page from the header and closes the search.
 pub(super) fn go(s: &mut State, route: Route) {
-    let empty = s.search.text.is_empty();
-    s.shell.close_search(empty);
+    s.shell
+        .close_search(s.tv_mode() || s.search.text.is_empty());
     s.go(route);
 }
 
@@ -430,7 +433,7 @@ pub(super) fn icon_button(
     )
 }
 
-fn bell(s: &State, t: &Theme, look: Look) -> El {
+pub(super) fn bell(s: &State, t: &Theme, look: Look) -> El {
     let mut button = icon_button(t, look, &icons::BELL, tr("common.notifications"), BELL);
     let count = s.shell.notifications.unread;
     if count > 0 {
@@ -526,7 +529,9 @@ fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {
 /// What the header lays over the page: its menus, the bell's popover and the jump list.
 pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -> Vec<El> {
     let mut layer = Vec::new();
-    layer.extend(places::menus(s, t, cx));
+    if !s.tv_mode() {
+        layer.extend(places::menus(s, t, cx));
+    }
     if s.menus.is(PROFILE_MENU) {
         let entries = profile_entries();
         layer.extend(
@@ -586,6 +591,7 @@ pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool)
             .on_art(on_art)
             .build(t)
             .key(key)
+            .focusable(in_bar)
             .no_window_drag()
     };
     let mut group = row().key("window-buttons").gap(2.0).items_center();
