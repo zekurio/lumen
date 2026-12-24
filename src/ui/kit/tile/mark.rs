@@ -4,7 +4,10 @@ use rune::{El, icon, row, text};
 
 use crate::i18n::{tr, trf};
 use crate::theme::{Theme, tok::radius};
-use crate::ui::{font, icons};
+use crate::ui::{
+    font, icons,
+    kit::request::{self, Tone},
+};
 
 /// What a tile says about having been seen. A watched item carries a check, a series its
 /// unplayed count, and a word such as "Next up" sits in the same pill. There is no unplayed dot.
@@ -16,6 +19,8 @@ pub enum Mark {
     Unplayed(u32),
     /// A word label such as "Next up", in the top left corner.
     Label(String),
+    /// How a request for this title stands, with the words a screen reader says for it.
+    Request(Tone, String),
 }
 
 impl Mark {
@@ -30,7 +35,7 @@ impl Mark {
             Mark::Watched => tr("tile.watched").to_owned(),
             Mark::Unplayed(1) => tr("tile.unplayed_one").to_owned(),
             Mark::Unplayed(n) => trf!("tile.unplayed", count = n),
-            Mark::Label(word) => word.clone(),
+            Mark::Label(word) | Mark::Request(_, word) => word.clone(),
         }
     }
 
@@ -69,5 +74,6 @@ pub fn seen(t: &Theme, mark: &Mark) -> El {
             .px(10.)
             .fill(t.scrim)
             .child(text(word.clone()).font(style).color(t.on_ink)),
+        Mark::Request(tone, _) => request::disc(t, *tone, 24.),
     }
 }

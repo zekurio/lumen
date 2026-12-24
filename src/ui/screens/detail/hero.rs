@@ -295,7 +295,7 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
 }
 
 /// Lead with Silo’s preferred score so a long genre list cannot separate it from the year.
-fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
+pub(super) fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
     let style = font::num(TextStyle::new(15.0, 400.0).family(font::TEXT).lh(18.0));
     let mut line = row()
         .key("detail-facts")
@@ -353,7 +353,7 @@ fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
 }
 
 /// A film part way through: a bar and the time left. Series show their progress in the rows.
-fn film_progress(t: &Theme, target: &Target) -> Option<El> {
+pub(super) fn film_progress(t: &Theme, target: &Target) -> Option<El> {
     let item = target.item;
     if item.kind == Kind::Series {
         return None;
@@ -362,7 +362,8 @@ fn film_progress(t: &Theme, target: &Target) -> Option<El> {
     let left = item
         .remaining_seconds()
         .map(crate::model::format::remaining);
-    let style = font::num(TextStyle::new(13.0, 500.0).family(font::TEXT).lh(13.0));
+    let size = if t.tv { 16. } else { 13. };
+    let style = font::num(TextStyle::new(size, 500.).family(font::TEXT).lh(size));
     Some(
         row()
             .key("detail-progress")

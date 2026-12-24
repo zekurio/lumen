@@ -373,6 +373,8 @@ macro_rules! roles {
             pub hue: f32,
             /// Device pixels to a point, which says how large a picture is worth keeping.
             pub scale: f32,
+            /// The window is on a television and driven by a remote. Set once a frame.
+            pub tv: bool,
             $($(#[$doc])* pub $field: Color,)*
         }
 
@@ -408,6 +410,7 @@ macro_rules! roles {
                 self.dark.hash(&mut h);
                 self.hue.to_bits().hash(&mut h);
                 self.scale.to_bits().hash(&mut h);
+                self.tv.hash(&mut h);
                 $(
                     self.$field.r.to_bits().hash(&mut h);
                     self.$field.g.to_bits().hash(&mut h);
@@ -637,6 +640,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         dark,
         hue,
         scale: 1.0,
+        tv: false,
         sunken: sunken.color(),
         bg: bg.color(),
         surface_1: surface_1.color(),

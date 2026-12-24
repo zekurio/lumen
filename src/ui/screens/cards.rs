@@ -8,7 +8,7 @@ use super::library;
 use crate::app::{Route, State, curation, online};
 use crate::backend::Change;
 use crate::i18n::{tr, trf};
-use crate::model::{Catalog, Id, Item, Kind};
+use crate::model::{Availability, Catalog, Id, Item, Kind};
 use crate::theme::Theme;
 use crate::ui::{
     icons,
@@ -179,6 +179,12 @@ impl Selection {
 fn episode_entries(s: &State, item: &Item) -> Vec<Entry> {
     let (started, played) = (item.is_in_progress(), item.is_played());
     let mut out: Vec<Entry> = Vec::new();
+    // A television shows the first lines of it, and has no pointer to hold over them.
+    let about = s.tv_mode() && item.overview.is_some();
+    if about && item.availability != Availability::Available {
+        out.push(about_entry());
+        return out;
+    }
     if started || played {
         out.push(
             MenuItem::new("restart", tr("detail.play_from_start"))
@@ -207,11 +213,16 @@ fn episode_entries(s: &State, item: &Item) -> Vec<Entry> {
                 .into(),
         );
     }
+    if about {
+        out.push(about_entry());
+    }
     let grants = s.online.curation.grants;
-    if grants.history || grants.metadata {
+    // The history opens in a browser.
+    let history = grants.history && !s.tv_mode();
+    if history || grants.metadata {
         out.push(Entry::Separator);
     }
-    if grants.history {
+    if history {
         out.push(
             MenuItem::new("history", tr("actions.history"))
                 .icon(&icons::HISTORY)
@@ -226,6 +237,12 @@ fn episode_entries(s: &State, item: &Item) -> Vec<Entry> {
         );
     }
     out
+}
+
+fn about_entry() -> Entry {
+    MenuItem::new("about", tr("detail.synopsis"))
+        .icon(&icons::INFO)
+        .into()
 }
 
 fn entries(item: &Item) -> Vec<Entry> {
@@ -293,6 +310,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     if selected.place == Place::Episode {
         return Menu::new(ACTIONS, &selected.button_key(), &entries)
             .label(tr("actions.title"))
+            .subject(&item.title)
             .width(248.)
             .place(Side::Bottom, Align::End)
             .build(
@@ -307,16 +325,18 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let (width, height) = cx.window_size();
     // Match the artwork as the grid resizes. Wide 16:9 stills keep the
     // normal menu width. If four rows cannot fit vertically, open beside it.
-    let [x, y, w, h] = cx.window_layout(&anchor)?;
-    let menu_width = if w > h { w.min(200.) } else { w };
-    let side = if y.max(height - y - h) < 152. && x.max(width - x - w) >= menu_width + 14. {
-        Side::Right
+    let (menu_width, side) = if t.tv {
+        (0., Side::Right)
     } else {
-        Side::Bottom
+        let [x, y, w, h] = cx.window_layout(&anchor)?;
+        let menu_width = if w > h { w.min(200.) } else { w };
+        let beside = y.max(height - y - h) < 152. && x.max(width - x - w) >= menu_width + 14.;
+        (menu_width, if beside { Side::Right } else { Side::Bottom })
     };
     Menu::new(ACTIONS, &anchor, &entries)
         .width(menu_width)
         .label(tr("actions.title"))
+        .subject(item.heading())
         .place(side, Align::End)
         .build(
             t,
@@ -351,6 +371,7 @@ fn pick_episode(s: &mut State, id: &str, action: &str, tx: &mut Tx) {
         "party" => super::party::episode(s, id),
         "history" => curation::open_history(s, &id, tx),
         "metadata" => curation::refresh_metadata(s, id),
+        "about" => super::detail::open_about(s, id),
         _ => {}
     }
 }

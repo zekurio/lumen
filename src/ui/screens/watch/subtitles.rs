@@ -1,14 +1,18 @@
 //! Subtitle searches are tied to the playing file. Only a deliberate press
 //! on a result may store a track on Silo and select it for this playback.
 
-use rune::{El, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{El, ScrollSpec, TextEdit, col, row, text};
 
+use super::remote::{Lines, subtitle_format};
 use super::{NARROW_BELOW, routed};
 use crate::app::{State, online};
 use crate::backend::ErrorMessage;
 use crate::backend::{Candidate, Error, SearchResults, playback::Replan};
 use crate::i18n::{tr, trf};
-use crate::model::{Id, format::language};
+use crate::model::{
+    Id,
+    format::{LANGUAGES, language},
+};
 use crate::player::Command;
 use crate::theme::{Theme, tok::space};
 use crate::ui::{
@@ -17,6 +21,7 @@ use crate::ui::{
         Button,
         controls::TextField,
         overlay::{self, Toast},
+        tv::{self, Line},
     },
 };
 
@@ -105,7 +110,22 @@ pub(super) fn dismiss(s: &mut State) {
     s.screens.subtitles.open = false;
 }
 
-fn search(s: &mut State, _: &mut Tx) {
+/// Searches in a language from the list of a television, in place of any search under way.
+fn find(s: &mut State, code: &str) {
+    let finder = &mut s.screens.subtitles;
+    finder.open = true;
+    if finder.downloading.is_some() {
+        return;
+    }
+    if finder.searching {
+        finder.generation = finder.generation.wrapping_add(1);
+        finder.searching = false;
+    }
+    finder.language = TextEdit::new(code);
+    search(s);
+}
+
+fn search(s: &mut State) {
     let (Some(client), Some(file)) = (s.client.clone(), file(s)) else {
         return;
     };
@@ -170,6 +190,7 @@ fn download(s: &mut State, index: usize) {
                 Ok(id) => {
                     finder.results = None;
                     finder.open = false;
+                    super::remote::found_one(s);
                     s.toasts.push(Toast::ok(tr("subtitle_search.saved")), tx);
                     if let Some(player) = &s.player {
                         player.send(Command::Plan(Replan::StoredSubtitle { file: target, id }));
@@ -246,6 +267,120 @@ fn result_row(t: &Theme, found: &Candidate, index: usize, active: Option<usize>)
         )
 }
 
+/// The languages to search in: the viewer's own first, then the rest.
+pub(super) fn languages(s: &State, t: &Theme, lines: Lines) -> Lines {
+    let finder = &s.screens.subtitles;
+    let prefs = &s.connection.playback;
+    let mut codes: Vec<&str> = [prefs.subtitle_language.as_str(), crate::i18n::code(), "en"]
+        .into_iter()
+        .filter(|code| !matches!(*code, "" | "off"))
+        .collect();
+    codes.extend(LANGUAGES);
+    let mut seen = Vec::new();
+    codes.retain(|code| {
+        let new = !seen.contains(code);
+        seen.push(code);
+        new
+    });
+    codes.into_iter().fold(lines, |lines, code| {
+        let id = code.to_owned();
+        lines
+            .line(
+                Line::new(language(code))
+                    .more()
+                    .build(t)
+                    .key(format!("find-{code}")),
+                move |s, _| {
+                    find(s, &id);
+                    super::remote::show_found(s);
+                },
+            )
+            .back_here(finder.language.text == code)
+    })
+}
+
+/// How the search goes, and what it found.
+pub(super) fn found(s: &State, t: &Theme, lines: Lines) -> Lines {
+    let finder = &s.screens.subtitles;
+    // Something to press at any time, so the remote always has a place.
+    let mut lines = lines.line(
+        Line::new(tr("common.language"))
+            .icon(&icons::GLOBE)
+            .value(language(&finder.language.text))
+            .more()
+            .build(t)
+            .key("subtitle-language"),
+        |s, _| super::remote::close_sheet(s),
+    );
+    let note = |key: &str, words: &str| {
+        text(words.to_owned())
+            .key(key.to_owned())
+            .font(font::BODY_L)
+            .color(t.fg_2)
+            .px(space::S4)
+            .py(space::S3)
+            .wrap()
+            .w_full()
+    };
+    if let Some(message) = &finder.message {
+        lines = lines
+            .note(
+                note("subtitle-error", message)
+                    .role("alert")
+                    .color(t.danger),
+            )
+            .line(
+                Line::new(tr("common.try_again"))
+                    .icon(&icons::REFRESH)
+                    .build(t)
+                    .key("subtitle-retry"),
+                |s, _| search(s),
+            );
+    }
+    if finder.searching {
+        lines =
+            lines.note(note("subtitle-searching", tr("subtitle_search.searching")).role("status"));
+    }
+    let Some(results) = &finder.results else {
+        return lines;
+    };
+    if !results.warnings.is_empty() {
+        lines = lines.note(note("subtitle-warning", tr("subtitle_search.partial")).role("status"));
+    }
+    if results.results.is_empty() {
+        return lines.note(note("subtitle-empty", tr("subtitle_search.none")).role("status"));
+    }
+    lines = lines.note(tv::heading(
+        t,
+        &trf!("subtitle_search.found", count = results.results.len()),
+    ));
+    results
+        .results
+        .iter()
+        .enumerate()
+        .fold(lines, |lines, (i, found)| {
+            let mut details = vec![found.provider.clone(), subtitle_format(&found.format)];
+            if found.hearing_impaired {
+                details.push(tr("player.subtitle_sdh").into());
+            }
+            details.retain(|part| !part.is_empty());
+            let title = if found.release_name.is_empty() {
+                language(&found.language)
+            } else {
+                &found.release_name
+            };
+            let saving = finder.downloading == Some(i);
+            lines.line(
+                Line::new(title)
+                    .detail(details.join(" · ").as_str())
+                    .value(saving.then(|| tr("subtitle_search.saving")))
+                    .build(t)
+                    .key(format!("subtitle-save-{i}")),
+                move |s, _| download(s, i),
+            )
+        })
+}
+
 pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
     let finder = &s.screens.subtitles;
     let busy = finder.searching || finder.downloading.is_some();
@@ -281,7 +416,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
             )
             .placeholder(tr("subtitle_search.code_hint"))
             .disabled(busy)
-            .on_submit(search)
+            .on_submit(|s, _| search(s))
             .on_change(|s, _| {
                 s.screens.subtitles.message = None;
                 s.screens.subtitles.results = None;
@@ -295,7 +430,7 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
                 .disabled(busy || finder.language.text.trim().is_empty())
                 .build(t)
                 .key("subtitle-search")
-                .on_press(search),
+                .on_press(|s: &mut State| search(s)),
         );
     let note = |words: &str| {
         text(words.to_owned())

@@ -23,6 +23,7 @@ use crate::ui::{font, icons, shell};
 
 mod live;
 pub(super) use live::{retire, retire_finished};
+mod remote;
 mod session;
 mod subtitles;
 pub(crate) use subtitles::Finder;
@@ -69,7 +70,7 @@ pub struct Screen {
     pub last_activity: f64,
     /// The pointer rests on the top bar or the control bar, which keeps them showing.
     pub over_controls: bool,
-    navigating: bool,
+    remote: remote::Remote,
     /// Current full-screen state, kept in sync with `cx.is_full_screen()` on every OS
     /// transition (such as macOS's green traffic light or `Ctrl+Cmd+F`) and updated when Lumen
     /// requests a change.
@@ -94,7 +95,7 @@ impl Default for Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
-            navigating: false,
+            remote: remote::Remote::default(),
             fullscreen: Cell::new(false),
             os_fullscreen: Cell::new(false),
             skipped_intro: false,
@@ -120,7 +121,7 @@ impl Screen {
             chrome: Chrome::default(),
             last_activity: 0.0,
             over_controls: false,
-            navigating: false,
+            remote: remote::Remote::default(),
             fullscreen: self.fullscreen.clone(),
             os_fullscreen: self.os_fullscreen.clone(),
             skipped_intro: false,
@@ -165,6 +166,16 @@ fn screen_for<'a>(s: &'a State, item: &Item) -> Cow<'a, Screen> {
     }
 }
 
+/// The length of the item in seconds, as the player knows it or else the catalogue.
+fn length(s: &State, item: &Item) -> f64 {
+    s.player
+        .as_ref()
+        .and_then(|p| p.info.as_ref())
+        .map(|i| i.duration)
+        .filter(|v| *v > 0.)
+        .unwrap_or_else(|| session::duration(item))
+}
+
 /// The kit's [`Playback`] for an item and the page's state.
 fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
     let version = session::version(item);
@@ -186,11 +197,8 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
         skip_forward: s.connection.playback.skip_forward,
         title: item.heading().to_owned(),
         episode: item.player_subtitle().unwrap_or_default(),
-        position: w.position,
-        duration: info
-            .map(|i| i.duration)
-            .filter(|v| *v > 0.)
-            .unwrap_or_else(|| session::duration(item)),
+        position: w.remote.position(w.position),
+        duration: length(s, item),
         buffered: s.player.as_ref().map_or(0., |p| p.buffered),
         paused: w.paused,
         volume: w.volume,
@@ -216,6 +224,7 @@ fn playback(s: &State, item: &Item, w: &Screen, fullscreen: bool) -> Playback {
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let mut night = night(s);
     night.scale = t.scale;
+    night.tv = t.tv;
     let t = &night;
     let (w, h) = (cx.window_width(), cx.window_height());
     let insets = cx.chrome_insets();
@@ -231,6 +240,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     let screen = screen_for(s, item);
     let p = playback(s, item, &screen, full);
+    if t.tv {
+        return remote::view(s, t, cx, item, &p, w, h);
+    }
     let c = &screen.chrome;
     let on = on_action(act);
     let top_band = TOP_BAND + insets.top;
@@ -240,26 +252,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .fill(crate::theme::VIDEO_BLACK)
         .on_layout(|s: &mut State, rect| s.screens.watch.picture_height = rect[3])
         .on_key_preview(move |s: &mut State, key, tx| {
-            if s.tv_mode() && !s.screens.subtitles.open && !s.screens.party.open {
-                if tx.focused() == Some("volume-slider")
-                    && matches!(key.key, Key::Left | Key::Right)
-                {
-                    tx.focus(
-                        if key.key == Key::Left {
-                            "mute"
-                        } else if w < NARROW_BELOW {
-                            "more"
-                        } else {
-                            "subtitles"
-                        },
-                        true,
-                    );
-                    return true;
-                }
-                if matches!(key.key, Key::Up | Key::Down | Key::Left | Key::Right) {
-                    activity(s, tx);
-                }
-            }
             // Mouse focus on a track button must not eat the next Space or
             // Escape. Keep native button activation for keyboard navigation.
             (key.key == Key::Escape
@@ -300,14 +292,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     }
     if s.screens.subtitles.open {
         return root.child(subtitles::dialog(s, t, w, h));
-    }
-    if s.tv_mode() {
-        root = root.on_focus_within_change(|s: &mut State, focused, _| {
-            s.screens.watch.navigating = focused
-        });
-        if screen.navigating && c.visible {
-            root = root.directional_focus();
-        }
     }
     if !c.visible {
         root = root.cursor(Cursor::Hidden);
@@ -386,6 +370,16 @@ fn fade(el: El, visible: bool) -> El {
 
 /// An id that names nothing the player can play.
 fn unknown(t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
+    if t.tv {
+        return remote::notice(
+            t,
+            tr("watch.nothing"),
+            tr("watch.nothing_help"),
+            [remote::go_back(t).autofocus()],
+        )
+        .key("watch-unknown")
+        .size(w, h);
+    }
     let top_inset = cx.chrome_insets().top;
     let back = Button::new(tr("common.go_back"))
         .on_art(true)
@@ -426,8 +420,12 @@ fn pointer_moved(s: &mut State, y: f32, top_band: f32, h: f32, tx: &mut Tx) {
     activity(s, tx);
 }
 
-/// A key or the pointer moved: the controls show and the hide timer starts again.
+/// A key or the pointer moved: the controls show and the hide timer starts again. A remote
+/// brings them up only with the keys that ask for them.
 fn activity(s: &mut State, tx: &mut Tx) {
+    if s.tv_mode() {
+        return remote::touch(s, tx);
+    }
     let now = tx.clock();
     let w = &mut s.screens.watch;
     w.last_activity = now;
@@ -441,18 +439,10 @@ fn act(s: &mut State, action: Action, tx: &mut Tx) {
         return;
     };
     activity(s, tx);
-    let was_open = s.screens.watch.chrome.open.is_some();
-    let handled = s.screens.watch.chrome.apply(&action);
-    if s.tv_mode() {
-        if matches!(action, Action::Open(Some(_)) | Action::SubtitleSettings)
-            && s.screens.watch.chrome.open.is_some()
-        {
-            tx.focus("player-list", true);
-        } else if was_open && s.screens.watch.chrome.open.is_none() {
-            tx.focus("play", true);
-        }
+    if s.tv_mode() && remote::act(s, action, tx) {
+        return;
     }
-    if handled {
+    if s.screens.watch.chrome.apply(&action) {
         return;
     }
     let (previous, next) = match s.catalog.item(&id) {
@@ -520,6 +510,7 @@ fn apply(s: &mut State, id: &str, action: &Action, tx: &mut Tx) {
 /// still returns to the page the player was opened from.
 fn switch(s: &mut State, to: String, _tx: &mut Tx) {
     s.screens.watch.id = None;
+    s.screens.watch.remote = Default::default();
     s.menus.close();
     s.route = Route::Player(to);
 }
@@ -539,9 +530,15 @@ pub(crate) fn leave_for_route(s: &mut State, tx: &mut Tx) {
     tx.instant();
     s.screens.watch.id = None;
     s.screens.watch.chrome = Chrome::default();
-    if s.screens.watch.take_fullscreen() && !s.tv_mode() {
+    s.screens.watch.remote = Default::default();
+    if !s.tv_mode() && s.screens.watch.take_fullscreen() {
         tx.set_full_screen(false);
     }
+}
+
+/// The remote's own state means nothing at a desk, nor after it.
+pub(crate) fn forget_remote(s: &mut State) {
+    s.screens.watch.remote = Default::default();
 }
 
 /// Snapshot of the active player's state for the native menu bar.
@@ -643,7 +640,7 @@ fn finish(s: &mut State, id: &str, tx: &mut Tx) {
 
 /// Keys no focused control took while this page is open. True when the key was used.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.screens.subtitles.open {
+    if s.screens.subtitles.open && !s.tv_mode() {
         if key.key == Key::Escape {
             subtitles::dismiss(s);
             return true;
@@ -661,23 +658,18 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     if s.screens.watch.id.is_none() || s.player.as_ref().is_some_and(|p| p.error.is_some()) {
-        if key.key == Key::Escape {
+        if key.key == Key::Escape || s.tv_mode() && key.key == Key::BrowserBack {
             leave(s, tx);
             return true;
         }
         return false;
     }
+    if s.tv_mode() && remote::on_key(s, key, tx) {
+        return true;
+    }
     activity(s, tx);
     let w = &s.screens.watch;
     let level = if w.muted { 0.0 } else { w.volume };
-    // A direction at the edge of an active control group must not seek or
-    // change the volume when focus cannot move further.
-    if s.tv_mode()
-        && tx.focused().is_some()
-        && matches!(key.key, Key::Left | Key::Right | Key::Up | Key::Down)
-    {
-        return true;
-    }
     let action = match &key.key {
         Key::Media(MediaKey::PlayPause) => Action::TogglePlay,
         Key::Media(MediaKey::Play) if w.paused => Action::TogglePlay,
@@ -688,11 +680,6 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Media(MediaKey::FastForward) => Action::SeekBy(interval(s, true)),
         Key::Media(MediaKey::Rewind) => Action::SeekBy(interval(s, false)),
         Key::Function(7) if s.tv_mode() => Action::Open(Some(Panel::Subtitles)),
-        Key::Enter if s.tv_mode() && tx.focused().is_none() => Action::TogglePlay,
-        Key::Up | Key::Down if s.tv_mode() && tx.focused().is_none() => {
-            tx.focus("play", true);
-            return true;
-        }
         Key::Left => Action::SeekBy(interval(s, false)),
         Key::Right => Action::SeekBy(interval(s, true)),
         Key::Up => Action::SetVolume((level + VOLUME_STEP).min(1.0)),
@@ -702,11 +689,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if w.chrome.open.is_some() {
                 Action::Open(None)
-            } else if s.tv_mode() && tx.focused().is_some() {
-                tx.blur();
-                s.screens.watch.chrome.visible = false;
-                return true;
-            } else if w.is_fullscreen() && !s.tv_mode() {
+            } else if w.is_fullscreen() {
                 Action::Fullscreen
             } else {
                 Action::Back
@@ -778,6 +761,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let mut changed = live::poll(s, now, tx);
+    if s.tv_mode() && routed(s).is_some() {
+        changed |= remote::poll(s, now, tx);
+        let covered = remote::covered(&s.screens.watch);
+        if let Some(player) = &mut s.player {
+            player.subtitle_position((100. * (1. - covered)).round().clamp(50., 100.) as u8);
+        }
+        return changed;
+    }
     if s.screens.watch.id.is_none() {
         return changed;
     }

@@ -27,6 +27,53 @@ const BUBBLE_W: f32 = 184.0;
 const BUBBLE_W_TEXT: f32 = 120.0;
 const BUBBLE_GAP: f32 = 18.0;
 
+/// The track of a seek bar, `w` by `h`: what has loaded, what has played up to `shown`, the
+/// marked spans and a gap at every chapter.
+pub fn track(t: &Theme, p: &Playback, shown: f64, w: f32, h: f32) -> El {
+    let x_of = |at: f64| {
+        if p.duration > 0.0 {
+            (at / p.duration).clamp(0.0, 1.0) as f32 * w
+        } else {
+            0.0
+        }
+    };
+    let mut track = el()
+        .size(w, h)
+        .radius(radius::FULL)
+        .fill(Color::WHITE.alpha(0.24))
+        .a11y_hidden()
+        .child(
+            el().size(x_of(p.buffered), h)
+                .absolute(0.0, 0.0)
+                .radius(radius::FULL)
+                .fill(Color::WHITE.alpha(0.28)),
+        )
+        .child(
+            el().key("seek-played")
+                .size(x_of(shown), h)
+                .absolute(0.0, 0.0)
+                .radius(radius::FULL)
+                .fill(t.accent),
+        );
+    for m in &p.markers {
+        let (a, b) = (x_of(m.start), x_of(m.end));
+        track = track.child(
+            el().size((b - a).max(2.0), h + 2.0)
+                .absolute(a, -1.0)
+                .radius(2.0)
+                .fill(Color::WHITE.alpha(0.62)),
+        );
+    }
+    for ch in p.chapters.iter().filter(|ch| ch.start > 0.0) {
+        track = track.child(
+            el().size(2.0, h + 4.0)
+                .absolute(x_of(ch.start) - 1.0, -2.0)
+                .fill(t.ink),
+        );
+    }
+    track
+}
+
 /// The seek bar, `w` points wide. It reports hover, scrubbing and seeking through `on`.
 ///
 /// A drag reports [`Action::Scrubbing`] at every step and one [`Action::SeekTo`] on release.
@@ -45,42 +92,9 @@ pub fn seek_bar<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, w: f32, on: &On
     let th = if hot { TRACK_HOT } else { TRACK };
     let x_of = move |at: f64| frac(at) * w;
 
-    let mut track = el()
+    let mut track = track(t, p, shown, w, th)
         .key("seek-track")
-        .size(w, th)
-        .absolute(0.0, (HEIGHT - th) / 2.0)
-        .radius(radius::FULL)
-        .fill(Color::WHITE.alpha(0.24))
-        .a11y_hidden()
-        .child(
-            el().size(x_of(p.buffered), th)
-                .absolute(0.0, 0.0)
-                .radius(radius::FULL)
-                .fill(Color::WHITE.alpha(0.28)),
-        )
-        .child(
-            el().key("seek-played")
-                .size(x_of(shown), th)
-                .absolute(0.0, 0.0)
-                .radius(radius::FULL)
-                .fill(t.accent),
-        );
-    for m in &p.markers {
-        let (a, b) = (x_of(m.start), x_of(m.end));
-        track = track.child(
-            el().size((b - a).max(2.0), th + 2.0)
-                .absolute(a, -1.0)
-                .radius(2.0)
-                .fill(Color::WHITE.alpha(0.62)),
-        );
-    }
-    for ch in p.chapters.iter().filter(|ch| ch.start > 0.0) {
-        track = track.child(
-            el().size(2.0, th + 4.0)
-                .absolute(x_of(ch.start) - 1.0, -2.0)
-                .fill(t.ink),
-        );
-    }
+        .absolute(0.0, (HEIGHT - th) / 2.0);
     if let Some(at) = c.hover.filter(|_| c.scrub.is_none()) {
         track = track.child(
             el().size(2.0, th + 8.0)

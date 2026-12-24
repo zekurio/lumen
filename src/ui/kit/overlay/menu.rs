@@ -15,7 +15,7 @@ use crate::theme::{
     Theme,
     tok::{motion, radius, space},
 };
-use crate::ui::{font, icons};
+use crate::ui::{font, icons, kit::tv};
 
 /// What the trailing part of a menu item shows.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -286,6 +286,9 @@ pub struct Menu<'a> {
     anchor: &'a str,
     entries: &'a [Entry],
     label: &'a str,
+    subject: Option<&'a str>,
+    under: Option<&'a str>,
+    stays: bool,
     on_art: bool,
     width: Option<f32>,
     side: Side,
@@ -300,6 +303,9 @@ impl<'a> Menu<'a> {
             anchor,
             entries,
             label: "",
+            subject: None,
+            under: None,
+            stays: false,
             on_art: false,
             width: None,
             side: Side::Bottom,
@@ -307,9 +313,30 @@ impl<'a> Menu<'a> {
         }
     }
 
-    /// What assistive technology calls the menu.
+    /// What assistive technology calls the menu, and the heading of its sheet on a television.
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = label;
+        self
+    }
+
+    /// What the menu acts on, such as a film's title. A sheet leads with it, because it covers
+    /// the thing the menu would otherwise hang from.
+    pub fn subject(mut self, subject: &'a str) -> Self {
+        self.subject = Some(subject).filter(|s| !s.is_empty());
+        self
+    }
+
+    /// On a television, the menu whose line opened this one. Keep drawing it: this one's sheet
+    /// covers it, and Back and Left return to that line.
+    pub fn under(mut self, menu: &'a str) -> Self {
+        self.under = Some(menu);
+        self
+    }
+
+    /// The sheet stays open after a choice, for a list of filters. A menu next to its trigger
+    /// closes either way.
+    pub fn stays(mut self, stays: bool) -> Self {
+        self.stays = stays;
         self
     }
 
@@ -357,7 +384,11 @@ impl<'a> Menu<'a> {
             lens,
             entries: Rc::new(self.entries.to_vec()),
             pick: Rc::new(on_pick),
+            stays: self.stays && t.tv,
         };
+        if t.tv {
+            return Some(self.sheet(t, open.highlight, &wiring));
+        }
         let keys = wiring.clone();
         let surface = self
             .draw(t, open.highlight, Some(&wiring))
@@ -376,6 +407,81 @@ impl<'a> Menu<'a> {
                 .anchored_fit(self.anchor, self.side, self.align, gap)
                 .anchored_round(),
         })
+    }
+
+    /// The menu on a television: a sheet with a line for every item. Focus is the highlight, so
+    /// the arrows move the one thing the viewer sees.
+    fn sheet<S: 'static>(&self, t: &Theme, highlight: Option<usize>, wiring: &Wiring<S>) -> El {
+        let slot = self
+            .entries
+            .iter()
+            .any(|e| matches!(e, Entry::Item(i) if i.icon.is_some()));
+        let mut list = tv::list(&format!("{}-list", self.key)).role("menu");
+        for (i, entry) in self.entries.iter().enumerate() {
+            list = list.child(match entry {
+                Entry::Separator => el()
+                    .h(1.)
+                    .mx(space::S4)
+                    .my(space::S2)
+                    .fill(t.line)
+                    .a11y_hidden(),
+                Entry::Heading(words) => tv::heading(t, words),
+                Entry::Item(item) => {
+                    let mut line = tv::Line::new(&item.label)
+                        .icon(item.icon)
+                        .slot(slot)
+                        .danger(item.danger)
+                        .disabled(item.disabled)
+                        .checked(item.checked == Some(true));
+                    match &item.end {
+                        End::Hint(hint) => line = line.value(hint.as_str()),
+                        End::More => line = line.more(),
+                        End::Keys(_) | End::None => {}
+                    }
+                    let mut line = line.build(t).key(item_key(self.key, &item.id)).role(
+                        if item.checked.is_some() {
+                            "menuitemradio"
+                        } else {
+                            "menuitem"
+                        },
+                    );
+                    if let Some(on) = item.checked {
+                        line = line.checked(on);
+                    }
+                    if highlight == Some(i) {
+                        line = line.autofocus();
+                    }
+                    if item.disabled {
+                        line
+                    } else {
+                        let (pick, id) = (wiring.clone(), item.id.clone());
+                        line.on_press(move |s: &mut S, tx: &mut Tx| pick.pick(s, &id, tx))
+                    }
+                }
+            });
+        }
+        let lens = wiring.lens;
+        let under = self.under.map(str::to_owned);
+        let sheet = tv::sheet(
+            t,
+            tv::Sheet {
+                key: &surface_key(self.key),
+                title: self.subject.unwrap_or(self.label),
+                detail: self.subject.map(|_| self.label).filter(|l| !l.is_empty()),
+                return_to: self.anchor,
+            },
+            list,
+            move |s: &mut S| match &under {
+                Some(menu) => lens(s).show(menu, &[]),
+                None => lens(s).close(),
+            },
+        );
+        // The sheet below has dimmed the page already.
+        if self.under.is_some() {
+            sheet.fill(t.scrim.alpha(0.))
+        } else {
+            sheet
+        }
     }
 
     fn draw<S: 'static>(
@@ -566,6 +672,7 @@ struct Wiring<S> {
     lens: Lens<S, Open>,
     entries: Rc<Vec<Entry>>,
     pick: Rc<Pick<S>>,
+    stays: bool,
 }
 
 impl<S> Clone for Wiring<S> {
@@ -575,12 +682,15 @@ impl<S> Clone for Wiring<S> {
             lens: self.lens,
             entries: self.entries.clone(),
             pick: self.pick.clone(),
+            stays: self.stays,
         }
     }
 }
 impl<S> Wiring<S> {
     fn pick(&self, s: &mut S, id: &str, tx: &mut Tx) {
-        (self.lens)(s).close();
+        if !self.stays {
+            (self.lens)(s).close();
+        }
         (self.pick)(s, id, tx);
     }
 

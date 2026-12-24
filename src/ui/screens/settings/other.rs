@@ -36,7 +36,7 @@ const LANGUAGES: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum List {
+pub(super) enum List {
     Quality,
     Audio,
     Subtitles,
@@ -47,7 +47,7 @@ enum List {
 }
 
 impl List {
-    fn options(self, s: &State) -> Vec<(String, String)> {
+    pub(super) fn options(self, s: &State) -> Vec<(String, String)> {
         match self {
             Self::Font | Self::Color | Self::Edge => {
                 let options: &[(&str, &str)] = match self {
@@ -127,7 +127,7 @@ impl List {
         }
     }
 
-    fn value(self, p: &mut Preferences) -> &mut String {
+    pub(super) fn value(self, p: &mut Preferences) -> &mut String {
         match self {
             Self::Quality => &mut p.quality,
             Self::Audio => &mut p.audio_language,
@@ -139,8 +139,9 @@ impl List {
         }
     }
 
-    fn row(self, s: &State, t: &Theme, layers: &mut Vec<El>) -> El {
-        let (key, label, hint) = match self {
+    /// The key of its menu, its name and a line of help.
+    pub(super) fn words(self) -> (&'static str, &'static str, &'static str) {
+        match self {
             Self::Quality => (
                 "settings-quality",
                 tr("common.video_quality"),
@@ -176,7 +177,11 @@ impl List {
                 tr("settings.output"),
                 tr("settings.output_help"),
             ),
-        };
+        }
+    }
+
+    fn row(self, s: &State, t: &Theme, layers: &mut Vec<El>) -> El {
+        let (key, label, hint) = self.words();
         let trigger = format!("{key}-trigger");
         let choices = self.options(s);
         let mut prefs = s.connection.playback.clone();
@@ -305,8 +310,11 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
     body
 }
 
+/// How far a skip goes, in seconds.
+pub(super) const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
+pub(super) const SCALES: [f32; 5] = [0.75, 1., 1.25, 1.5, 2.];
+
 fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
-    const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
     let (label, key, seconds) = if forward {
         (
             tr("shortcuts.skip_forward"),
@@ -402,14 +410,7 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     {
         let setting = SettingRow::new(action).label_width(None).end(true);
         let setting = if i == 0 { setting.first() } else { setting };
-        // The last shortcuts are read-only. Give the remote a way to scroll
-        // through them past the final editable binding.
-        body = body.child(
-            setting
-                .build(t, Kbd::new(keys).build(t))
-                .key(format!("settings-shortcut-info-{i}"))
-                .focusable(s.tv_mode()),
-        );
+        body = body.child(setting.build(t, Kbd::new(keys).build(t)));
     }
     body
 }
@@ -444,8 +445,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
             .child(List::Audio.row(s, t, layers))
             .child(List::Output.row(s, t, layers)),
         SettingsPane::Subtitles => {
-            let sizes = [0.75, 1., 1.25, 1.5, 2.];
-            let selected = sizes
+            let selected = SCALES
                 .iter()
                 .position(|v| *v == prefs.subtitle_scale)
                 .unwrap_or(1);
@@ -466,7 +466,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                             .tight(true)
                             .large()
                             .on_select(move |s, i, _| {
-                                s.connection.playback.subtitle_scale = sizes[i];
+                                s.connection.playback.subtitle_scale = SCALES[i];
                                 s.connection.save();
                             })
                             .build(t),

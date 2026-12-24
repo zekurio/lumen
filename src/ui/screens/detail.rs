@@ -9,8 +9,13 @@ mod episodes;
 mod hero;
 mod info;
 mod related;
+mod tv;
+
 use crate::i18n::tr;
+pub(in crate::ui) use hero::title_fit;
 pub use related::person;
+pub(in crate::ui) use related::{PORTRAIT_W, Person, portrait};
+pub use tv::{enter, enter_person, open_about};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -22,6 +27,7 @@ use crate::app::{Route, State};
 use crate::model::{Id, Item, Kind};
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
+use crate::ui::kit::Button;
 use crate::ui::shell::{self, Chrome, Page};
 
 /// Short windows use a shorter hero and tighter space after the last row.
@@ -33,6 +39,9 @@ pub struct Screen {
     /// The season picked by hand, per series, with the route it was picked under. A route that
     /// names a different season or episode of the series wins over it.
     seasons: HashMap<Id, (Id, Id)>,
+    /// On a television, the episode the remote was on last, and the one whose synopsis is open.
+    episode: Option<Id>,
+    about: Option<Id>,
 }
 
 impl Screen {
@@ -138,7 +147,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let theme_fp = t.fingerprint();
     let catalog_seq = s.catalog.change_seq();
 
-    let (hero, actions_top) = hero::hero(s, t, &target, width, height, theme_fp, catalog_seq);
+    let (hero, actions_top) = if t.tv {
+        let screen = tv::first_screen(s, t, &target, width, theme_fp, catalog_seq);
+        (screen, shell::HERO)
+    } else {
+        hero::hero(s, t, &target, width, height, theme_fp, catalog_seq)
+    };
     let mut below: Vec<&'static str> = Vec::with_capacity(3);
     if target.item.kind == Kind::Series {
         below.push("detail-sec-episodes");
@@ -157,15 +171,10 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let people_paging = related::people_paging(s, target.item, cx);
     let similar_paging = related::similar_paging(s, target.item, cx);
 
-    let mut body = col().key("detail").w_full().child(hero).child(info::info(
-        s,
-        t,
-        &target,
-        width,
-        m,
-        theme_fp,
-        catalog_seq,
-    ));
+    let mut body = col().key("detail").w_full().child(hero);
+    if !t.tv {
+        body = body.child(info::info(s, t, &target, width, m, theme_fp, catalog_seq));
+    }
     if !below.is_empty() {
         let sections: Rc<Vec<&'static str>> = Rc::new(below);
         let keys = Rc::clone(&sections);
@@ -243,7 +252,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     body = body.child(rune::el().h(bottom));
 
-    let pinned = (!s.tv_mode()).then(|| hero::pinned(s, t, &target, width));
+    let pinned = (!t.tv).then(|| hero::pinned(s, t, &target, width));
     let overlays = actions::menus(s, t, &target);
     shell::page(
         s,
@@ -259,14 +268,29 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 
 /// The route names nothing in the catalogue.
 fn missing(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let body = col()
+    let (help, help_font) = if t.tv {
+        (tr("detail.gone_help_tv"), font::BODY_L)
+    } else {
+        (tr("detail.gone_help"), font::BODY)
+    };
+    let mut body = col()
         .key("detail-missing")
         .w_full()
         .pt(160.0)
         .items_center()
         .gap(space::S2)
         .child(text(tr("detail.gone")).font(font::HEAD_L).color(t.fg))
-        .child(text(tr("detail.gone_help")).font(font::BODY).color(t.fg_3));
+        .child(text(help).font(help_font).color(t.fg_3));
+    if t.tv {
+        body = body.child(
+            Button::new(tr("common.go_back"))
+                .primary()
+                .build(t)
+                .key("detail-missing-back")
+                .mt(space::S3)
+                .on_press(State::back_or_home),
+        );
+    }
     shell::page(s, t, cx, Page::new(body).chrome(Chrome::Solid))
 }
 

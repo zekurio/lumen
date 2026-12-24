@@ -42,7 +42,7 @@ fn count_style() -> rune::TextStyle {
 }
 
 /// What the library's items are called, for the spoken count.
-fn nouns(kind: &LibraryKind) -> (&'static str, &'static str) {
+pub(super) fn nouns(kind: &LibraryKind) -> (&'static str, &'static str) {
     match kind {
         LibraryKind::Movies => (tr("units.film"), tr("units.films")),
         LibraryKind::Series => (tr("units.one_series"), tr("units.series")),
@@ -54,7 +54,7 @@ fn nouns(kind: &LibraryKind) -> (&'static str, &'static str) {
 }
 
 /// The name and the count, `.sc-lib-title`.
-fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
+pub(super) fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u32) -> El {
     let (one, many) = nouns(kind);
     row()
         .key("library-title")
@@ -97,7 +97,7 @@ pub fn heading(t: &Theme, library_name: &str, m: f32) -> El {
 }
 
 /// The label of the year chip: "Year", "2010s" or "1998 to 2004".
-fn year_label(years: Option<(u16, u16)>) -> String {
+pub(super) fn year_label(years: Option<(u16, u16)>) -> String {
     match years {
         None => tr("library.year").to_owned(),
         Some((a, b)) if a % 10 == 0 && b == a + 9 => trf!("library.decade", decade = a),
@@ -336,7 +336,7 @@ pub fn sort_entries(kept: &Kept) -> Vec<Entry> {
     out
 }
 
-fn pick_sort(s: &mut State, id: &str, tx: &mut Tx) {
+pub(super) fn pick_sort(s: &mut State, id: &str, tx: &mut Tx) {
     edit(s, |k| {
         let q = &mut k.query;
         match id {
@@ -363,7 +363,7 @@ fn pick_sort(s: &mut State, id: &str, tx: &mut Tx) {
 }
 
 /// The genre menu: any genre, then the library's genres.
-fn genre_entries(s: &State) -> Vec<Entry> {
+pub(super) fn genre_entries(s: &State) -> Vec<Entry> {
     let Some(id) = here(s) else { return Vec::new() };
     let current = s.screens.library.kept(id).query.filter.genre;
     let mut out = vec![
@@ -382,14 +382,14 @@ fn genre_entries(s: &State) -> Vec<Entry> {
     out
 }
 
-fn pick_genre(s: &mut State, id: &str, tx: &mut Tx) {
+pub(super) fn pick_genre(s: &mut State, id: &str, tx: &mut Tx) {
     let genre = id.strip_prefix("g:").map(str::to_owned);
     edit(s, |k| k.query.filter.genre = genre);
     to_top(tx);
 }
 
 /// The year menu: any year, then each decade the library spans, newest first.
-fn year_entries(s: &State) -> Vec<Entry> {
+pub(super) fn year_entries(s: &State) -> Vec<Entry> {
     let Some(id) = here(s) else { return Vec::new() };
     let current = s.screens.library.kept(id).query.filter.years;
     let mut out = vec![
@@ -415,7 +415,7 @@ fn year_entries(s: &State) -> Vec<Entry> {
     out
 }
 
-fn pick_year(s: &mut State, id: &str, tx: &mut Tx) {
+pub(super) fn pick_year(s: &mut State, id: &str, tx: &mut Tx) {
     let years = id
         .strip_prefix("d:")
         .and_then(|d| d.parse::<u16>().ok())

@@ -5,7 +5,7 @@ use crate::model::{ItemText, MediaVersionText};
 use rune::{Align, El, Side, Tx, row};
 
 use super::{Target, target};
-use crate::app::{Route, State, online};
+use crate::app::{Route, State, online, requests::Media};
 use crate::backend::Change;
 use crate::i18n::{mid_sentence, tr, trf};
 use crate::model::{Kind, format};
@@ -31,54 +31,8 @@ pub(super) enum Layout {
 pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> El {
     let item = target.item;
     let pinned = layout == Layout::Pinned;
-    let prefix = if pinned { "detail-pinned" } else { "detail" };
+    let prefix = prefix(pinned);
     let size = if pinned { Size::Md } else { Size::Lg };
-    let play_id = s.catalog.play_id(item);
-    let play_label = match play_id.as_deref().and_then(|id| s.catalog.item(id)) {
-        Some(p) if !pinned => p.play_label(),
-        Some(p) if p.is_in_progress() => tr("common.resume").into(),
-        _ => tr("common.play").into(),
-    };
-    let mut play = Button::new(&play_label)
-        .primary()
-        .size(size)
-        .icon(&icons::PLAY)
-        .disabled(play_id.is_none())
-        .build(t)
-        .key(format!("{prefix}-play"));
-    if let Some(id) = play_id {
-        play = play.on_press(move |s: &mut State| s.go(Route::Player(id.clone())));
-    }
-
-    let listed = item.user.in_watchlist;
-    let watchlist_label = if listed {
-        tr("detail.in_watchlist")
-    } else {
-        tr("common.watchlist")
-    };
-    let glyph = if listed {
-        &icons::CHECK
-    } else {
-        &icons::BOOKMARK
-    };
-    let watchlist = if layout == Layout::Full {
-        Button::new(watchlist_label)
-            .size(size)
-            .on_art(t.dark)
-            .icon(glyph)
-            .build(t)
-    } else {
-        IconButton::new(glyph, watchlist_label)
-            .size(size)
-            .tonal(!pinned)
-            .on_art(!pinned && t.dark)
-            .on(listed)
-            .build(t)
-    }
-    .key(format!("{prefix}-watchlist"))
-    .checked(listed)
-    .on_press(toggle_watchlist);
-
     let fav = item.user.is_favorite;
     let favourite = IconButton::new(
         if fav {
@@ -101,8 +55,8 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
         .key(format!("{prefix}-actions"))
         .items_center()
         .gap(space::S2)
-        .child(play)
-        .child(watchlist)
+        .child(play(s, t, target, pinned))
+        .child(watchlist(t, target, layout))
         .child(favourite);
     if pinned {
         return buttons;
@@ -148,6 +102,66 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     buttons.child(mark).child(more)
 }
 
+fn prefix(pinned: bool) -> &'static str {
+    if pinned { "detail-pinned" } else { "detail" }
+}
+
+/// Plays the film, or the episode that is next.
+pub(super) fn play(s: &State, t: &Theme, target: &Target, pinned: bool) -> El {
+    let size = if pinned { Size::Md } else { Size::Lg };
+    let item = target.item;
+    let play_id = s.catalog.play_id(item);
+    let play_label = match play_id.as_deref().and_then(|id| s.catalog.item(id)) {
+        Some(p) if !pinned => p.play_label(),
+        Some(p) if p.is_in_progress() => tr("common.resume").into(),
+        _ => tr("common.play").into(),
+    };
+    let mut play = Button::new(&play_label)
+        .primary()
+        .size(size)
+        .icon(&icons::PLAY)
+        .disabled(play_id.is_none())
+        .build(t)
+        .key(format!("{}-play", prefix(pinned)));
+    if let Some(id) = play_id {
+        play = play.on_press(move |s: &mut State| s.go(Route::Player(id.clone())));
+    }
+    play
+}
+
+pub(super) fn watchlist(t: &Theme, target: &Target, layout: Layout) -> El {
+    let pinned = layout == Layout::Pinned;
+    let size = if pinned { Size::Md } else { Size::Lg };
+    let listed = target.item.user.in_watchlist;
+    let watchlist_label = if listed {
+        tr("detail.in_watchlist")
+    } else {
+        tr("common.watchlist")
+    };
+    let glyph = if listed {
+        &icons::CHECK
+    } else {
+        &icons::BOOKMARK
+    };
+    if layout == Layout::Full {
+        Button::new(watchlist_label)
+            .size(size)
+            .on_art(t.dark)
+            .icon(glyph)
+            .build(t)
+    } else {
+        IconButton::new(glyph, watchlist_label)
+            .size(size)
+            .tonal(!pinned)
+            .on_art(!pinned && t.dark)
+            .on(listed)
+            .build(t)
+    }
+    .key(format!("{}-watchlist", prefix(pinned)))
+    .checked(listed)
+    .on_press(toggle_watchlist)
+}
+
 /// The More menu's items for the page's subject.
 pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     let item = target.item;
@@ -160,58 +174,90 @@ pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
             .into(),
     );
     if playable.is_some() && s.screens.party.available() {
-        out.push(
-            MenuItem::new("party", tr("party.title"))
-                .icon(&icons::USERS)
-                .into(),
-        );
+        out.push(party_entry());
     }
-    if let Some(season) = target.season {
-        let name = mid_sentence(
-            &season
-                .season_number
-                .map(format::season_name)
-                .unwrap_or_else(|| season.title.clone()),
-        );
-        let (total, watched) = s.catalog.season_tally(&season.id);
-        let all = total > 0 && watched >= total;
-        let label = if all {
-            trf!("detail.mark_unwatched", name)
-        } else {
-            trf!("detail.mark_watched", name)
-        };
-        out.push(
-            MenuItem::new("season-watched", label)
-                .icon(&icons::EYE)
-                .disabled(total == 0)
-                .into(),
-        );
-    }
+    out.extend(season_entry(s, target));
+    out.extend(seasons_entry(s, target));
     out.push(Entry::Separator);
     out.push(
         MenuItem::new("copy-link", tr("detail.copy_link"))
             .icon(&icons::COPY)
             .into(),
     );
-    out.push(
-        MenuItem::new("refresh", tr("detail.refresh"))
-            .icon(&icons::REFRESH)
-            .into(),
-    );
+    out.push(refresh_entry());
     if item.kind != Kind::Series && item.is_in_progress() {
         out.push(Entry::Separator);
-        out.push(
-            MenuItem::new("forget", tr("detail.clear_progress"))
-                .icon(&icons::X)
-                .danger()
-                .into(),
-        );
+        out.push(forget_entry());
     }
     out
 }
 
+pub(super) fn party_entry() -> Entry {
+    MenuItem::new("party", tr("party.title"))
+        .icon(&icons::USERS)
+        .into()
+}
+
+pub(super) fn refresh_entry() -> Entry {
+    MenuItem::new("refresh", tr("detail.refresh"))
+        .icon(&icons::REFRESH)
+        .into()
+}
+
+pub(super) fn forget_entry() -> Entry {
+    MenuItem::new("forget", tr("detail.clear_progress"))
+        .icon(&icons::X)
+        .danger()
+        .into()
+}
+
+/// Leads to where missing seasons can be asked for. Only that page knows which there are, as
+/// the server compares them with TMDB for one title at a time.
+pub(super) fn seasons_entry(s: &State, target: &Target) -> Option<Entry> {
+    more_seasons(s, target)?;
+    let label = tr("requests.request_more");
+    Some(
+        MenuItem::new("request-seasons", label)
+            .icon(&icons::REQUEST)
+            .into(),
+    )
+}
+
+fn more_seasons(s: &State, target: &Target) -> Option<Route> {
+    let asks = s.requests.available() && s.requests.status().missing_seasons_requestable;
+    let id = target
+        .item
+        .tmdb_id
+        .filter(|_| asks && target.item.kind == Kind::Series)?;
+    Some(Route::Request(Media::Series, id))
+}
+
+/// Marks the whole season on show, one way or the other.
+pub(super) fn season_entry(s: &State, target: &Target) -> Option<Entry> {
+    let season = target.season?;
+    let name = mid_sentence(
+        &season
+            .season_number
+            .map(format::season_name)
+            .unwrap_or_else(|| season.title.clone()),
+    );
+    let (total, watched) = s.catalog.season_tally(&season.id);
+    let all = total > 0 && watched >= total;
+    let label = if all {
+        trf!("detail.mark_unwatched", name)
+    } else {
+        trf!("detail.mark_watched", name)
+    };
+    Some(
+        MenuItem::new("season-watched", label)
+            .icon(&icons::EYE)
+            .disabled(total == 0)
+            .into(),
+    )
+}
+
 /// The version menu: every version of what Play would play, the first checked.
-fn version_entries(s: &State, target: &Target) -> Vec<Entry> {
+pub(super) fn version_entries(s: &State, target: &Target) -> Vec<Entry> {
     let Some(p) = s.catalog.playable(target.item) else {
         return Vec::new();
     };
@@ -235,6 +281,9 @@ pub fn open_versions(s: &mut State) {
 
 /// The page's menus, for the shell's overlay layer.
 pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
+    if t.tv {
+        return super::tv::sheets(s, t, target);
+    }
     let mut out = Vec::new();
     if s.menus.is(MORE_MENU) {
         let entries = more_entries(s, target);
@@ -258,11 +307,16 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
     out
 }
 
-fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
+pub(super) fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "restart" => restart(s, tx),
         "party" => crate::ui::screens::party::open(s),
         "season-watched" => toggle_season(s, tx),
+        "request-seasons" => {
+            if let Some(route) = target(s).and_then(|target| more_seasons(s, &target)) {
+                s.go(route);
+            }
+        }
         "copy-link" => {
             if let Some(client) = s.client.as_ref()
                 && let Some(id) = subject(s)
@@ -278,7 +332,7 @@ fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
     }
 }
 
-fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
+pub(super) fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
     if let Ok(index) = id.parse::<usize>()
         && let Some(item_id) = target(s).and_then(|t| s.catalog.play_id(t.item))
         && let Some(file) = s.catalog.select_version(&item_id, index)
@@ -302,7 +356,7 @@ fn toggle_watchlist(s: &mut State, _tx: &mut Tx) {
     online::change(s, id, Change::Watchlist(add));
 }
 
-fn toggle_favourite(s: &mut State, _tx: &mut Tx) {
+pub(super) fn toggle_favourite(s: &mut State, _tx: &mut Tx) {
     let Some(id) = subject(s) else { return };
     let Some(user) = s.catalog.user_mut(&id) else {
         return;
@@ -316,7 +370,7 @@ pub fn is_watched(_s: &State, target: &Target) -> bool {
     target.item.is_played()
 }
 
-fn toggle_watched(s: &mut State, _tx: &mut Tx) {
+pub(super) fn toggle_watched(s: &mut State, _tx: &mut Tx) {
     let Some(target) = target(s) else { return };
     let watched = is_watched(s, &target);
     online::change(s, target.item.id.clone(), Change::Watched(!watched));

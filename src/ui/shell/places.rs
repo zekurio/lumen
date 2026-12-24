@@ -16,6 +16,8 @@ use crate::ui::{font, icons, kit};
 
 /// The id of Home among the places.
 pub const HOME: &str = "home";
+/// The id of Requests among the places. A server's own ids never start like this.
+pub const REQUESTS: &str = "lumen:requests";
 /// The menu of every place, opened by the folded place button.
 pub const PLACES_MENU: &str = "shell-places";
 /// The menu of the libraries that do not fit, opened by More.
@@ -33,6 +35,29 @@ pub fn key(id: &str) -> String {
 /// The libraries in the server's order (`Catalog` keeps them sorted).
 pub fn libraries(s: &State) -> &[Library] {
     s.catalog.libraries()
+}
+
+/// The page a place opens.
+fn route(id: &str) -> Route {
+    match id {
+        HOME => Route::Home,
+        REQUESTS => Route::Requests,
+        _ => Route::Library(id.to_owned()),
+    }
+}
+
+/// Everything after Home, as its id, its name and its icon: the libraries, then Requests where
+/// the server takes them.
+fn places(s: &State) -> Vec<(&str, &str, &'static Icon)> {
+    let requests = s
+        .requests
+        .available()
+        .then(|| (REQUESTS, tr("requests.title"), &icons::REQUEST));
+    libraries(s)
+        .iter()
+        .map(|l| (l.id.as_str(), l.name.as_str(), library_icon(&l.kind)))
+        .chain(requests)
+        .collect()
 }
 
 /// How wide a place's name sets in 16 point Sofia Sans, from the average advance of its
@@ -112,7 +137,7 @@ fn place_item(id: &str, label: &str, glyph: &'static Icon, current: Option<&str>
         .into()
 }
 
-/// Every place, for the folded button's menu: Home, then the libraries.
+/// Every place, for the folded button's menu.
 pub fn place_entries(s: &State) -> Vec<Entry> {
     let current = super::current_place(s);
     let current = current.as_deref();
@@ -121,31 +146,26 @@ pub fn place_entries(s: &State) -> Vec<Entry> {
         Entry::Separator,
     ];
     entries.extend(
-        libraries(s)
-            .iter()
-            .map(|l| place_item(&l.id, &l.name, library_icon(&l.kind), current)),
+        places(s)
+            .into_iter()
+            .map(|(id, name, glyph)| place_item(id, name, glyph, current)),
     );
     entries
 }
 
-/// The libraries behind More: every one after the first `shown`.
+/// The places behind More: every one after the first `shown`.
 pub fn more_entries(s: &State, shown: usize) -> Vec<Entry> {
     let current = super::current_place(s);
     let current = current.as_deref();
-    libraries(s)
-        .iter()
+    places(s)
+        .into_iter()
         .skip(shown)
-        .map(|l| place_item(&l.id, &l.name, library_icon(&l.kind), current))
+        .map(|(id, name, glyph)| place_item(id, name, glyph, current))
         .collect()
 }
 
 fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
-    let route = if id == HOME {
-        Route::Home
-    } else {
-        Route::Library(id.to_owned())
-    };
-    bar::go(s, route);
+    bar::go(s, route(id));
 }
 
 /// How many names the bar shows for this window and state. `None` when folded.
@@ -153,10 +173,9 @@ pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
     let width = cx.window_width();
     let left_pad = bar::leading_pad(width, cx.chrome_insets());
     let current = super::current_place(s);
-    let libs = libraries(s);
-    let names: Vec<(&str, bool)> = libs
-        .iter()
-        .map(|l| (l.name.as_str(), current.as_deref() == Some(l.id.as_str())))
+    let names: Vec<(&str, bool)> = places(s)
+        .into_iter()
+        .map(|(id, name, _)| (name, current.as_deref() == Some(id)))
         .collect();
     let right = bar::right_width(s, cx, true);
     shown_with_leading(
@@ -175,7 +194,7 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
     let Some(n) = shown_now(s, cx) else {
         return folded(s, t, look, current);
     };
-    let libs = libraries(s);
+    let places = places(s);
     let mut nav = row()
         .key("header-nav")
         .role("navigation")
@@ -195,18 +214,12 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
         // Align the Home label flush with the page margin when traffic lights are absent (full screen).
         nav = nav.ml(-10.0);
     }
-    for l in &libs[..n] {
-        nav = nav.child(link(
-            t,
-            look,
-            &l.id,
-            &l.name,
-            current == Some(l.id.as_str()),
-        ));
+    for (id, name, _) in &places[..n] {
+        nav = nav.child(link(t, look, id, name, current == Some(*id)));
     }
-    if n < libs.len() {
-        // More carries the marker when the current library is behind it.
-        let behind = libs[n..].iter().any(|l| current == Some(l.id.as_str()));
+    if n < places.len() {
+        // More carries the marker when the current place is behind it.
+        let behind = places[n..].iter().any(|(id, ..)| current == Some(*id));
         nav = nav.child(more(s, t, look, n, behind));
     }
     nav
@@ -269,11 +282,7 @@ fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
     if on {
         link = link.current(Current::Page);
     }
-    let route = if id == HOME {
-        Route::Home
-    } else {
-        Route::Library(id.to_owned())
-    };
+    let route = route(id);
     press_target(link, t).on_press(move |s: &mut State| bar::go(s, route.clone()))
 }
 
@@ -322,6 +331,7 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
 fn place_name(s: &State, current: Option<&str>) -> String {
     match (current, &s.route) {
         (Some(HOME), _) => tr("common.home").into(),
+        (Some(REQUESTS), _) => tr("requests.title").into(),
         (Some(id), _) => s
             .catalog
             .library(id)

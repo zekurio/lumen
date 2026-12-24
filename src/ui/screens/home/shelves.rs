@@ -22,6 +22,13 @@ pub fn shelf_key(section_id: &str) -> String {
     format!("home-{section_id}")
 }
 
+/// How many tiles the shelf keyed `key` has.
+pub fn tiles(s: &State, key: &str) -> usize {
+    let shelves = s.catalog.home();
+    let shelf = shelves.iter().find(|x| shelf_key(&x.section.id) == key);
+    shelf.map_or(0, |shelf| shelf.items.len())
+}
+
 /// Queues use stills with episode information and a progress line.
 fn is_queue(kind: &SectionType) -> bool {
     matches!(kind, SectionType::ContinueWatching | SectionType::NextUp)
@@ -241,7 +248,14 @@ fn shelf(
         let mut shelf = Shelf::new(&key, &section.section.heading())
             .compact(m.compact)
             .paging(paging)
+            .size(
+                lane.tile,
+                if queue { Shape::Still } else { Shape::Poster }.height(lane.tile),
+            )
             .tiles(tiles);
+        if first {
+            shelf = shelf.above(|_, tx| tx.focus("home-hero-actions", true));
+        }
         if let Some(lib) = section.section.library_id.clone() {
             shelf =
                 shelf.see_all(move |s: &mut State, _: &mut Tx| s.go(Route::Library(lib.clone())));

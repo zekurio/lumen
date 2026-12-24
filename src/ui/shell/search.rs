@@ -5,6 +5,7 @@ use crate::model::CatalogText;
 use rune::{Align, Cx, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text};
 
 use super::bar;
+use crate::app::requests::{self, List, Title};
 use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::model::{Item, Kind};
@@ -15,6 +16,7 @@ use crate::theme::{
 use crate::ui::font;
 use crate::ui::kit::controls::TextField;
 use crate::ui::kit::overlay::surface;
+use crate::ui::kit::request;
 
 /// The field's frame. The editor inside is `header-search-input`.
 pub const FIELD: &str = "header-search";
@@ -28,51 +30,94 @@ pub(super) fn field_width(window: f32) -> f32 {
 
 /// The most results the jump list shows.
 const MAX: usize = 8;
+/// The most titles to request it shows, and how many when the library has plenty.
+const MAX_MISSING: usize = 6;
+const FEW_MISSING: usize = 3;
 
-/// Opens search and puts the caret in it: Ctrl K, and the search icon below 960 wide.
+/// Opens search and puts the caret in it: Ctrl K, and the search icon below 960 wide. On a
+/// television search is a page.
 pub(super) fn focus(s: &mut State, tx: &mut Tx) {
     s.menus.close();
+    if s.tv_mode() {
+        if s.route == Route::Search {
+            crate::ui::screens::search::to_keys(s, tx);
+        } else {
+            bar::go(s, Route::Search);
+        }
+        return;
+    }
     s.shell.search_open = true;
     s.shell.jump = !s.search.text.trim().is_empty();
     tx.focus(INPUT, true);
 }
 
-/// What the jump list shows for the text in the field.
-fn results(s: &State) -> Vec<&Item> {
+/// Something a search found.
+#[derive(Clone)]
+pub(crate) enum Hit<'a> {
+    Item(&'a Item),
+    /// Not in the library, but it can be requested.
+    Missing(&'a Title),
+    /// Leads to all of those.
+    More(List),
+}
+
+impl Hit<'_> {
+    fn route(&self) -> Route {
+        match self {
+            Hit::Item(item) => Route::Detail(item.id.clone()),
+            Hit::Missing(title) => requests::open(title),
+            Hit::More(list) => Route::RequestList(list.clone()),
+        }
+    }
+}
+
+/// What the library has for the text in the field: what the server found, and until it answers
+/// what is already here.
+pub(crate) fn matches(s: &State) -> Vec<&Item> {
     if s.client.is_some() && !s.online.searching {
         return s
             .online
             .results
             .iter()
             .filter_map(|id| s.catalog.item(id))
-            .take(MAX)
             .collect();
     }
-    s.catalog
-        .search(&s.search.text)
-        .into_iter()
-        .take(MAX)
-        .collect()
+    s.catalog.search(&s.search.text)
+}
+
+/// What the jump list shows: what the library has, then what it lacks.
+fn results(s: &State) -> Vec<Hit<'_>> {
+    let mut items = matches(s);
+    items.truncate(MAX);
+    let missing = if items.len() > MAX / 2 {
+        FEW_MISSING
+    } else {
+        MAX_MISSING
+    };
+    let more = s.requests.found_more(missing).map(Hit::More);
+    let missing = s.requests.found().iter().take(missing).map(Hit::Missing);
+    let items = items.into_iter().map(Hit::Item);
+    items.chain(missing).chain(more).collect()
 }
 
 /// Opens a result and leaves search.
-fn open(s: &mut State, id: String, tx: &mut Tx) {
+fn open(s: &mut State, route: Route, tx: &mut Tx) {
     tx.blur();
     s.search.clear();
-    bar::go(s, Route::Detail(id));
+    bar::go(s, route);
 }
 
 /// Opens the highlighted result, or the first. Nothing when nothing matches.
 fn open_highlighted(s: &mut State, tx: &mut Tx) {
     let found = results(s);
-    let Some(item) = found
+    let Some(route) = found
         .get(s.shell.highlight)
         .or_else(|| found.first())
-        .map(|i| i.id.clone())
+        .map(|hit| hit.route())
     else {
         return;
     };
-    open(s, item, tx);
+    open(s, route, tx);
 }
 
 /// Keys while the field has focus, before the editor sees them.
@@ -102,10 +147,7 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         Key::Escape if s.shell.jump || s.shell.search_open => {
             let empty = s.search.text.is_empty();
-            s.shell.close_search(empty || s.tv_mode());
-            if s.tv_mode() {
-                tx.focus(bar::SEARCH_OPEN, true);
-            }
+            s.shell.close_search(empty);
             true
         }
         _ => false,
@@ -133,7 +175,7 @@ pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
                 // The jump list's rows take no focus, so a press on one keeps the field
                 // focused. Anything else that takes focus closes search.
                 let empty = s.search.text.is_empty();
-                s.shell.close_search(empty || s.tv_mode());
+                s.shell.close_search(empty);
             }
         })
 }
@@ -161,7 +203,7 @@ fn facts(s: &State, item: &Item) -> String {
 /// The list under the field, while text is typed and the list is open.
 pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     let typed = s.search.text.trim();
-    if !s.shell.jump || typed.is_empty() {
+    if s.tv_mode() || !s.shell.jump || typed.is_empty() {
         return None;
     }
     let w = bar::search_width(s, cx);
@@ -176,7 +218,7 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         .radius(radius::R3)
         .fill(t.surface_2)
         .border(1.0, t.line_2);
-    if found.is_empty() && s.online.searching {
+    if found.is_empty() && (s.online.searching || s.requests.searching()) {
         list = list.child(
             text(tr("search.busy"))
                 .font(font::BODY)
@@ -214,13 +256,21 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
                 .max_h(room - 2.0 * space::S1)
                 .min_h(0.0)
                 .scroll(ScrollSpec::default())
-                .children(
-                    found
-                        .iter()
-                        .enumerate()
-                        .map(|(i, item)| result_row(s, t, item, i, i == highlight)),
-                ),
+                .children(found.iter().enumerate().flat_map(|(i, hit)| {
+                    let first = !matches!(hit, Hit::Item(_))
+                        && (i == 0 || matches!(found[i - 1], Hit::Item(_)));
+                    let heading = first.then(|| missing_heading(t, i > 0));
+                    let row = match hit {
+                        Hit::Item(item) => result_row(s, t, item, i, i == highlight),
+                        Hit::Missing(title) => missing_row(s, t, title, i, i == highlight),
+                        Hit::More(_) => more_row(t, hit.route(), i, i == highlight),
+                    };
+                    heading.into_iter().chain([row])
+                })),
         );
+    }
+    if s.requests.search_failed() {
+        list = list.child(missing_failed(t));
     }
     Some(
         surface::pop(list, t)
@@ -229,17 +279,77 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
             .transition_motion(motion::SNAP, motion::SNAP)
             .on_escape(|s: &mut State, _: &mut Tx| {
                 let empty = s.search.text.is_empty();
-                s.shell.close_search(empty || s.tv_mode());
+                s.shell.close_search(empty);
             }),
     )
 }
 
+fn missing_heading(t: &Theme, after_items: bool) -> El {
+    text(tr("search.missing"))
+        .font(font::SMALL)
+        .color(t.fg_3)
+        .px(space::S2)
+        .pt(if after_items { space::S3 } else { space::S2 })
+        .pb(space::S1)
+        .role("heading")
+}
+
+/// The library's results stand by themselves when the search beyond it fails.
+fn missing_failed(t: &Theme) -> El {
+    row()
+        .key("header-jump-retry")
+        .min_h(size::CONTROL)
+        .px(space::S2)
+        .gap(space::S3)
+        .items_center()
+        .radius(radius::R2)
+        .role("button")
+        .hover_fill(t.line_2)
+        .hover_motion(motion::SNAP, motion::SNAP)
+        .child(
+            text(tr("search.missing_failed"))
+                .font(font::SMALL)
+                .color(t.fg_3)
+                .wrap()
+                .grow(1.)
+                .shrink(),
+        )
+        .child(text(tr("common.try_again")).font(font::STRONG).color(t.fg))
+        .on_press(|s: &mut State| requests::retry_search(s))
+}
+
 fn result_row(s: &State, t: &Theme, item: &Item, index: usize, lit: bool) -> El {
-    let id = item.id.clone();
+    let picture = s.poster(&item.poster).el(t, 32.0, 48.0);
+    let facts = facts(s, item);
+    let route = Route::Detail(item.id.clone());
+    hit_row(t, (&item.title, facts), picture, None, route, index, lit)
+}
+
+/// A title the library lacks, and how a request for it stands.
+fn missing_row(s: &State, t: &Theme, title: &Title, index: usize, lit: bool) -> El {
+    use crate::ui::screens::requests::{poster, tone, year_and_kind};
+    let picture = poster(s, &title.title, &title.poster).el(t, 32.0, 48.0);
+    let facts = year_and_kind(title.year, title.media);
+    let status = requests::progress_of(title)
+        .filter(|p| p.standing != requests::Standing::Unavailable)
+        .map(|p| request::status(t, tone(p.standing), p.short(), font::SMALL, t.fg_2));
+    let words = (title.title.as_str(), facts);
+    hit_row(t, words, picture, status, requests::open(title), index, lit)
+}
+
+fn hit_row(
+    t: &Theme,
+    (title, facts): (&str, String),
+    picture: El,
+    status: Option<El>,
+    route: Route,
+    index: usize,
+    lit: bool,
+) -> El {
     let picture = el()
         .size(32.0, 48.0)
         .clip_rounded(radius::R1)
-        .child(s.poster(&item.poster).el(t, 32.0, 48.0))
+        .child(picture)
         .a11y_hidden();
     let words = col()
         .gap(2.0)
@@ -247,19 +357,29 @@ fn result_row(s: &State, t: &Theme, item: &Item, index: usize, lit: bool) -> El 
         .shrink()
         .min_w(0.0)
         .child(
-            text(item.title.clone())
+            text(title.to_owned())
                 .font(font::STRONG)
                 .color(t.fg)
                 .wrap()
                 .w_full(),
         )
-        .child(
-            text(facts(s, item))
-                .font(font::SMALL)
-                .color(t.fg_3)
-                .truncate(),
-        )
+        .child(text(facts).font(font::SMALL).color(t.fg_3).truncate())
         .a11y_hidden();
+    frame(t, title, route, index, lit)
+        .child(picture)
+        .child(words)
+        .children(status)
+}
+
+/// The way to everything that can be requested, under the first few.
+fn more_row(t: &Theme, route: Route, index: usize, lit: bool) -> El {
+    let words = tr("tile.see_all");
+    frame(t, words, route, index, lit)
+        .min_h(size::CONTROL)
+        .child(text(words).font(font::STRONG).color(t.fg).a11y_hidden())
+}
+
+fn frame(t: &Theme, label: &str, route: Route, index: usize, lit: bool) -> El {
     let mut row = row()
         .key(format!("{JUMP}-{index}"))
         .min_h(56.0)
@@ -269,14 +389,12 @@ fn result_row(s: &State, t: &Theme, item: &Item, index: usize, lit: bool) -> El 
         .items_center()
         .radius(radius::R2)
         .role("option")
-        .label(item.title.clone())
+        .label(label.to_owned())
         .a11y_selected(lit)
         .hover_fill(t.line_2)
         .hover_motion(motion::SNAP, motion::SNAP)
         .on_hover(move |s: &mut State| s.shell.highlight = index)
-        .on_press(move |s: &mut State, tx: &mut Tx| open(s, id.clone(), tx))
-        .child(picture)
-        .child(words);
+        .on_press(move |s: &mut State, tx: &mut Tx| open(s, route.clone(), tx));
     if lit {
         row = row.fill(t.line_2);
     }

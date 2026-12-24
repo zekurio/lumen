@@ -1,8 +1,8 @@
 //! Server activity and local build information.
-use rune::{El, Icon, Tx, col, el, icon, row, text};
+use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 
 use crate::app::{Route, SettingsPane, State};
-use crate::backend::dashboard::{Activity, Sessions, Stats};
+use crate::backend::dashboard::{Activity, Session, Sessions, Stats};
 use crate::i18n::{decimal, tr, trf};
 use crate::theme::{
     Theme,
@@ -24,7 +24,10 @@ fn rule(t: &Theme) -> El {
     el().w_full().h(1.).fill(t.line).a11y_hidden()
 }
 
-fn platform() -> String {
+pub(super) const RELEASES: &str = "https://github.com/zekurio/lumen/releases";
+pub(super) const SOURCE: &str = "https://github.com/zekurio/lumen";
+
+pub(super) fn platform() -> String {
     let os = match std::env::consts::OS {
         "linux" => "Linux",
         "windows" => "Windows",
@@ -44,6 +47,17 @@ fn copy_info(s: &mut State, tx: &mut Tx) {
         platform()
     ));
     s.toasts.push(Toast::ok(tr("about.copied")), tx);
+}
+
+pub(super) fn connected_to(s: &State) -> String {
+    match &s.server {
+        Some(server) => trf!(
+            "about.server_on",
+            server = server.name,
+            host = server.host(),
+        ),
+        None => tr("about.no_server").into(),
+    }
 }
 
 pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
@@ -118,14 +132,7 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
             engine.key("settings-about-engine"),
         ))
         .child(rule(t));
-    let server = match &s.server {
-        Some(server) => trf!(
-            "about.server_on",
-            server = server.name,
-            host = server.host(),
-        ),
-        None => tr("about.no_server").into(),
-    };
+    let server = connected_to(s);
     body = body.child(
         row()
             .w_full()
@@ -168,15 +175,12 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                     .color(t.fg_3)
                     .grow(1.),
             )
-            .child(link(
-                tr("about.release_notes"),
-                "https://github.com/zekurio/lumen/releases",
-            ))
-            .child(link(tr("about.source"), "https://github.com/zekurio/lumen")),
+            .child(link(tr("about.release_notes"), RELEASES))
+            .child(link(tr("about.source"), SOURCE)),
     )
 }
 
-fn storage(bytes: u64) -> String {
+pub(super) fn storage(bytes: u64) -> String {
     let mut n = bytes as f64;
     for unit in ["B", "KB", "MB", "GB", "TB", "PB"] {
         if n < 1000. {
@@ -247,23 +251,28 @@ fn metrics(t: &Theme, stats: &Stats) -> El {
         ))
 }
 
-fn playback(t: &Theme, activity: &Activity) -> El {
-    let colours = [t.info, t.ok, t.warn];
-    let methods = [
+/// How the server delivered what it played, in the order of [`totals`].
+pub(super) fn methods() -> [&'static str; 3] {
+    [
         tr("method.direct_play"),
         tr("server.remux"),
         tr("method.transcode"),
-    ];
+    ]
+}
+
+/// How often each method was used, and its colour in the chart.
+pub(super) fn totals(t: &Theme, activity: &Activity) -> ([u64; 3], [Color; 3]) {
     let mut totals = [0u64; 3];
-    let mut peak = 1;
-    let buckets = &activity.buckets;
-    for b in buckets {
-        let counts = [b.direct, b.remux, b.transcode];
-        peak = peak.max(counts.iter().sum::<u64>());
-        for (total, count) in totals.iter_mut().zip(counts) {
+    for b in &activity.buckets {
+        for (total, count) in totals.iter_mut().zip([b.direct, b.remux, b.transcode]) {
             *total += count;
         }
     }
+    (totals, [t.info, t.ok, t.warn])
+}
+
+fn playback(t: &Theme, activity: &Activity) -> El {
+    let (totals, colours) = totals(t, activity);
     let plays = totals.iter().sum::<u64>();
     let panel = col()
         .key("settings-activity")
@@ -297,7 +306,7 @@ fn playback(t: &Theme, activity: &Activity) -> El {
         );
     }
     let mut legend = row().w_full().mt(space::S2).items_center().gap(space::S4);
-    for ((label, count), colour) in methods.into_iter().zip(totals).zip(colours) {
+    for ((label, count), colour) in methods().into_iter().zip(totals).zip(colours) {
         legend = legend.child(
             row()
                 .items_center()
@@ -310,7 +319,18 @@ fn playback(t: &Theme, activity: &Activity) -> El {
                 ),
         );
     }
-    let mut chart = row().w_full().h(86.).mt(space::S4).gap(5.).items_end();
+    panel.child(legend).child(chart(t, activity).mt(space::S4))
+}
+
+/// A bar for every hour of the last day.
+pub(super) fn chart(t: &Theme, activity: &Activity) -> El {
+    let (_, colours) = totals(t, activity);
+    let buckets = &activity.buckets;
+    let peak = buckets
+        .iter()
+        .map(|b| b.direct + b.remux + b.transcode)
+        .fold(1, u64::max);
+    let mut chart = row().w_full().h(86.).gap(5.).items_end();
     for b in buckets {
         let time = &b.hour;
         let mut bar = col()
@@ -349,9 +369,34 @@ fn playback(t: &Theme, activity: &Activity) -> El {
         tr("server.hours_6"),
         tr("server.now"),
     ] {
-        axis = axis.child(text(label).font(font::CAPTION).color(t.fg_3));
+        let font = if t.tv { font::BODY } else { font::CAPTION };
+        axis = axis.child(text(label).font(font).color(t.fg_3));
     }
-    panel.child(legend).child(chart).child(axis)
+    col().w_full().child(chart).child(axis)
+}
+
+/// The title of a session, with its series and episode number.
+pub(super) fn session_name(item: &Session) -> String {
+    let mut name = item
+        .series_title
+        .as_ref()
+        .filter(|v| !v.is_empty())
+        .unwrap_or(&item.media_title)
+        .clone();
+    if let (Some(season), Some(episode)) = (item.season_number, item.episode_number) {
+        name.push_str(&format!("   S{season:02} E{episode:02}"));
+    }
+    if name.trim().is_empty() {
+        name = tr("server.unknown_title").into();
+    }
+    name
+}
+
+/// How many sessions the server counts but does not list.
+pub(super) fn hidden_sessions(live: &Sessions) -> Option<u64> {
+    live.count
+        .checked_sub(live.items.len() as u64)
+        .filter(|n| *n > 0)
 }
 
 fn sessions(t: &Theme, live: &Sessions) -> El {
@@ -384,18 +429,7 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
         } else {
             (&icons::PLAY, tr("server.playing"), t.accent_text)
         };
-        let mut name = item
-            .series_title
-            .as_ref()
-            .filter(|v| !v.is_empty())
-            .unwrap_or(&item.media_title)
-            .clone();
-        if let (Some(season), Some(episode)) = (item.season_number, item.episode_number) {
-            name.push_str(&format!("   S{season:02} E{episode:02}"));
-        }
-        if name.trim().is_empty() {
-            name = tr("server.unknown_title").into();
-        }
+        let name = session_name(item);
         body = body.child(
             row()
                 .w_full()
@@ -416,11 +450,7 @@ fn sessions(t: &Theme, live: &Sessions) -> El {
                 .child(text(status).font(font::BODY).color(colour)),
         );
     }
-    if let Some(extra) = live
-        .count
-        .checked_sub(live.items.len() as u64)
-        .filter(|n| *n > 0)
-    {
+    if let Some(extra) = hidden_sessions(live) {
         body = body.child(
             text(trf!("server.and_more", count = extra))
                 .mt(space::S2)
@@ -516,13 +546,13 @@ pub(super) fn server(s: &State, t: &Theme) -> El {
     );
     if primary {
         if let Some(stats) = &data.stats {
-            body = body.child(metrics(t, stats).focusable(s.tv_mode()));
+            body = body.child(metrics(t, stats));
         }
         if let Some(activity) = &data.activity {
-            body = body.child(playback(t, activity).focusable(s.tv_mode()));
+            body = body.child(playback(t, activity));
         }
         if let Some(live) = &data.sessions {
-            body = body.child(sessions(t, live).focusable(s.tv_mode()));
+            body = body.child(sessions(t, live));
         }
         if data.incomplete {
             body = body.child(

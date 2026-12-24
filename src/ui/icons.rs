@@ -204,6 +204,16 @@ pub static DOWNLOAD: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></g>"##,
 };
+pub static ALERT: Icon = Icon {
+    name: "alert",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v8M12 18.2v.1"/></g>"##,
+};
+pub static REQUEST: Icon = Icon {
+    name: "request",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v8M8 7.5h8"/><path d="M4 14.5h4l1.5 2.5h5l1.5-2.5h4V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/></g>"##,
+};
 pub static USER: Icon = Icon {
     name: "user",
     view: 24.0,
@@ -444,6 +454,8 @@ pub static ALL: &[&Icon] = &[
     &BACK10,
     &FWD10,
     &DOWNLOAD,
+    &REQUEST,
+    &ALERT,
     &USER,
     &USERS,
     &INFO,

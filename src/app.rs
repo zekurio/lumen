@@ -7,6 +7,7 @@ pub mod curation;
 mod jobs;
 pub mod menu;
 pub mod online;
+pub mod requests;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -91,6 +92,18 @@ pub enum Route {
     /// Playing one item, by id.
     Player(model::Id),
     Settings(SettingsPane),
+    /// Search on a page of its own, for a television. The desktop searches from the header.
+    Search,
+    /// The notifications on a page of their own, for a television.
+    Inbox,
+    /// Films and series the server could get.
+    Requests,
+    /// Everything this account has asked for.
+    MyRequests,
+    /// All the titles of one row, studio, network or genre.
+    RequestList(requests::List),
+    /// One film or series by its TMDB id, in the library or not.
+    Request(requests::Media, i64),
 }
 
 #[derive(Clone, PartialEq)]
@@ -123,6 +136,7 @@ pub struct State {
     pub tv: crate::ui::tv::Television,
     pub jobs: jobs::Jobs,
     pub online: online::Online,
+    pub requests: requests::Requests,
     pub client: Option<crate::backend::Client>,
     pub artwork: Option<crate::backend::Artwork>,
     /// Players can outlive the profile mailbox while finishing their last report.
@@ -242,6 +256,7 @@ impl State {
             tv: Default::default(),
             jobs: jobs::Jobs::default(),
             online: online::Online::default(),
+            requests: requests::Requests::default(),
             client: None,
             artwork: None,
             profile_generation: 0,
@@ -381,7 +396,10 @@ impl State {
     /// Opens a page and remembers the one it replaces. Closes any open menu.
     pub fn go(&mut self, route: Route) {
         self.menus.close();
+        self.tv.choosing = false;
+        self.screens.requests.close();
         if route != self.route {
+            requests::opened(self, &route);
             self.history.push(std::mem::replace(&mut self.route, route));
             // A page opens at its top, under a clear header.
             self.shell.scrolled = false;
@@ -391,8 +409,11 @@ impl State {
     /// Returns to the page before this one. False when there is none.
     pub fn back(&mut self) -> bool {
         self.menus.close();
+        self.tv.choosing = false;
+        self.screens.requests.close();
         match self.history.pop() {
             Some(route) => {
+                self.requests.returned();
                 self.route = route;
                 self.shell.scrolled = false;
                 true
@@ -415,6 +436,7 @@ impl State {
         self.tv.clear_profile();
         self.jobs.reset();
         self.online = online::Online::default();
+        self.requests = Default::default();
         self.screens.subtitles = Default::default();
         self.artwork = None;
         self.catalog = Catalog::new(Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -428,6 +450,9 @@ impl State {
         self.screens.home = Default::default();
         self.screens.watch = Default::default();
         self.screens.party = Default::default();
+        self.screens.requests = Default::default();
+        self.screens.search = Default::default();
+        self.screens.inbox = Default::default();
         self.session = Session::SignedOut;
     }
 
@@ -515,6 +540,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
 /// most once a second, retires toasts and gives the open page its turn.
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     controller::poll(s, tx);
+    s.toasts.television = s.tv_mode();
     let tv_changed = crate::ui::tv::poll(s, tx);
     let waiting = online::page_state(s).is_some();
     let mut changed = jobs::poll(s, tx) || tv_changed;
@@ -553,6 +579,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 
 /// Keys no focused control took. The open page gets them first, then the shell.
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if crate::ui::tv::keyboard::stay(s, key, tx) {
+        return true;
+    }
     if s.screens.party.open {
         return true;
     }

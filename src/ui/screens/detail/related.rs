@@ -6,30 +6,29 @@ use rune::{Cx, El, SurfaceFit, col, el, memo, text};
 
 use crate::app::{Route, State};
 use crate::i18n::{job, tr, trf};
-use crate::model::ImageRef;
-use crate::model::Item;
+use crate::model::{ImageRef, Item, Kind};
 use crate::theme::{
     Theme,
-    tok::{radius, size, space},
+    tok::{motion, radius, size, space},
 };
 use crate::ui::{
     font,
     kit::{
         self,
-        tile::{Lane, Shelf, poster_target},
+        tile::{Lane, Shape, Shelf, on_remote, poster_target, poster_width},
     },
     screens::cards,
     shell,
 };
 
 /// The width a portrait aims for.
-const PORTRAIT_W: f32 = 128.;
+pub(in crate::ui) const PORTRAIT_W: f32 = 128.;
 
-struct Person<'a> {
-    id: &'a str,
-    name: &'a str,
-    roles: Vec<&'a str>,
-    photo: Option<&'a ImageRef>,
+pub(in crate::ui) struct Person<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub roles: Vec<&'a str>,
+    pub photo: Option<&'a ImageRef>,
 }
 
 /// Directors and creators lead, then cast in billing order. Someone
@@ -77,7 +76,18 @@ fn credits(item: &Item) -> Vec<Person<'_>> {
     people
 }
 
-fn portrait(s: &State, t: &Theme, person: &Person, (w, h): (f32, f32), key: String) -> El {
+pub(in crate::ui) fn portrait(
+    s: &State,
+    t: &Theme,
+    person: &Person,
+    (w, h): (f32, f32),
+    key: String,
+) -> El {
+    let (name, small, lines) = if t.tv {
+        (font::STRONG.lh(20.), font::BODY, 2)
+    } else {
+        (font::STRONG, font::SMALL, 1)
+    };
     let pixels = person.photo.and_then(|photo| s.image(photo)?.pixels());
     let mut image = el()
         .size(w, h)
@@ -105,6 +115,19 @@ fn portrait(s: &State, t: &Theme, person: &Person, (w, h): (f32, f32), key: Stri
     }
     let roles: Vec<_> = person.roles.iter().copied().map(job).collect();
     let roles = roles.join(", ");
+    if t.tv {
+        image = on_remote(image, t);
+    }
+    let words = text(person.name.to_owned())
+        .mt(if t.tv { space::S4 } else { space::S2 })
+        .w_full()
+        .font(name)
+        .color(t.fg);
+    let words = if lines > 1 {
+        words.wrap().max_lines(lines)
+    } else {
+        words.truncate()
+    };
     let mut tile = col()
         .key(key)
         .w(w)
@@ -117,37 +140,40 @@ fn portrait(s: &State, t: &Theme, person: &Person, (w, h): (f32, f32), key: Stri
             format!("{}, {roles}", person.name)
         })
         .child(image)
-        .child(
-            text(person.name.to_owned())
-                .mt(space::S2)
-                .w_full()
-                .font(font::STRONG)
-                .color(t.fg)
-                .truncate()
-                .help_when_truncated(person.name.to_owned()),
-        );
+        .child(words.help_when_truncated(person.name.to_owned()));
     if !roles.is_empty() {
         tile = tile.child(
             text(roles.clone())
                 .w_full()
-                .font(font::SMALL)
+                .font(small)
                 .color(t.fg_3)
                 .wrap()
                 .max_lines(2)
                 .help_when_truncated(roles),
         );
     }
+    if t.tv {
+        tile = tile
+            .hover_group()
+            .hover_motion(motion::SETTLE, motion::SETTLE);
+    }
     if person.id.is_empty() {
-        return tile.focusable(false);
+        // The remote walks past everyone in the row, also past those without a page.
+        return tile.focusable(t.tv);
     }
     let id = person.id.to_owned();
     let name = person.name.to_owned();
-    kit::focus_ring(tile.role("link").hover_fill(t.surface_1), t)
-        .on_press(move |s: &mut State| open(s, &id, &name))
+    let tile = tile.role("link");
+    let tile = if t.tv {
+        tile
+    } else {
+        kit::focus_ring(tile.hover_fill(t.surface_1), t)
+    };
+    tile.on_press(move |s: &mut State| open(s, &id, &name))
 }
 
 /// A shelf of tiles about `target` points wide.
-fn lane(win_w: f32, target: f32) -> Lane {
+pub(super) fn lane(win_w: f32, target: f32) -> Lane {
     let gap = if win_w < size::COMPACT_BELOW {
         space::S3
     } else {
@@ -166,7 +192,7 @@ pub(super) fn people_paging(s: &State, item: &Item, cx: &Cx<State>) -> (bool, bo
         return (false, false);
     }
     let count = item.cast.len() + item.crew.len();
-    let tile_w = lane(cx.window_width(), PORTRAIT_W).tile;
+    let tile_w = lane(shell::content_width(s, cx), PORTRAIT_W).tile;
     Shelf::directions(s, cx, "detail-person-0", count, tile_w)
 }
 
@@ -182,9 +208,25 @@ pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool
     if count == 0 {
         return (false, false);
     }
-    let win_w = cx.window_width();
+    // A television has no arrows to page with.
+    let win_w = shell::content_width(s, cx);
     let tile_w = lane(win_w, poster_target(win_w)).tile;
     Shelf::directions(s, cx, "detail-similar-0", count, tile_w)
+}
+
+/// The virtual list names its rows itself, so a shelf that is to keep its key is not one.
+fn section(shelf: El) -> El {
+    col().w_full().mt(space::S5).child(shelf)
+}
+
+/// A shelf of the page. From the `first` of them, Up leads back to Play on a television.
+fn shelf(key: &str, title: &str, first: bool) -> Shelf {
+    let shelf = Shelf::new(key, title);
+    if first {
+        shelf.above(|_, tx| tx.focus(super::tv::ACTIONS, true))
+    } else {
+        shelf
+    }
 }
 
 pub(super) fn people(
@@ -218,16 +260,15 @@ pub(super) fn people(
         };
         let lane = lane(win_w, PORTRAIT_W);
         let h = (lane.tile * 1.4).round();
-        Shelf::new("detail-people", heading)
-            .compact(win_w < size::COMPACT_BELOW)
-            .paging(paging)
-            .tiles(
-                people.iter().enumerate().map(|(i, p)| {
+        let shelf =
+            shelf("detail-people", heading, item.kind != Kind::Series)
+                .compact(win_w < size::COMPACT_BELOW)
+                .paging(paging)
+                .size(lane.tile, h)
+                .tiles(people.iter().enumerate().map(|(i, p)| {
                     portrait(s, t, p, (lane.width(i), h), format!("detail-person-{i}"))
-                }),
-            )
-            .build(t)
-            .mt(space::S5)
+                }));
+        section(shelf.build(t))
     }))
 }
 
@@ -259,15 +300,16 @@ pub(super) fn similar(
         if items.is_empty() {
             return el();
         }
-        let lane = lane(win_w, poster_target(win_w));
-        Shelf::new("detail-similar", tr("detail.similar"))
+        let lane = lane(win_w, poster_width(t, win_w));
+        let first = subject.kind != Kind::Series && !has_people(subject);
+        let shelf = shelf("detail-similar", tr("detail.similar"), first)
             .compact(win_w < size::COMPACT_BELOW)
             .paging(paging)
+            .size(lane.tile, Shape::Poster.height(lane.tile))
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
                 cards::poster(s, item, t, (lane, i), &format!("detail-similar-{i}"))
-            }))
-            .build(t)
-            .mt(space::S5)
+            }));
+        section(shelf.build(t))
     }))
 }
 
@@ -275,8 +317,33 @@ pub(super) fn open(s: &mut State, id: &str, _name: &str) {
     s.go(Route::Person(id.to_owned()));
 }
 
+/// When and where someone was born, and when they died.
+pub(super) fn life(p: &crate::model::Person) -> String {
+    [
+        p.birth_date
+            .as_ref()
+            .filter(|v| !v.is_empty())
+            .map(|v| trf!("detail.born", date = v)),
+        p.birthplace.clone(),
+        p.death_date
+            .as_ref()
+            .filter(|v| !v.is_empty())
+            .map(|v| trf!("detail.died", date = v)),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|v| !v.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
+}
+
 pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
     let win = shell::content_width(s, cx);
+    if t.tv {
+        let body = super::tv::person(s, t, win, id);
+        let bio = super::tv::biography(s, t, id);
+        return shell::page(s, t, cx, shell::Page::new(body).overlays(bio));
+    }
     let mut body = col()
         .key("person")
         .w_full()
@@ -297,28 +364,9 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
                     .wrap()
                     .role("heading"),
             );
-        let facts = [
-            p.birth_date
-                .as_ref()
-                .filter(|v| !v.is_empty())
-                .map(|v| trf!("detail.born", date = v)),
-            p.birthplace.clone(),
-            p.death_date
-                .as_ref()
-                .filter(|v| !v.is_empty())
-                .map(|v| trf!("detail.died", date = v)),
-        ]
-        .into_iter()
-        .flatten()
-        .filter(|v| !v.is_empty())
-        .collect::<Vec<_>>();
+        let facts = life(p);
         if !facts.is_empty() {
-            bio = bio.child(
-                text(facts.join(" · "))
-                    .font(font::BODY)
-                    .color(t.fg_3)
-                    .wrap(),
-            );
+            bio = bio.child(text(facts).font(font::BODY).color(t.fg_3).wrap());
         }
         if let Some(words) = p.bio.as_ref().filter(|v| !v.trim().is_empty()) {
             bio = bio.child(
@@ -340,7 +388,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             );
         }
         body = body.child(top.child(bio));
-        let lane = lane(win, poster_target(win));
+        let lane = lane(win, poster_width(t, win));
         let titles = p.titles.iter().filter_map(|id| s.catalog.item(id));
         if !p.titles.is_empty() {
             body = body

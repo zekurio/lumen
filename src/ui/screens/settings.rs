@@ -17,6 +17,7 @@ use crate::ui::shell::{self, Chrome, Page};
 mod appearance;
 mod other;
 mod overview;
+mod television;
 
 /// What the page keeps between frames.
 #[derive(Default)]
@@ -108,6 +109,9 @@ fn pane_entries(current: SettingsPane) -> Vec<Entry> {
 }
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+    if t.tv {
+        return television::view(s, t, cx);
+    }
     let width = shell::content_width(s, cx);
     let height = cx.window_height();
     let m = (width * 0.04)
@@ -136,23 +140,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     let scroll = col()
         .key(format!("settings-scroll-{pane:?}"))
-        .on_key_preview(move |s: &mut State, ev, tx| {
-            if s.tv_mode()
-                && matches!(ev.key, rune::Key::Up | rune::Key::Down)
-                && tx.focused().is_some_and(|k| {
-                    matches!(k, "settings-hue" | "settings-depth" | "settings-tint")
-                })
-            {
-                let key = format!("settings-scroll-{pane:?}");
-                if ev.key == rune::Key::Up {
-                    tx.focus_previous_in(key, true);
-                } else {
-                    tx.focus_next_in(key, true);
-                }
-                return true;
-            }
-            false
-        })
         .grow(1.)
         .min_h(0.)
         .min_w(0.)
@@ -252,16 +239,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .key("settings")
             .w_full()
             .min_h(0.)
-            .on_key_preview(move |s: &mut State, ev, tx| {
-                if s.tv_mode()
-                    && tx.focus_within("settings-nav")
-                    && matches!(ev.key, rune::Key::Right | rune::Key::Enter)
-                {
-                    tx.focus_next_in(format!("settings-scroll-{pane:?}"), true);
-                    return true;
-                }
-                false
-            })
             .child(nav)
             .child(scroll.shrink().h_full())
     };
@@ -284,16 +261,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 }
 
 /// Keys no focused control took while this page is open. True when the key was used.
-pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if key.key == rune::Key::Escape
-        && s.tv_mode()
-        && s.menus.menu.is_none()
-        && !s.screens.settings.creating
-        && s.screens.settings.binding.is_none()
-        && tx.focus_within(&format!("settings-scroll-{:?}", pane_of(s)))
-    {
-        tx.focus_next_in("settings-navigation", true);
-        return true;
+pub fn on_key(s: &mut State, key: &KeyEvent) -> bool {
+    if s.tv_mode() {
+        return false;
     }
     if s.screens.settings.creating && key.key == rune::Key::Escape {
         s.screens.settings.creating = false;

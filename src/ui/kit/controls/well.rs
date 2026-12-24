@@ -70,7 +70,8 @@ impl<'a> ThemeSwatch<'a> {
         self
     }
 
-    pub fn build(self, t: &Theme) -> El {
+    /// The palette alone, for a line that is itself the control.
+    pub fn disc(&self, t: &Theme) -> El {
         let p = self.preview;
         let d = self.size;
         let layer = || el().absolute(0., 0.).size(d, d).radius(radius::FULL);
@@ -90,13 +91,19 @@ impl<'a> ThemeSwatch<'a> {
         } else {
             ([0.76, 0.16], [0.08, 0.9])
         };
-        let disc = layer()
-            .fill(p.bg)
-            .clip_rounded(radius::FULL)
-            .child(glow(tint, p.accent_line, 0.95))
-            .child(glow(accent, p.accent, 0.94))
-            .child(glow([0.12, 0.36], p.surface_3, 0.48))
-            .child(layer().border(1., t.line));
+        el().size(d, d).radius(radius::FULL).a11y_hidden().child(
+            layer()
+                .fill(p.bg)
+                .clip_rounded(radius::FULL)
+                .child(glow(tint, p.accent_line, 0.95))
+                .child(glow(accent, p.accent, 0.94))
+                .child(glow([0.12, 0.36], p.surface_3, 0.48))
+                .child(layer().border(1., t.line)),
+        )
+    }
+
+    pub fn build(self, t: &Theme) -> El {
+        let d = self.size;
         let mut target = el()
             .size(d, d)
             .radius(radius::FULL)
@@ -109,9 +116,13 @@ impl<'a> ThemeSwatch<'a> {
             .press_scale(0.97)
             .hover_motion(motion::SNAP, motion::SNAP)
             .focus_ring(2., 7., t.accent_text)
-            .child(disc.a11y_hidden());
+            .child(self.disc(t));
         if self.on {
-            let glyph = if p.dark { &icons::MOON } else { &icons::SUN };
+            let glyph = if self.preview.dark {
+                &icons::MOON
+            } else {
+                &icons::SUN
+            };
             target = target
                 .child(
                     el().absolute(-6., -6.)

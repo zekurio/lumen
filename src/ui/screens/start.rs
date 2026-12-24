@@ -17,7 +17,7 @@ use crate::ui::{art, font, icons};
 const CARD_WIDTH: f32 = 420.0;
 const INPUT: &str = "signin-address-input";
 
-fn backdrop(s: &State, t: &Theme) -> El {
+pub(super) fn backdrop(s: &State, t: &Theme) -> El {
     let branded = s
         .screens
         .signin
@@ -46,7 +46,26 @@ pub(super) fn heading_style(short: bool) -> TextStyle {
     if short { font::HEAD_M } else { font::HEAD_L }
 }
 
+/// The field for the server's address.
+pub(super) fn address_field(page: &signin::Screen) -> TextField<'_> {
+    TextField::new("signin-address", tr("start.address"), &page.address, |s| {
+        &mut s.screens.signin.address
+    })
+    .placeholder("media.example.org")
+    .input_mode(InputMode::Url)
+    .disabled(page.busy)
+    .action(tr("start.connect"))
+    .on_change(|s, _| {
+        s.screens.signin.missing.address = false;
+        s.screens.signin.problem = None;
+    })
+    .on_submit(signin::submit)
+}
+
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+    if t.tv {
+        return signin::tv(s, t, cx);
+    }
     let (w, h) = cx.window_size();
     let insets = cx.chrome_insets();
     let m = shell::margin(w);
@@ -138,24 +157,15 @@ fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
     let field_h = if short { 38. } else { 42. };
     let action_size = if short { Size::Md } else { Size::Lg };
 
-    let mut input = TextField::new("signin-address", tr("start.address"), &page.address, |s| {
-        &mut s.screens.signin.address
-    })
-    .placeholder("media.example.org")
-    .height(field_h)
-    .input_mode(InputMode::Url)
-    .disabled(busy)
-    .on_change(|s, _| {
-        s.screens.signin.missing.address = false;
-        s.screens.signin.problem = None;
-    })
-    .on_submit(signin::submit)
-    .build(t)
-    .on_mount(|s: &mut State, tx: &mut Tx| {
-        if !s.screens.signin.busy {
-            tx.focus(INPUT, s.tv_mode());
-        }
-    });
+    let mut input =
+        address_field(page)
+            .height(field_h)
+            .build(t)
+            .on_mount(|s: &mut State, tx: &mut Tx| {
+                if !s.screens.signin.busy {
+                    tx.focus(INPUT, false);
+                }
+            });
     if error.is_some() && !busy {
         input = input.border(1., t.danger);
     }

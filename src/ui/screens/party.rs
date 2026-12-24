@@ -1,5 +1,6 @@
 //! A room belongs to the selected profile, independently of the page or decoder.
 mod playback;
+mod television;
 mod view;
 
 pub use playback::{control, sync};
@@ -25,6 +26,12 @@ pub struct Party {
     pub active: bool,
     pub room: Option<Box<Room>>,
     code: TextEdit,
+    /// On a television the code has a step of its own.
+    joining: bool,
+    /// The line that has focus when the sheet without a room shows.
+    line: &'static str,
+    /// It opened by itself as the player closed, so the page under it still waits for focus.
+    unbidden: bool,
     create_with_vote: bool,
     episode: Option<String>,
     busy: bool,
@@ -46,6 +53,16 @@ pub struct Party {
 }
 
 impl Party {
+    /// A server with watch parties, and no party yet.
+    #[cfg(test)]
+    pub fn offered() -> Self {
+        Self {
+            checked: true,
+            caps: Some(Default::default()),
+            ..Default::default()
+        }
+    }
+
     pub fn available(&self) -> bool {
         self.caps.is_some()
     }
@@ -66,8 +83,12 @@ impl Party {
 pub fn open(s: &mut State) {
     s.menus.close();
     s.shell.jump = false;
-    s.screens.party.episode = None;
-    s.screens.party.open = true;
+    let p = &mut s.screens.party;
+    p.episode = None;
+    p.open = true;
+    p.unbidden = false;
+    p.joining = false;
+    p.line = television::CREATE;
 }
 
 pub fn episode(s: &mut State, id: String) {
@@ -80,6 +101,7 @@ pub fn back(s: &mut State) {
     p.active = false;
     p.playback = Default::default();
     p.open = true;
+    p.unbidden = true;
 }
 
 fn exit(s: &mut State, tx: &mut Tx) {
@@ -92,6 +114,7 @@ fn exit(s: &mut State, tx: &mut Tx) {
         checked: true,
         caps: p.caps.take(),
         epoch: p.epoch.wrapping_add(1),
+        unbidden: p.open && p.unbidden,
         ..Default::default()
     };
 }
@@ -320,6 +343,11 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if s.session != Session::SignedIn {
         return false;
     }
+    television::close_sheets(s);
+    if s.screens.party.unbidden && !s.screens.party.open {
+        s.screens.party.unbidden = false;
+        crate::ui::tv::enter(s, tx);
+    }
     let p = &mut s.screens.party;
     if !p.checked
         && let Some(client) = s.client.clone()
@@ -381,4 +409,4 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

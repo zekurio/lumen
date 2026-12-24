@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
-use rune::{El, GrowthSpec, Spring, col, row};
+use rune::{El, GrowthSpec, Key, Spring, col, row};
 
 use super::artwork::Shape;
-use crate::theme::tok::space;
+use crate::theme::{Theme, tok::space};
 
 /// The gap between columns.
 pub const COL_GAP: f32 = space::S4;
@@ -13,14 +13,18 @@ pub const COL_GAP: f32 = space::S4;
 pub const ROW_GAP: f32 = space::S4;
 /// A poster's width where nothing sets one.
 pub const POSTER_W: f32 = 164.;
-/// Reserve up to two title lines and a line for metadata in the virtual grid.
-pub const CAPTION_H: f32 = super::caption::HEIGHT;
 
 /// The poster width every page aims for in a window this wide. It only ever grows with the
 /// window, so a wider one shows more posters, not smaller ones.
 pub fn poster_target(window_w: f32) -> f32 {
     let room = ((window_w - 640.0) / (1200.0 - 640.0)).clamp(0.0, 1.0);
     140.0 + room * (192.0 - 140.0)
+}
+
+/// The poster width a page aims for. A television shows the same six across on every screen,
+/// because its size says how far away it is and not how much fits.
+pub fn poster_width(t: &Theme, window_w: f32) -> f32 {
+    if t.tv { 136.0 } else { poster_target(window_w) }
 }
 
 /// How a width divides into columns.
@@ -90,6 +94,24 @@ pub fn grid(width: f32, target: f32, count: usize, tile: impl Fn(usize, f32) -> 
     grid.role("grid")
 }
 
+/// Where an arrow leads from tile `i` of `count`, with `cols` to a row. `None` when it leaves
+/// the grid. A grid that only builds the rows in view needs this, since Rune finds its way
+/// among the tiles that are there.
+pub fn step(key: &Key, i: usize, count: usize, cols: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    match key {
+        Key::Left if !i.is_multiple_of(cols) => Some(i - 1),
+        Key::Right if i < last && !(i + 1).is_multiple_of(cols) => Some(i + 1),
+        Key::Up if i >= cols => Some(i - cols),
+        Key::Down if i + cols <= last => Some(i + cols),
+        // A short last row: Down from the row above it lands on its last tile.
+        Key::Down if i / cols < last / cols => Some(last),
+        Key::Home => Some(0),
+        Key::End => Some(last),
+        _ => None,
+    }
+}
+
 /// How a list that only builds the rows in view settles once it has measured them: at once.
 /// Rune scrolls by moving the drawn page and repaints it all while a list is still growing, so
 /// a row easing to its height off screen costs every frame of the scroll that brought it in.
@@ -100,18 +122,25 @@ pub fn settled() -> GrowthSpec {
     }
 }
 
+/// How tall a tile of a [`virtual_grid`] is with its caption, which gets the same room under
+/// every tile.
+pub fn cell_height(t: &Theme, shape: Shape, tile_w: f32) -> f32 {
+    shape.height(tile_w) + super::caption::height(t)
+}
+
 /// A grid for a whole library: only the rows in view are built. It must sit inside a vertical
 /// scroll viewport. `key` names tile `i` and `build` builds it; both read the state, so the
 /// grid follows the library as it loads. Tiles keep their width and the column count follows
 /// the width, as `virtual_grid` lays them out.
 pub fn virtual_grid<S: 'static>(
+    t: &Theme,
     shape: Shape,
     tile_w: f32,
     count: usize,
     key: impl for<'a> Fn(&'a S, usize) -> Cow<'a, str> + 'static,
     build: impl Fn(&S, usize) -> El + 'static,
 ) -> El {
-    let cell = (tile_w, shape.height(tile_w) + CAPTION_H);
+    let cell = (tile_w, cell_height(t, shape, tile_w));
     col()
         .w_full()
         .gaps(ROW_GAP, COL_GAP)

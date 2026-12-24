@@ -550,18 +550,7 @@ fn themes(s: &State, t: &Theme, width: f32) -> El {
                 ),
         );
     }
-    // Keep an edited copy in its original card so dragging never moves the sliders.
-    let mut entries: Vec<_> = s.themes.iter().map(|def| (def, None)).collect();
-    for choice in std::iter::once(&s.appearance.primary).chain(&s.appearance.light_override) {
-        if let Some(entry) = entries
-            .iter_mut()
-            .find(|(d, _)| d.name.eq_ignore_ascii_case(choice.card()))
-        {
-            *entry = (&choice.theme, Some(choice));
-        } else {
-            entries.push((&choice.theme, Some(choice)));
-        }
-    }
+    let entries = cards(s);
     let columns = ((width / 245.).floor() as usize).clamp(2, 4);
     let mut cards = col().key("settings-swatches").w_full().gap(space::S2);
     for (r, group) in entries.chunks(columns).enumerate() {
@@ -584,6 +573,78 @@ fn themes(s: &State, t: &Theme, width: f32) -> El {
         cards = cards.child(line);
     }
     body.child(cards)
+}
+
+/// Every theme, and the choice of it when it is in use. An edited copy takes the place of the
+/// theme it came from, so that dragging a slider never moves the sliders.
+fn cards(s: &State) -> Vec<(&ThemeDef, Option<&ThemeChoice>)> {
+    let mut entries: Vec<_> = s.themes.iter().map(|def| (def, None)).collect();
+    for choice in std::iter::once(&s.appearance.primary).chain(&s.appearance.light_override) {
+        if let Some(entry) = entries
+            .iter_mut()
+            .find(|(d, _)| d.name.eq_ignore_ascii_case(choice.card()))
+        {
+            *entry = (&choice.theme, Some(choice));
+        } else {
+            entries.push((&choice.theme, Some(choice)));
+        }
+    }
+    entries
+}
+
+/// One palette a television offers.
+pub(super) struct Palette {
+    card: String,
+    variant: usize,
+    pub name: String,
+    pub preview: Theme,
+    pub on: bool,
+}
+
+/// The palettes for the brightness the window has now, one line each instead of the cards.
+pub(super) fn palettes(s: &State) -> Vec<Palette> {
+    let dark = s.appearance.mode.dark(s.system_dark.get());
+    let mut out = Vec::new();
+    for (def, choice) in cards(s) {
+        let card = choice.map_or(def.name.as_str(), ThemeChoice::card);
+        let mut variants: Vec<_> = (0..def.variants.len())
+            .filter(|&i| def.variants[i].dark() == dark)
+            .collect();
+        if variants.is_empty() {
+            variants.push(def.index(dark, ""));
+        }
+        let several = variants.len() > 1;
+        for index in variants {
+            let variant = &def.variants[index];
+            out.push(Palette {
+                card: card.to_owned(),
+                variant: index,
+                name: if several {
+                    format!("{} {}", def.name, variant.name)
+                } else {
+                    def.name.clone()
+                },
+                preview: theme::resolve(variant, dark, server_accent(s)),
+                on: s.appearance.choice(dark).card() == card && s.appearance.index(dark) == index,
+            });
+        }
+    }
+    out
+}
+
+impl Palette {
+    /// Uses the theme for light and dark, and this palette for the one the window has now.
+    pub(super) fn pick(&self, s: &mut State) {
+        let Some(choice) = card_choice(s, &self.card) else {
+            return;
+        };
+        s.appearance.select_theme(choice.clone());
+        if self.variant < choice.theme.variants.len() {
+            s.appearance.select_variant(choice, self.variant);
+        }
+        s.screens.settings.hex.focused = false;
+        sync_hex(s);
+    }
 }
 
 fn card_choice(s: &State, name: &str) -> Option<ThemeChoice> {

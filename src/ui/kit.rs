@@ -19,20 +19,29 @@ use crate::theme::Theme;
 pub mod badge;
 pub mod button;
 pub mod progress;
+pub mod request;
 
 pub mod brand;
 pub mod controls;
 pub mod overlay;
 pub mod player;
 pub mod tile;
+pub mod tv;
 
 pub use badge::Badge;
 pub use button::{Button, IconButton};
 pub use progress::progress;
 
-/// The keyboard focus ring: 2 points of `accent_text`, 2 points out.
+/// The keyboard focus ring: 2 points of `accent_text`, 2 points out. A television is read from
+/// across the room, so its ring is thicker.
 pub fn focus_ring(el: El, t: &Theme) -> El {
-    el.focus_ring(2.0, 2.0, t.accent_text)
+    let (width, gap) = ring(t);
+    el.focus_ring(width, gap, t.accent_text)
+}
+
+/// The width of the focus ring and its distance from what it surrounds.
+pub fn ring(t: &Theme) -> (f32, f32) {
+    if t.tv { (3.0, 3.0) } else { (2.0, 2.0) }
 }
 
 /// The shadow under menus, tooltips and dialogs.

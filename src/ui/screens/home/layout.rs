@@ -2,9 +2,12 @@
 
 use rune::TextStyle;
 
-use crate::theme::tok::{size, space};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
 use crate::ui::font;
-use crate::ui::kit::tile::{Lane, poster_target};
+use crate::ui::kit::tile::{Lane, poster_width};
 use crate::ui::shell;
 
 /// Everything on Home that changes with the window.
@@ -42,7 +45,25 @@ const TITLES: &[TextStyle] = &[
 const TITLES_SHORT: &[TextStyle] = &[font::DISPLAY_L, font::DISPLAY_M, font::DISPLAY_S];
 
 impl Metrics {
-    pub fn new(width: f32, height: f32) -> Self {
+    pub fn on(t: &Theme, width: f32, height: f32) -> Self {
+        let m = Self::sized(width, height, poster_width(t, width));
+        if t.tv {
+            // A hero that leaves the first shelf's artwork in view shows that there is more.
+            Metrics {
+                hero_h: (height * 0.5).floor(),
+                ..m
+            }
+        } else {
+            m
+        }
+    }
+
+    #[cfg(test)]
+    fn new(width: f32, height: f32) -> Self {
+        Self::sized(width, height, crate::ui::kit::tile::poster_target(width))
+    }
+
+    fn sized(width: f32, height: f32, target: f32) -> Self {
         let compact = width < size::COMPACT_BELOW;
         let short = height < 540.;
         let margin = shell::margin(width);
@@ -50,7 +71,6 @@ impl Metrics {
         // A 16:9 still is about as wide as two posters and their gutter, and exactly
         // that when the posters are even in number. All lanes share both edges.
         let inner = width - 2. * margin;
-        let target = poster_target(width);
         let poster_w = Lane::fill(inner, target, gap).tile;
         let still_w = Lane::fill(inner, 2. * target + gap, gap).tile;
         let hero_h = if short {

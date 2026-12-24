@@ -118,9 +118,6 @@ pub(super) fn trailing_pad(insets: rune::ChromeInsets) -> f32 {
 /// Field and results use the same width, including with native window controls.
 pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
     let width = cx.window_width();
-    if s.tv_mode() {
-        return (super::content_width(s, cx) - space::S7).min(520.);
-    }
     if width >= size::COMPACT_BELOW {
         return search::field_width(width);
     }
@@ -135,7 +132,11 @@ pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
 fn opened_from_a_page(route: &Route) -> bool {
     matches!(
         route,
-        Route::Detail(_) | Route::Person(_) | Route::Settings(_)
+        Route::Detail(_)
+            | Route::Person(_)
+            | Route::Settings(_)
+            | Route::RequestList(_)
+            | Route::Request(..)
     )
 }
 
@@ -453,7 +454,7 @@ pub(super) fn bell(s: &State, t: &Theme, look: Look) -> El {
 fn avatar(s: &State, t: &Theme, look: Look) -> El {
     let open = s.menus.is(PROFILE_MENU);
     let toggle = |s: &mut State| {
-        let entries = profile_entries();
+        let entries = profile_entries(s);
         s.menus.toggle(PROFILE_MENU, &entries);
     };
     let Some(profile) = s.catalog.profile() else {
@@ -493,8 +494,95 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
     menu::trigger(kit::focus_ring(button, t), PROFILE_MENU, open).on_press(toggle)
 }
 
+/// The question before signing out on a television, where typing a password again is slow.
+const SIGN_OUT_MENU: &str = "shell-sign-out";
+
+/// What belongs to the account on a television, which has no header for it, and the way out of
+/// an app that fills the screen.
+fn tv_profile_entries(s: &State) -> Vec<Entry> {
+    let mut inbox = Item::new("inbox", tr("common.notifications")).icon(&icons::BELL);
+    let unread = s.shell.notifications.unread;
+    if unread > 0 {
+        inbox = inbox.hint(trf!("header.new", count = unread));
+    }
+    let mut entries: Vec<Entry> = vec![inbox.into()];
+    if s.screens.party.available() {
+        entries.push(
+            Item::new("party", tr("party.title"))
+                .icon(&icons::USERS)
+                .into(),
+        );
+    }
+    entries.extend([
+        Item::new("settings", tr("common.settings"))
+            .icon(&icons::SETTINGS)
+            .into(),
+        Item::new("switch", tr("common.switch_profile"))
+            .icon(&icons::USER)
+            .into(),
+        Entry::Separator,
+        Item::new("desktop", tr("header.leave_tv"))
+            .icon(&icons::RESTORE)
+            .into(),
+        Item::new("quit", tr("header.quit")).icon(&icons::X).into(),
+        Entry::Separator,
+        Item::new("sign-out", tr("common.sign_out"))
+            .icon(&icons::SIGN_OUT)
+            .danger()
+            .into(),
+    ]);
+    entries
+}
+
+fn sign_out_entries() -> Vec<Entry> {
+    vec![
+        Item::new("stay", tr("header.stay")).into(),
+        Item::new("sign-out", tr("common.sign_out"))
+            .icon(&icons::SIGN_OUT)
+            .danger()
+            .into(),
+    ]
+}
+
+/// Asks before signing out on a television, and signs out right away at a desk. `from` is the
+/// element that asked and gets focus back when the answer is no.
+pub(crate) fn sign_out(s: &mut State, from: &'static str) {
+    if s.tv_mode() {
+        s.shell.sign_out_from = from;
+        s.menus.show(SIGN_OUT_MENU, &sign_out_entries());
+    } else {
+        s.shell.close_search(true);
+        s.sign_out();
+    }
+}
+
+/// The question [`sign_out`] asks. `return_to` takes the focus back.
+pub(crate) fn sign_out_sheet(s: &State, t: &Theme) -> Vec<El> {
+    if !s.menus.is(SIGN_OUT_MENU) {
+        return Vec::new();
+    }
+    Menu::new(SIGN_OUT_MENU, s.shell.sign_out_from, &sign_out_entries())
+        .label(tr("header.sign_out_question"))
+        .build(
+            t,
+            &s.menus,
+            |s: &mut State| &mut s.menus,
+            |s, id, _| {
+                if id == "sign-out" {
+                    s.shell.close_search(true);
+                    s.sign_out();
+                }
+            },
+        )
+        .into_iter()
+        .collect()
+}
+
 /// Keep even a large household one action away from the profile chooser.
-pub(super) fn profile_entries() -> Vec<Entry> {
+pub(super) fn profile_entries(s: &State) -> Vec<Entry> {
+    if s.tv_mode() {
+        return tv_profile_entries(s);
+    }
     vec![
         Item::new("switch", tr("common.switch_profile"))
             .icon(&icons::USERS)
@@ -514,13 +602,14 @@ pub(super) fn switch_profile(s: &mut State, id: &str, _tx: &mut Tx) {
     crate::ui::screens::signin::select(s, id);
 }
 
-fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {
+fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
+        "inbox" => go(s, Route::Inbox),
+        "party" => crate::ui::screens::party::open(s),
+        "desktop" => s.toggle_tv(tx),
+        "quit" => tx.quit(),
         "settings" => go(s, Route::Settings(SettingsPane::Appearance)),
-        "sign-out" => {
-            s.shell.close_search(true);
-            s.sign_out();
-        }
+        "sign-out" => sign_out(s, AVATAR),
         "switch" => crate::ui::screens::signin::choose_profile(s),
         _ => {}
     }
@@ -533,15 +622,18 @@ pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -
         layer.extend(places::menus(s, t, cx));
     }
     if s.menus.is(PROFILE_MENU) {
-        let entries = profile_entries();
+        let entries = profile_entries(s);
+        let name = s.catalog.profile().map_or("", |p| p.name.as_str());
         layer.extend(
             Menu::new(PROFILE_MENU, AVATAR, &entries)
                 .label(tr("common.profile"))
+                .subject(name)
                 .width(240.0)
                 .place(rune::Side::Bottom, rune::Align::End)
                 .build(t, &s.menus, |s| &mut s.menus, pick_profile),
         );
     }
+    layer.extend(sign_out_sheet(s, t));
     if s.menus.is(BELL_MENU) {
         layer.push(
             overlay::popover(

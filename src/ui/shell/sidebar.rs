@@ -1,28 +1,39 @@
-//! TV navigation. Keep the destinations in a fixed column while the page scrolls.
-use super::{bar, places, search};
+//! The way around on a television: one list down the left edge. It shows only its icons while a
+//! page is in use and opens over the page when the remote reaches it, so the page keeps its
+//! place and nothing in it moves.
+use super::{bar, places};
 use crate::app::{Route, Session, SettingsPane, State};
 use crate::backend::{FAVOURITES, WATCHLIST};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::model::LibraryKind;
 use crate::theme::{
     Theme,
-    tok::{radius, size, space},
+    tok::{motion, radius, size, space},
 };
-use crate::ui::{font, icons, kit, tv};
-use rune::{Current, Cx, El, Icon, Key, Tx, col, el, icon, row, text};
+use crate::ui::{
+    font, icons,
+    kit::{self, tv},
+};
+use rune::{Current, Cx, El, FocusGroupAxis, Icon, Key, ScrollSpec, Tx, col, el, icon, row, text};
 
-const WIDE: f32 = 204.;
+/// How wide the closed list is. The page starts beside it and stays there while it is open.
+const CLOSED: f32 = space::S8;
+const OPEN: f32 = 224.;
+const ROW: f32 = 44.;
+const PAD: f32 = space::S2;
+
 pub const KEY: &str = "tv-sidebar";
 pub const HOME: &str = "tv-home";
+const SEARCH: &str = "tv-search";
+const REQUESTS: &str = "tv-requests";
 const SETTINGS: &str = "tv-settings";
 
-pub fn width(s: &State, cx: &Cx<State>) -> f32 {
-    if !s.tv_mode() || s.session != Session::SignedIn {
-        0.
-    } else if cx.window_width() < 900. || matches!(s.route, Route::Settings(_)) {
-        space::S8
+/// What the page leaves free for the list.
+pub fn width(s: &State) -> f32 {
+    if s.tv_mode() && s.session == Session::SignedIn {
+        CLOSED
     } else {
-        WIDE
+        0.
     }
 }
 
@@ -30,144 +41,140 @@ fn library_key(id: &str) -> String {
     format!("tv-library-{id}")
 }
 
+/// The row for the page that is open.
 pub fn active(s: &State) -> String {
-    if matches!(s.route, Route::Settings(_)) {
-        SETTINGS.into()
-    } else if let Some(id) = super::current_place(s)
-        && s.catalog.library(&id).is_some()
-    {
-        library_key(&id)
-    } else {
-        HOME.into()
+    match &s.route {
+        Route::Settings(_) => return SETTINGS.into(),
+        Route::Search => return SEARCH.into(),
+        Route::Inbox => return bar::AVATAR.into(),
+        Route::Requests | Route::MyRequests | Route::RequestList(_) | Route::Request(..) => {
+            return REQUESTS.into();
+        }
+        _ => {}
+    }
+    match super::current_place(s) {
+        Some(id) if s.catalog.library(&id).is_some() => library_key(&id),
+        _ => HOME.into(),
     }
 }
 
 struct Rail<'a> {
     theme: &'a Theme,
-    wide: bool,
+    open: bool,
     active: String,
 }
 
 impl Rail<'_> {
+    /// One row. Its words have a fixed place and the list's edge uncovers them, so nothing
+    /// shifts or shortens while the list opens.
+    fn row(&self, key: &str, name: &str, glyph: El) -> El {
+        let t = self.theme;
+        let current = key == self.active;
+        let mut row = row()
+            .key(key.to_owned())
+            .w(if self.open { OPEN } else { CLOSED } - 2. * PAD)
+            .h(ROW)
+            .items_center()
+            .clip_x()
+            .role("link")
+            .label(name.to_owned())
+            .child(
+                rune::row()
+                    .size(CLOSED - 2. * PAD, ROW)
+                    .center()
+                    .child(glyph.a11y_hidden()),
+            )
+            .child(
+                tv::ink(
+                    text(name.to_owned()),
+                    t,
+                    if current { t.fg } else { t.fg_2 },
+                )
+                .font(font::SETTING)
+                .w(OPEN - CLOSED - PAD)
+                .truncate()
+                .a11y_hidden(),
+            );
+        if current {
+            row = row.fill(t.accent_tint).current(Current::Page);
+        }
+        tv::lit(row, t)
+    }
+
     fn item(&self, key: &str, name: &str, glyph: &'static Icon) -> El {
         let t = self.theme;
-        let selected = key == self.active;
-        let ink = if selected { t.accent_text } else { t.fg_2 };
-        let mut button = row()
-            .key(key)
-            .w_full()
-            .h(size::CONTROL_XL)
-            .items_center()
-            .radius(radius::R3)
-            .role("link")
-            .label(name)
-            .focusable(true)
-            .focus_fill(t.surface_3)
-            .hover_fill(t.surface_2)
-            .press_fill(t.line_2)
-            .child(
-                row()
-                    .size(size::CONTROL_XL, size::CONTROL_XL)
-                    .center()
-                    .child(icon(glyph, 22.).color(ink).a11y_hidden()),
-            );
-        if self.wide {
-            button = button.pr(space::S2).child(
-                text(name)
-                    .font(font::SETTING)
-                    .color(if selected { t.fg } else { ink })
-                    .shrink()
-                    .truncate()
-                    .a11y_hidden(),
-            );
+        let rest = if key == self.active {
+            t.accent_text
         } else {
-            button = button.help(name);
-        }
-        if selected {
-            button = button.fill(t.accent_tint).current(Current::Page).child(
-                el().absolute(0., space::S3)
-                    .size(space::S1, space::S5)
-                    .radius(radius::FULL)
-                    .fill(t.accent)
-                    .a11y_hidden(),
-            );
-        }
-        button
+            t.fg_2
+        };
+        self.row(key, name, tv::ink(icon(glyph, 22.), t, rest))
     }
 
     fn destination(&self, key: &str, name: &str, glyph: &'static Icon, route: Route) -> El {
         self.item(key, name, glyph)
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if s.route == route {
-                    tv::resume_page(s, tx);
+                    crate::ui::tv::resume_page(s, tx);
                 } else {
                     bar::go(s, route.clone());
                 }
             })
     }
 
+    /// Who is watching. It opens what belongs to the account rather than to the library.
     fn profile(&self, s: &State) -> El {
         let t = self.theme;
         let profile = s.catalog.profile();
         let name = profile.map_or(tr("common.profile"), |p| p.name.as_str());
         let portrait = profile.map_or_else(
-            || icon(&icons::USER, 24.).color(t.fg),
+            || tv::ink(icon(&icons::USER, 22.), t, t.fg_2),
             |p| s.avatar(p).look(kit::controls::AvatarLook::Header).build(t),
         );
-        let mut button = row()
-            .key(bar::AVATAR)
-            .w_full()
-            .h(size::CONTROL_XL)
-            .items_center()
-            .radius(radius::R3)
-            .focusable(true)
-            .label(name)
-            .help(tr("header.account"))
-            .hover_fill(t.line)
-            .child(
-                row()
-                    .size(size::CONTROL_XL, size::CONTROL_XL)
-                    .center()
-                    .child(portrait.a11y_hidden()),
+        let unread = s.shell.notifications.unread;
+        let mut face = el()
+            .size(size::AVATAR, size::AVATAR)
+            .center()
+            .child(portrait);
+        if unread > 0 {
+            face = face.child(
+                el().size(10., 10.)
+                    .absolute(size::AVATAR - 11., 1.)
+                    .radius(radius::FULL)
+                    .fill(t.accent)
+                    .border(2., t.surface_1),
             );
-        if self.wide {
-            button = button
-                .pr(space::S2)
-                .child(
-                    text(name)
-                        .font(font::SETTING)
-                        .grow(1.)
-                        .shrink()
-                        .truncate()
-                        .color(t.fg),
-                )
-                .child(icon(&icons::CHEVRON_DOWN, 16.).color(t.fg_3).a11y_hidden());
         }
-        kit::overlay::menu::trigger(button, bar::PROFILE_MENU, s.menus.is(bar::PROFILE_MENU))
-            .on_press(|s: &mut State| s.menus.toggle(bar::PROFILE_MENU, &bar::profile_entries()))
+        let mut row = self.row(bar::AVATAR, name, face).role("button");
+        if unread > 0 {
+            row = row.description(trf!("header.unread", count = unread));
+        }
+        kit::overlay::menu::trigger(row, bar::PROFILE_MENU, s.menus.is(bar::PROFILE_MENU)).on_press(
+            |s: &mut State| {
+                let entries = bar::profile_entries(s);
+                s.menus.toggle(bar::PROFILE_MENU, &entries);
+            },
+        )
     }
 }
 
 pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
-    let w = width(s, cx);
+    let open = s.tv.rail;
     let nav = Rail {
         theme: t,
-        wide: w == WIDE,
+        open,
         active: active(s),
     };
-    let pad = if nav.wide { space::S3 } else { space::S2 };
-    let inset = cx.chrome_insets();
-    let top = inset.top
-        + if inset.leading > 0. {
-            size::HEADER
-        } else {
-            space::S4
-        };
     let mut list = col()
         .w_full()
-        .gap(space::S1)
-        .child(nav.profile(s))
-        .child(el().w_full().h(1.).fill(t.line).my(space::S3))
+        .gap(2.)
+        .px(PAD)
+        .py(space::S4)
+        .focus_group()
+        .focus_group_axis(FocusGroupAxis::Vertical)
+        .focus_group_wrap(false)
+        .child(nav.profile(s).mb(space::S3))
+        .child(nav.destination(SEARCH, tr("common.search"), &icons::SEARCH, Route::Search))
         .child(nav.destination(HOME, tr("common.home"), &icons::HOME, Route::Home));
 
     // Silo also represents the two personal lists as movie libraries.
@@ -196,82 +203,64 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
             Route::Library(lib.id.clone()),
         ));
     }
-    if s.catalog.library(FAVOURITES).is_some() {
+    for (id, name, glyph) in [
+        (WATCHLIST, tr("common.watchlist"), &icons::BOOKMARK),
+        (FAVOURITES, tr("common.favourites"), &icons::HEART),
+    ] {
+        if s.catalog.library(id).is_some() {
+            let route = Route::Library(id.to_owned());
+            list = list.child(nav.destination(&library_key(id), name, glyph, route));
+        }
+    }
+    if s.requests.available() {
         list = list.child(nav.destination(
-            &library_key(FAVOURITES),
-            tr("common.favourites"),
-            &icons::HEART,
-            Route::Library(FAVOURITES.into()),
+            REQUESTS,
+            tr("requests.title"),
+            &icons::REQUEST,
+            Route::Requests,
         ));
     }
-
-    let look = bar::Look::new(t, false);
-    let mut tools = if nav.wide {
-        row().justify_between()
-    } else {
-        col().gap(space::S2)
-    };
-    tools = tools.key("tv-tools").w_full().items_center().child(
-        bar::icon_button(
-            t,
-            look,
-            &icons::SEARCH,
-            tr("common.search"),
-            bar::SEARCH_OPEN,
-        )
-        .on_press(search::focus),
-    );
-    if s.catalog.library(WATCHLIST).is_some() {
-        let key = library_key(WATCHLIST);
-        let mut mark = bar::icon_button(t, look, &icons::BOOKMARK, tr("common.watchlist"), &key);
-        if key == nav.active {
-            mark = mark.current(Current::Page).fill(t.accent_tint);
-        }
-        tools = tools
-            .child(mark.on_press(|s: &mut State| bar::go(s, Route::Library(WATCHLIST.into()))));
-    }
-    tools = tools.child(bar::bell(s, t, look));
-    if s.screens.party.available() {
-        tools = tools.child(
-            bar::icon_button(t, look, &icons::USERS, tr("party.title"), "party-open")
-                .on_press(crate::ui::screens::party::open),
-        );
-    }
+    list = list.child(nav.destination(
+        SETTINGS,
+        tr("common.settings"),
+        &icons::SETTINGS,
+        Route::Settings(SettingsPane::Appearance),
+    ));
 
     col()
         .key(KEY)
-        .w(w)
+        .animated_width(if open { OPEN } else { CLOSED }, motion::SETTLE)
         .h_full()
+        .pt(cx.chrome_insets().top)
         .fill(t.surface_1)
+        .border_sides([0., 1., 0., 0.], t.line)
+        .clip_x()
         .role("navigation")
         .label(tr("header.sidebar"))
-        .pt(top)
-        .pb(space::S4)
-        .px(pad)
-        .scroll(rune::ScrollSpec::default())
-        .scroll_padding_sides([space::S2, 0., space::S2, 0.])
-        .on_key_preview(move |s: &mut State, ev, tx| {
-            if ev.key == Key::Escape
-                && matches!(&s.route, Route::Library(id) if !s.catalog.has_library_items(id))
-            {
-                return false;
-            }
-            if ev.key == Key::Escape
-                || (ev.key == Key::Right && (w != WIDE || !tx.focus_within("tv-tools")))
-            {
-                tv::resume_page(s, tx);
-                return true;
-            }
-            false
+        .on_focus_within_change(|s: &mut State, on: bool, _: &mut Tx| {
+            s.tv.rail = on;
+            s.tv.choosing = false;
         })
-        .child(list)
-        .child(el().grow(1.).min_h(space::S4).window_drag())
-        .child(nav.destination(
-            SETTINGS,
-            tr("common.settings"),
-            &icons::SETTINGS,
-            Route::Settings(SettingsPane::Appearance),
-        ))
-        .child(el().w_full().h(1.).fill(t.line).my(space::S3))
-        .child(tools.px(if nav.wide { space::S2 } else { 0. }))
+        .on_key_preview(|s: &mut State, ev, tx| match ev.key {
+            Key::Escape | Key::BrowserBack | Key::Right => {
+                crate::ui::tv::leave_sidebar(s, ev.key != Key::Right, tx);
+                true
+            }
+            Key::Up | Key::Down => {
+                s.tv.choosing = true;
+                false
+            }
+            _ => false,
+        })
+        .child(
+            col()
+                .key("tv-sidebar-scroll")
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec::default())
+                .scroll_margin(space::S6)
+                .scroll_edge_fade(space::S5)
+                .child(list),
+        )
 }

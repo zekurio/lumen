@@ -17,8 +17,8 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, ROW_GAP, Shape, Tile, columns, play_button, poster_target, settled,
-    virtual_grid,
+    COL_GAP, Lead, ListRow, ROW_GAP, Shape, Tile, cell_height, columns, play_button, poster_width,
+    settled, virtual_grid,
 };
 use crate::ui::screens::cards::mark;
 
@@ -27,9 +27,9 @@ const TOP: f32 = 4.0;
 const BOTTOM: f32 = space::S6;
 
 /// How wide a tile of `shape` should be in a window `w` points wide. Posters match Home's.
-fn target_width(shape: Shape, w: f32) -> f32 {
+fn target_width(t: &Theme, shape: Shape, w: f32) -> f32 {
     match shape {
-        Shape::Poster | Shape::Square => poster_target(w),
+        Shape::Poster | Shape::Square => poster_width(t, w),
         Shape::Still => 240.0,
     }
 }
@@ -121,13 +121,20 @@ fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> 
             .meta(item.year.map(|y| y.to_string()))
             .progress(item.progress())
             .mark(mark(item));
-        crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t)
+        let tile = crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t);
+        if t.tv {
+            // A row is as tall as its tallest tile. The remote has to know where one lies before
+            // it is built, so there every row has room for two lines of title.
+            tile.min_h(cell_height(t, shape, w))
+        } else {
+            tile
+        }
     })
 }
 
 /// Moves focus between tiles with the arrow keys, `cols` to a row, and scrolls the tile it
 /// lands on into view.
-fn arrows(s: &mut State, ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn arrows(ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if ev.mods.cmd || ev.mods.alt || ev.mods.ctrl || ev.mods.shift || ev.mods.logo {
         return false;
     }
@@ -140,10 +147,6 @@ fn arrows(s: &mut State, ids: &[Id], cols: usize, ev: &KeyEvent, tx: &mut Tx) ->
         return false;
     };
     let j = match ev.key {
-        Key::Left if s.tv_mode() && i.is_multiple_of(cols) => {
-            crate::ui::tv::focus_sidebar(s, tx);
-            return true;
-        }
         Key::Left if i > 0 => i - 1,
         Key::Right if i + 1 < n => i + 1,
         Key::Up if i >= cols => i - cols,
@@ -170,6 +173,12 @@ fn version(ids_hash: u64, extra: impl Hash) -> u64 {
     h.finish()
 }
 
+/// How many tiles make a row, and how wide each is.
+pub fn fit(t: &Theme, shape: Shape, w: f32, m: f32, end: f32) -> (usize, f32) {
+    let cols = columns((w - m - end).max(1.0), target_width(t, shape, w));
+    (cols.count, cols.tile.floor())
+}
+
 /// The grid of tiles for a window `w` points wide, with margin `m` on the left and `end` on
 /// the right. Only the rows in view are built, so a library of thousands costs what a
 /// screenful does.
@@ -182,14 +191,12 @@ pub fn grid(
     m: f32,
     end: f32,
 ) -> El {
-    let width = (w - m - end).max(1.0);
-    let cols = columns(width, target_width(shape, w));
-    let tile_w = cols.tile.floor();
+    let (n, tile_w) = fit(t, shape, w, m, end);
     let t = *t;
     let theme_fp = t.fingerprint();
     let (keys, built, nav) = (Rc::clone(&ids), Rc::clone(&ids), Rc::clone(&ids));
-    let n = cols.count;
     let grid = virtual_grid(
+        &t,
         shape,
         tile_w,
         ids.len(),
@@ -206,12 +213,18 @@ pub fn grid(
     .virtual_overscan(1.0, 0.5)
     .virtual_fill(VirtualFill::Budgeted)
     .virtual_rows_version(version(ids_hash, (n, tile_w.to_bits())))
-    .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(s, &nav, n, ev, tx));
+    .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+        if s.tv_mode() {
+            super::tv::arrows(s, ev, tx)
+        } else {
+            arrows(&nav, n, ev, tx)
+        }
+    });
     col()
         .w_full()
         .pl(m)
         .pr(end)
-        .pt(TOP)
+        .pt(if t.tv { super::tv::TOP } else { TOP })
         .pb(BOTTOM)
         .child(grid)
         // Rune repaints a page on every scrolled frame from the moment a grid drops a row,
@@ -273,7 +286,7 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
         .virtual_overscan(1.0, 0.5)
         .virtual_fill(VirtualFill::Budgeted)
         .virtual_rows_version(version(ids_hash, "list"))
-        .on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(s, &nav, 1, ev, tx));
+        .on_key(move |_: &mut State, ev: &KeyEvent, tx: &mut Tx| arrows(&nav, 1, ev, tx));
     col()
         .w_full()
         .pl((m - space::S3).max(0.0))
@@ -285,6 +298,11 @@ pub fn list(t: &Theme, ids: Rc<Vec<Id>>, ids_hash: u64, m: f32, end: f32) -> El 
 
 /// A plain message in the page: a heading, a line under it and an optional button.
 fn message(t: &Theme, key: &str, heading: String, body: String, action: Option<El>) -> El {
+    let (large, small) = if t.tv {
+        (font::HEAD_L, font::BODY_L)
+    } else {
+        (font::HEAD_M, font::BODY)
+    };
     let mut block = col()
         .key(key.to_owned())
         .max_w(520.0)
@@ -292,7 +310,7 @@ fn message(t: &Theme, key: &str, heading: String, body: String, action: Option<E
         .items_center()
         .child(
             text(heading)
-                .font(font::HEAD_M)
+                .font(large)
                 .color(t.fg)
                 .wrap()
                 .align(rune::Align::Center)
@@ -300,7 +318,7 @@ fn message(t: &Theme, key: &str, heading: String, body: String, action: Option<E
         )
         .child(
             text(body)
-                .font(font::BODY)
+                .font(small)
                 .color(t.fg_2)
                 .wrap()
                 .align(rune::Align::Center),
@@ -309,9 +327,10 @@ fn message(t: &Theme, key: &str, heading: String, body: String, action: Option<E
         block = block.child(action.mt(space::S3));
     }
     col()
+        .key("library-message")
         .w_full()
         .items_center()
-        .pt(space::S7)
+        .pt(if t.tv { 120. } else { space::S7 })
         .pb(space::S7)
         .child(block)
 }
@@ -339,6 +358,9 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
         .on_press(|s: &mut State, tx: &mut Tx| {
             edit(s, Kept::clear);
             tx.scroll_to_y(SCROLL, 0.0);
+            if s.tv_mode() {
+                super::enter(s, None, tx);
+            }
         });
     message(
         t,
@@ -348,16 +370,22 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
             library = name,
             filters = and_list(&names),
         ),
-        tr("library.no_match_help").to_owned(),
+        if t.tv {
+            tr("library.no_match_help_tv")
+        } else {
+            tr("library.no_match_help")
+        }
+        .to_owned(),
         Some(clear),
     )
     .px(m)
 }
 
 /// A library that holds nothing yet.
-pub fn empty_library(t: &Theme, library: &crate::model::Library, m: f32) -> El {
+pub fn empty_library(t: &Theme, library: &crate::model::Library, action: Option<El>, m: f32) -> El {
     let help = match library.id.as_str() {
         crate::backend::WATCHLIST => tr("library.watchlist_help"),
+        crate::backend::FAVOURITES if t.tv => tr("library.favourites_help_tv"),
         crate::backend::FAVOURITES => tr("library.favourites_help"),
         _ => tr("library.empty_help"),
     };
@@ -366,7 +394,7 @@ pub fn empty_library(t: &Theme, library: &crate::model::Library, m: f32) -> El {
         "library-empty",
         trf!("library.empty", library = library.name),
         help.to_owned(),
-        None,
+        action,
     )
     .px(m)
 }
@@ -381,7 +409,12 @@ pub fn unknown(t: &Theme, m: f32) -> El {
         t,
         "library-unknown",
         tr("library.gone").to_owned(),
-        tr("library.gone_help").to_owned(),
+        if t.tv {
+            tr("library.gone_help_tv")
+        } else {
+            tr("library.gone_help")
+        }
+        .to_owned(),
         Some(home),
     )
     .px(m)
