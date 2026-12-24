@@ -14,7 +14,7 @@ use crate::model::{
 };
 use crate::theme::{
     Theme,
-    tok::{radius, space},
+    tok::{radius, size, space},
 };
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu, Open, menu};
 use crate::ui::kit::tile::{Shape, Shelf, poster_width};
@@ -28,7 +28,7 @@ use crate::ui::{art, font, icons, shell};
 const FILM_H: f32 = 480.;
 const SERIES_H: f32 = 392.;
 /// The words sit this far above the hero's bottom edge.
-const COPY_BOTTOM: f32 = space::S4;
+const COPY_BOTTOM: f32 = space::S5;
 /// A synopsis wider than this is hard to read across a room.
 const WORDS_W: f32 = 640.;
 
@@ -94,7 +94,7 @@ pub(super) fn first_screen(
     memo("detail-hero", version, || {
         let page = t;
         let t = &t.hero();
-        let m = shell::margin(width);
+        let m = t.margin(width);
         let room = width - 2. * m;
         let fit = hero::title_fit(&item.title, width, room);
         let mut copy = col()
@@ -166,7 +166,7 @@ fn buttons(s: &State, t: &Theme, target: &Target) -> El {
         .key(ACTIONS)
         .items_center()
         // The ring of one button must not reach the next.
-        .gap(space::S4)
+        .gap(tv::BUTTONS)
         .child(actions::play(s, t, target, false))
         .child(watchlist);
     if has_details(s, item) {
@@ -238,7 +238,7 @@ fn picker(s: &State, series: &Item) -> Picker {
         return Picker::None;
     }
     // The page is always this wide on a television.
-    let room = 1024. - space::S8 - 2. * shell::margin(1024. - space::S8);
+    let room = 1024. - shell::sidebar::CLOSED - 2. * size::MARGIN_TV;
     let tabs: f32 = seasons
         .iter()
         .map(|x| tab_width(&season_name(x)) + space::S2)
@@ -740,7 +740,7 @@ const BIO_SHOWN: usize = 260;
 
 /// Who it is and what they are in, all on one screen. A long biography opens in a sheet.
 pub(super) fn person(s: &State, t: &Theme, width: f32, id: &str) -> El {
-    let m = shell::margin(width);
+    let m = t.margin(width);
     let mut page = col().key("person").w_full().pb(space::S3);
     let Some(p) = s.online.people.get(id) else {
         return page;
@@ -785,10 +785,10 @@ pub(super) fn person(s: &State, t: &Theme, width: f32, id: &str) -> El {
     let mut head = row()
         .w_full()
         .px(m)
-        .pt(space::S5)
-        .pb(space::S4)
+        .pt(tv::TOP)
+        .pb(space::S6)
         .items_center()
-        .gap(space::S5);
+        .gap(space::S6);
     if let Some(photo) = p.photo.as_ref().and_then(|photo| s.image(photo)?.pixels()) {
         let w = (PORTRAIT_H / 1.4).round();
         head = head.child(
@@ -807,7 +807,7 @@ pub(super) fn person(s: &State, t: &Theme, width: f32, id: &str) -> El {
     if titles.is_empty() {
         return page;
     }
-    let lane = super::related::lane(width, poster_width(t, width));
+    let lane = super::related::lane(t, width, poster_width(t, width));
     page.child(
         Shelf::new(TITLES, tr("detail.in_library"))
             .size(lane.tile, Shape::Poster.height(lane.tile))

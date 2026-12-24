@@ -67,7 +67,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>, media: Media, id: i64) -> 
     };
     let w = shell::content_width(s, cx);
     let height = cx.window_height();
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let rev = (
         t.fingerprint(),
         s.requests.seq(),
@@ -98,7 +98,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>, media: Media, id: i64) -> 
     let mut body = col()
         .key("request-page")
         .w_full()
-        .gap(if t.tv { space::S5 } else { space::S6 })
+        .gap(space::S6)
         .pb(space::S7)
         .child(hero)
         .children(state(s, t, &subject, w, now))
@@ -155,7 +155,7 @@ fn hero(
     height: f32,
     rev: impl std::hash::Hash,
 ) -> (El, f32) {
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let room = (w - 2. * m).min(TITLE_MAX);
     let fit = title_fit(&subject.card.title, w, room);
     let title_h = fit.style.line_height * fit.lines as f32;
@@ -290,7 +290,7 @@ fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
     let (media, id) = (title.media, title.tmdb_id);
     let mut line = row()
         .key("request-page-actions")
-        .gap(space::S3)
+        .gap(if t.tv { tv::BUTTONS } else { space::S3 })
         .items_center()
         .flex_wrap();
     line = line.children(subject.primary.as_ref().map(|p| primary(t, p, media, id)));
@@ -480,7 +480,7 @@ fn state(s: &State, t: &Theme, subject: &Subject, w: f32, now: OffsetDateTime) -
             on(own.and_then(|r| r.completed_at)),
         ),
     ];
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let across = (w - 2. * m).min(TEXT_MAX);
     let track = request::steps(
         t,
@@ -550,7 +550,7 @@ fn parts(own: &MediaRequest) -> Option<String> {
 
 /// The synopsis and the credits. A television has the synopsis in the hero.
 fn about(t: &Theme, subject: &Subject, w: f32) -> Option<El> {
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let mut words = col().gap(space::S2).max_w(TEXT_MAX).w_full();
     let mut any = false;
     if !t.tv {

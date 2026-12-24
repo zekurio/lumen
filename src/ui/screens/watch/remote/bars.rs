@@ -320,7 +320,7 @@ fn buttons(t: &Theme, p: &Playback, w: f32) -> El {
     let mut row = row()
         .key("controls-row")
         .w(w)
-        .gap(space::S2)
+        .gap(space::S3)
         .items_center()
         .focus_group()
         .focus_group_axis(rune::FocusGroupAxis::Horizontal)

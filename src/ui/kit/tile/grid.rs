@@ -11,6 +11,10 @@ use crate::theme::{Theme, tok::space};
 pub const COL_GAP: f32 = space::S4;
 /// The gap between rows. Captions sit under the posters, so rows stand further apart.
 pub const ROW_GAP: f32 = space::S4;
+/// [`ROW_GAP`], or more on a television, where a tile grows and has a ring around it.
+pub fn row_gap(t: &Theme) -> f32 {
+    if t.tv { space::S5 } else { ROW_GAP }
+}
 /// A poster's width where nothing sets one.
 pub const POSTER_W: f32 = 164.;
 
@@ -143,7 +147,7 @@ pub fn virtual_grid<S: 'static>(
     let cell = (tile_w, cell_height(t, shape, tile_w));
     col()
         .w_full()
-        .gaps(ROW_GAP, COL_GAP)
+        .gaps(row_gap(t), COL_GAP)
         .role("grid")
         .virtual_grid(count, cell, key, build)
 }

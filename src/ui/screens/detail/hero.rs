@@ -122,7 +122,7 @@ pub fn hero(
     catalog_seq: u64,
 ) -> (El, f32) {
     let item = target.item;
-    let m = shell::margin(width);
+    let m = t.margin(width);
     let room = (width - 2.0 * m).min(TITLE_MAX_W);
     let fit = title_fit(&item.title, width, room);
     let compact = width < size::COMPACT_BELOW;
@@ -265,7 +265,7 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
     let mut strip = row()
         .w_full()
         .h(space::S8)
-        .px(shell::margin(width))
+        .px(t.margin(width))
         .items_center()
         .gap(space::S4)
         .child(kit::focus_ring(identity, t));

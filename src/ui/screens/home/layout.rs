@@ -8,7 +8,6 @@ use crate::theme::{
 };
 use crate::ui::font;
 use crate::ui::kit::tile::{Lane, poster_width};
-use crate::ui::shell;
 
 /// Everything on Home that changes with the window.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,11 +45,14 @@ const TITLES_SHORT: &[TextStyle] = &[font::DISPLAY_L, font::DISPLAY_M, font::DIS
 
 impl Metrics {
     pub fn on(t: &Theme, width: f32, height: f32) -> Self {
-        let m = Self::sized(width, height, poster_width(t, width));
+        let m = Self::sized(width, height, t.margin(width), poster_width(t, width));
         if t.tv {
             // A hero that leaves the first shelf's artwork in view shows that there is more.
+            // Its captions are above the bottom edge as well.
             Metrics {
-                hero_h: (height * 0.5).floor(),
+                hero_h: (height * 0.43).floor(),
+                titles: TITLES_SHORT,
+                section_gap: space::S6,
                 ..m
             }
         } else {
@@ -60,13 +62,13 @@ impl Metrics {
 
     #[cfg(test)]
     fn new(width: f32, height: f32) -> Self {
-        Self::sized(width, height, crate::ui::kit::tile::poster_target(width))
+        let target = crate::ui::kit::tile::poster_target(width);
+        Self::sized(width, height, size::margin(width), target)
     }
 
-    fn sized(width: f32, height: f32, target: f32) -> Self {
+    fn sized(width: f32, height: f32, margin: f32, target: f32) -> Self {
         let compact = width < size::COMPACT_BELOW;
         let short = height < 540.;
-        let margin = shell::margin(width);
         let gap = if compact { space::S3 } else { space::S4 };
         // A 16:9 still is about as wide as two posters and their gutter, and exactly
         // that when the posters are even in number. All lanes share both edges.

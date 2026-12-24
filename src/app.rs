@@ -406,6 +406,21 @@ impl State {
         }
     }
 
+    /// Opens one of the places a television's sidebar leads to. They are not steps after one
+    /// another: from each of them Back leads to Home, which has no row of its own.
+    pub fn go_section(&mut self, route: Route) {
+        // Settings are a short visit, after which the page that was open is wanted again.
+        let visit = matches!(route, Route::Settings(_));
+        let home = route == Route::Home;
+        self.go(route);
+        if !visit {
+            self.history.clear();
+            if !home {
+                self.history.push(Route::Home);
+            }
+        }
+    }
+
     /// Returns to the page before this one. False when there is none.
     pub fn back(&mut self) -> bool {
         self.menus.close();

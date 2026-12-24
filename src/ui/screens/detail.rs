@@ -143,7 +143,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     };
     let width = shell::content_width(s, cx);
     let height = cx.window_height();
-    let m = shell::margin(width);
+    let m = t.margin(width);
     let theme_fp = t.fingerprint();
     let catalog_seq = s.catalog.change_seq();
 
@@ -164,12 +164,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         below.push("detail-sec-similar");
     }
     let ep_paging = if target.item.kind == Kind::Series {
-        episodes::paging(s, &target, cx)
+        episodes::paging(s, t, &target, cx)
     } else {
         (false, false)
     };
-    let people_paging = related::people_paging(s, target.item, cx);
-    let similar_paging = related::similar_paging(s, target.item, cx);
+    let people_paging = related::people_paging(s, t, target.item, cx);
+    let similar_paging = related::similar_paging(s, t, target.item, cx);
 
     let mut body = col().key("detail").w_full().child(hero);
     if !t.tv {

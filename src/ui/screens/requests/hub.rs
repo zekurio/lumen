@@ -39,9 +39,16 @@ pub(super) fn head(s: &State, t: &Theme, w: f32, tab: Tab) -> El {
     let mut head = row()
         .key("requests-head")
         .w_full()
-        .px(shell::margin(w))
-        .pt(space::S5)
-        .pb(if tab == Tab::Mine {
+        .px(t.margin(w))
+        .pt(if t.tv { kit::tv::TOP } else { space::S5 })
+        .min_h(if t.tv {
+            kit::tv::TOP + kit::tv::HEAD
+        } else {
+            0.
+        })
+        .pb(if t.tv {
+            kit::tv::BELOW
+        } else if tab == Tab::Mine {
             space::S5
         } else {
             space::S4
@@ -54,7 +61,7 @@ pub(super) fn head(s: &State, t: &Theme, w: f32, tab: Tab) -> El {
             } else {
                 tr("requests.title")
             })
-            .font(font::DISPLAY_S)
+            .font(if t.tv { font::PANE } else { font::DISPLAY_S })
             .color(t.fg)
             .role("heading"),
         );
@@ -94,15 +101,32 @@ pub(super) fn head(s: &State, t: &Theme, w: f32, tab: Tab) -> El {
         .build(t)
         .key(FIND)
         .on_press(shell::focus_search);
-    // Beside the name on a television, so that Down leads to the first posters of a row.
-    if t.tv {
-        head.child(crate::ui::tv::top(row().child(find)))
-    } else {
-        head.child(spacer()).child(find)
-    }
+    let find = crate::ui::tv::corner(find, |s, tx| {
+        let tile = first_tile(s);
+        let any = tile.is_some();
+        if let Some(tile) = tile {
+            tx.focus(tile, true);
+        }
+        any
+    });
+    head.child(spacer())
+        .child(crate::ui::tv::top(row().child(find)))
 }
 
-/// What the account asked for, in the order of its own page.
+/// The first tile of the page.
+fn first_tile(s: &State) -> Option<String> {
+    if !own(s).is_empty() {
+        return Some("requests-own-0".to_owned());
+    }
+    let mut keys = s
+        .requests
+        .rows()
+        .iter()
+        .map(|row| format!("requests-row:{}", row.key));
+    keys.find(|key| tiles(s, key) > 0)
+        .map(|key| format!("{key}-0"))
+}
+
 /// How many tiles the shelf keyed `key` has.
 pub fn tiles(s: &State, key: &str) -> usize {
     if key == "requests-own" {
@@ -116,6 +140,7 @@ pub fn tiles(s: &State, key: &str) -> usize {
     }
 }
 
+/// What the account asked for, in the order of its own page.
 pub(super) fn own(s: &State) -> Vec<&MediaRequest> {
     requests::groups(s)
         .into_iter()
@@ -135,7 +160,7 @@ impl Sizes {
     fn new(t: &Theme, width: f32) -> Self {
         let compact = width < size::COMPACT_BELOW;
         let gap = if compact { space::S3 } else { space::S4 };
-        let inner = width - 2. * shell::margin(width);
+        let inner = width - 2. * t.margin(width);
         Sizes {
             width,
             compact,
@@ -245,7 +270,7 @@ fn shelves(s: &State, t: &Theme, sizes: Sizes, slots: Vec<Slot>) -> El {
     let slots = Rc::new(slots);
     let (keys, built) = (Rc::clone(&slots), Rc::clone(&slots));
     let t = *t;
-    let gap = if t.tv { space::S5 } else { space::S6 };
+    let gap = space::S6;
     let height = Shape::Poster.height(sizes.posters.tile) + 140. + gap;
     col()
         .key("requests-shelves")
@@ -264,8 +289,8 @@ fn shelves(s: &State, t: &Theme, sizes: Sizes, slots: Vec<Slot>) -> El {
                 let Some(slot) = built.get(i) else {
                     return el();
                 };
-                memo(slot.key.clone(), (rev, slot.paging, turns), || {
-                    shelf(s, &t, sizes, slot).unwrap_or_else(el)
+                memo(slot.key.clone(), (rev, slot.paging, turns, i == 0), || {
+                    shelf(s, &t, sizes, slot, i == 0).unwrap_or_else(el)
                 })
                 .mt(if i == 0 { 0. } else { gap })
             },
@@ -275,13 +300,18 @@ fn shelves(s: &State, t: &Theme, sizes: Sizes, slots: Vec<Slot>) -> El {
         .virtual_rows_version(version.finish())
 }
 
-fn shelf(s: &State, t: &Theme, sizes: Sizes, slot: &Slot) -> Option<El> {
+fn shelf(s: &State, t: &Theme, sizes: Sizes, slot: &Slot, first: bool) -> Option<El> {
     let key = slot.key.as_str();
     let shelf = |title: &str, lane: Lane, height: f32| {
-        Shelf::new(key, title)
+        let shelf = Shelf::new(key, title)
             .compact(sizes.compact)
             .paging(slot.paging)
-            .size(lane.tile, height)
+            .size(lane.tile, height);
+        if first {
+            shelf.above(|_, tx| tx.focus(FIND, true))
+        } else {
+            shelf
+        }
     };
     let posters = sizes.posters;
     let Some(row) = &slot.row else {

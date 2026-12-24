@@ -69,7 +69,7 @@ pub(super) fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u3
         ))
         .child(
             text(library_name.to_owned())
-                .font(font::DISPLAY_S)
+                .font(if t.tv { font::PANE } else { font::DISPLAY_S })
                 .shrink()
                 .min_w(0.)
                 .truncate()
@@ -258,7 +258,7 @@ fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
 /// The whole bar, with a second row for filters in narrower windows.
 pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, cx: &Cx<State>) -> El {
     let w = shell::content_width(s, cx);
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let name = title(t, &library.name, &library.kind, count);
     if w >= ONE_LINE_FROM {
         return row()

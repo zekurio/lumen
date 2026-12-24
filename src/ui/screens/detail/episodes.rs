@@ -50,13 +50,13 @@ pub(super) fn state<'a>(s: &'a State, id: &str) -> Option<Result<(), &'a str>> {
 }
 
 /// The row of episodes in a window `width` points wide.
-fn lane(width: f32) -> Lane {
+fn lane(t: &Theme, width: f32) -> Lane {
     let gap = if width < size::COMPACT_BELOW {
         space::S3
     } else {
         space::S4
     };
-    let room = width - 2. * crate::ui::shell::margin(width);
+    let room = width - 2. * t.margin(width);
     // Never a single one, however narrow the window.
     let target = 296_f32.min((room - gap) / 2.);
     Lane::fill(room, target, gap)
@@ -70,7 +70,7 @@ fn card_height(t: &Theme, h: f32) -> f32 {
     h + space::S2 + 21. + space::S1 + 3. * font::BODY.line_height
 }
 
-pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
+pub fn paging(s: &State, t: &Theme, target: &Target, cx: &Cx<State>) -> (bool, bool) {
     let Some(season) = target.season else {
         return (false, false);
     };
@@ -81,7 +81,7 @@ pub fn paging(s: &State, target: &Target, cx: &Cx<State>) -> (bool, bool) {
     let Some(first) = episodes.first() else {
         return (false, false);
     };
-    let w = lane(crate::ui::shell::content_width(s, cx)).tile;
+    let w = lane(t, crate::ui::shell::content_width(s, cx)).tile;
     Shelf::directions(s, cx, &key(&first.id), episodes.len(), w)
 }
 
@@ -94,7 +94,7 @@ pub fn section(
     theme_fp: u64,
     catalog_seq: u64,
 ) -> El {
-    let m = crate::ui::shell::margin(width);
+    let m = t.margin(width);
     let compact = width < size::COMPACT_BELOW;
     let series = target.item;
     let Some(season) = target.season else {
@@ -129,7 +129,7 @@ pub fn section(
         Some(Err(_)) => 2,
     };
     let load_err = load.and_then(Result::err).unwrap_or("");
-    let lane = lane(width);
+    let lane = lane(t, width);
     let Lane { tile: w, gap } = lane;
     let h = Shape::Still.height(w);
 
@@ -166,11 +166,7 @@ pub fn section(
             let picker = picker(s, t, target, season, &tally, load.is_some(), width - 2. * m);
             shelf = shelf.compact(compact).controls(picker);
         }
-        let out =
-            col()
-                .key("detail-episodes")
-                .w_full()
-                .mt(if t.tv { space::S4 } else { space::S5 });
+        let out = col().key("detail-episodes").w_full().mt(space::S5);
         if let Some(state) = load {
             if state.is_ok() {
                 let placeholders = (0..lane.count(width - 2. * m)).map(|_| {

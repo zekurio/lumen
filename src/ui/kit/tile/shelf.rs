@@ -141,8 +141,14 @@ impl Shelf {
     }
 
     pub fn build(self, t: &Theme) -> El {
-        let margin = size::page_margin(self.compact);
-        let (gap, head_gap, head_font) = if self.compact {
+        let margin = if t.tv {
+            size::MARGIN_TV
+        } else {
+            size::page_margin(self.compact)
+        };
+        let (gap, head_gap, head_font) = if t.tv {
+            (space::S4, space::S4, font::HEAD_L)
+        } else if self.compact {
             (space::S3, space::S2, font::HEAD_M)
         } else {
             (space::S4, space::S3, font::HEAD_L)
@@ -215,6 +221,9 @@ impl Shelf {
             .gap(gap)
             .items_start()
             .padding(bleed)
+            // On a television the row runs on to the edge of the screen, where the next tile shows
+            // that there is more. Its last tile still keeps to the margin.
+            .pr(if t.tv { margin } else { bleed })
             .focus_group()
             .focus_group_axis(rune::FocusGroupAxis::Horizontal)
             .focus_group_wrap(false)
@@ -253,7 +262,13 @@ impl Shelf {
             .key(self.key)
             .w_full()
             .child(head.mb((head_gap - bleed).max(0.)))
-            .child(col().w_full().px(margin - bleed).child(strip))
+            .child(
+                col()
+                    .w_full()
+                    .pl(margin - bleed)
+                    .pr(if t.tv { 0. } else { margin - bleed })
+                    .child(strip),
+            )
     }
 }
 

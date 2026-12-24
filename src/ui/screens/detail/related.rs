@@ -173,13 +173,13 @@ pub(in crate::ui) fn portrait(
 }
 
 /// A shelf of tiles about `target` points wide.
-pub(super) fn lane(win_w: f32, target: f32) -> Lane {
+pub(super) fn lane(t: &Theme, win_w: f32, target: f32) -> Lane {
     let gap = if win_w < size::COMPACT_BELOW {
         space::S3
     } else {
         space::S4
     };
-    Lane::fill(win_w - 2. * shell::margin(win_w), target, gap)
+    Lane::fill(win_w - 2. * t.margin(win_w), target, gap)
 }
 
 pub(super) fn has_people(item: &Item) -> bool {
@@ -187,12 +187,12 @@ pub(super) fn has_people(item: &Item) -> bool {
         || item.crew.iter().any(|p| !p.name.trim().is_empty())
 }
 
-pub(super) fn people_paging(s: &State, item: &Item, cx: &Cx<State>) -> (bool, bool) {
+pub(super) fn people_paging(s: &State, t: &Theme, item: &Item, cx: &Cx<State>) -> (bool, bool) {
     if !has_people(item) {
         return (false, false);
     }
     let count = item.cast.len() + item.crew.len();
-    let tile_w = lane(shell::content_width(s, cx), PORTRAIT_W).tile;
+    let tile_w = lane(t, shell::content_width(s, cx), PORTRAIT_W).tile;
     Shelf::directions(s, cx, "detail-person-0", count, tile_w)
 }
 
@@ -203,20 +203,23 @@ pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
         .is_some_and(|ids| ids.iter().any(|id| s.catalog.item(id).is_some()))
 }
 
-pub(super) fn similar_paging(s: &State, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
+pub(super) fn similar_paging(s: &State, t: &Theme, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
     let count = s.online.similar.get(&subject.id).map_or(0, Vec::len);
     if count == 0 {
         return (false, false);
     }
     // A television has no arrows to page with.
     let win_w = shell::content_width(s, cx);
-    let tile_w = lane(win_w, poster_target(win_w)).tile;
+    let tile_w = lane(t, win_w, poster_target(win_w)).tile;
     Shelf::directions(s, cx, "detail-similar-0", count, tile_w)
 }
 
 /// The virtual list names its rows itself, so a shelf that is to keep its key is not one.
-fn section(shelf: El) -> El {
-    col().w_full().mt(space::S5).child(shelf)
+fn section(t: &Theme, shelf: El) -> El {
+    col()
+        .w_full()
+        .mt(if t.tv { space::S6 } else { space::S5 })
+        .child(shelf)
 }
 
 /// A shelf of the page. From the `first` of them, Up leads back to Play on a television.
@@ -258,7 +261,7 @@ pub(super) fn people(
             (_, true) => tr("detail.cast"),
             _ => tr("detail.cast_crew"),
         };
-        let lane = lane(win_w, PORTRAIT_W);
+        let lane = lane(t, win_w, PORTRAIT_W);
         let h = (lane.tile * 1.4).round();
         let shelf =
             shelf("detail-people", heading, item.kind != Kind::Series)
@@ -268,7 +271,7 @@ pub(super) fn people(
                 .tiles(people.iter().enumerate().map(|(i, p)| {
                     portrait(s, t, p, (lane.width(i), h), format!("detail-person-{i}"))
                 }));
-        section(shelf.build(t))
+        section(t, shelf.build(t))
     }))
 }
 
@@ -300,7 +303,7 @@ pub(super) fn similar(
         if items.is_empty() {
             return el();
         }
-        let lane = lane(win_w, poster_width(t, win_w));
+        let lane = lane(t, win_w, poster_width(t, win_w));
         let first = subject.kind != Kind::Series && !has_people(subject);
         let shelf = shelf("detail-similar", tr("detail.similar"), first)
             .compact(win_w < size::COMPACT_BELOW)
@@ -309,7 +312,7 @@ pub(super) fn similar(
             .tiles(items.into_iter().enumerate().map(|(i, item)| {
                 cards::poster(s, item, t, (lane, i), &format!("detail-similar-{i}"))
             }));
-        section(shelf.build(t))
+        section(t, shelf.build(t))
     }))
 }
 
@@ -347,7 +350,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
     let mut body = col()
         .key("person")
         .w_full()
-        .padding(shell::margin(win))
+        .padding(t.margin(win))
         .gap(space::S5);
     if let Some(p) = s.online.people.get(id) {
         let mut bio = col()
@@ -388,7 +391,7 @@ pub fn person(s: &State, t: &Theme, cx: &mut Cx<State>, id: &str) -> El {
             );
         }
         body = body.child(top.child(bio));
-        let lane = lane(win, poster_width(t, win));
+        let lane = lane(t, win, poster_width(t, win));
         let titles = p.titles.iter().filter_map(|id| s.catalog.item(id));
         if !p.titles.is_empty() {
             body = body

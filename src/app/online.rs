@@ -849,6 +849,14 @@ mod tests {
             };
             s.online.requests.insert(current(&s).unwrap(), load);
             let mut rt = television(s);
+            // The request pages read again as they open. Nobody answers there either.
+            for _ in 0..500 {
+                if focus(&rt) == "page-retry" {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                rt.frame(0.1);
+            }
             assert_eq!(focus(&rt), "page-retry");
             rt.key(rune::Key::Enter.into());
             rt.frame(0.1);
@@ -875,8 +883,7 @@ mod tests {
         let mut rt = television(s);
         press(&mut rt, Key::Left);
         press(&mut rt, Key::Down);
-        press(&mut rt, Key::Down);
-        assert_eq!(focus(&rt), "tv-library-films");
+        assert_eq!(focus(&rt), "tv-movies");
         press(&mut rt, Key::Enter);
         assert_eq!(rt.state.route, films);
         assert_eq!(page_state(&rt.state), Some(Ok(())));

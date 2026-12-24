@@ -63,7 +63,9 @@ Turn on **Settings → Appearance → TV mode** or press **F9**. Lumen remembers
 | Delete a character | Backspace | X |
 | Toggle full screen | F11 | Select / View |
 
-Move left from the first card in a row to reach the sidebar, which opens over the page. Press right to return to the same card. From top to bottom it has your profile, Search, Home, your libraries, Watchlist, Favourites, Requests and Settings. Your profile leads to notifications, Watch Party, switching profiles and signing out.
+Move left from the first card in a row to reach the sidebar, which opens over the page. Press right to return to the same card. From top to bottom it has your profile, Search, Movies, Shows, Favourites and Requests, with Settings at the bottom. Your profile leads to notifications, your watchlist, Watch Party, switching profiles and signing out.
+
+Press **Esc** or **B** to get from any of these pages back to Home. Settings return to the page you came from. If the server has more libraries than the sidebar shows, open **Libraries** at the top of a library to choose another one.
 
 In a library, move up from the first row to reach **Sort and filter**. Sorted by title, a long library has its letters along the right edge. Move right from the last column and up or down to jump. On a title’s page, **Details** opens the full synopsis, the credits and the media information. A title you can request has it too, with the synopsis.
 

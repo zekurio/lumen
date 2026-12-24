@@ -6,9 +6,12 @@ use time::OffsetDateTime;
 
 use crate::app::State;
 use crate::i18n::tr;
-use crate::theme::{Theme, tok::space};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
 use crate::ui::kit::{
-    Button, brand,
+    self, Button, brand,
     controls::kbd::is_context_menu_shortcut,
     overlay::{Entry, Item, Menu},
     tv::{ink, lit},
@@ -148,8 +151,8 @@ fn line(s: &State, t: &Theme, entry: &lumen_silo::Notification, now: OffsetDateT
     lit(
         row()
             .w_full()
-            .px(space::S3)
-            .py(space::S2)
+            .px(space::S4)
+            .py(space::S3)
             .gap(space::S4)
             .items_center()
             .role(if target(s, entry).is_some() {
@@ -191,16 +194,10 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let unread = n.unread > 0 || entries.iter().any(|e| e.read_at.is_none());
     let mut head = row()
         .w_full()
-        .min_h(48.)
+        .min_h(kit::tv::HEAD)
         .gap(space::S4)
         .items_center()
-        .child(
-            text(tr("common.notifications"))
-                .font(font::PANE)
-                .color(t.fg)
-                .grow(1.)
-                .role("heading"),
-        );
+        .child(kit::tv::page_title(t, tr("common.notifications")).grow(1.));
     if n.loading && !entries.is_empty() {
         head = head.child(brand::loader(t, cx, 20.).a11y_hidden());
     }
@@ -214,9 +211,10 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     }
     let mut body = col()
         .w_full()
-        .px(space::S6)
-        .py(space::S6)
-        .gap(space::S5)
+        .px(size::MARGIN_TV)
+        .pt(kit::tv::TOP)
+        .pb(space::S7)
+        .gap(kit::tv::BELOW)
         .child(tv::top(head))
         .on_mount(|s: &mut State, _: &mut Tx| load(s));
     if let Some(error) = &n.error {
@@ -236,7 +234,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             })
         });
         // Lines hold their words further in, so they start before the title does.
-        body = body.child(col().gap(2.).mx(-space::S3).children(lines));
+        body = body.child(col().gap(kit::tv::LINES).mx(-space::S4).children(lines));
     } else {
         let words = if n.loading {
             tr("inbox.checking")

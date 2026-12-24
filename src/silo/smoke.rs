@@ -692,7 +692,7 @@ fn browser_playback() {
         window
             .elements()
             .iter()
-            .any(|e| e.focused && e.key.as_deref() == Some("tv-home"))
+            .any(|e| e.focused && e.key.as_deref() == Some("tv-search"))
     );
     window.key(rune::Key::Down.into());
     window.frame(0.2);

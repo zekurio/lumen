@@ -16,12 +16,32 @@ use crate::ui::kit::overlay::{Lens, menu};
 use crate::ui::{font, icons, kit};
 
 /// How wide a sheet is.
-pub const SHEET: f32 = 400.;
+pub const SHEET: f32 = 420.;
 /// How wide a sheet of text is.
-const READER: f32 = 600.;
+const READER: f32 = 640.;
 /// How tall a line is, and one with a second row of words.
-pub const LINE: f32 = 48.;
-pub const LINE_TALL: f32 = 64.;
+pub const LINE: f32 = 52.;
+pub const LINE_TALL: f32 = 68.;
+
+/// Every page starts this far below the top edge, with its name in a row [`HEAD`] tall and its
+/// content [`BELOW`] that. The sidebar's first row is level with the name.
+pub const TOP: f32 = space::S6;
+pub const HEAD: f32 = 48.;
+pub const BELOW: f32 = space::S5;
+/// Between buttons beside each other. The ring of one must not reach the next.
+pub const BUTTONS: f32 = 20.;
+/// From the edge of a sheet to its lines, which hold their words another [`space::S4`] in.
+pub const SHEET_PAD: f32 = space::S5;
+/// Between two lines, so that the lit one stands by itself.
+pub const LINES: f32 = space::S1;
+
+/// The name of a page.
+pub fn page_title(t: &Theme, words: &str) -> El {
+    text(words.to_owned())
+        .font(font::PANE)
+        .color(t.fg)
+        .role("heading")
+}
 
 /// Turns a pressable row to the opposite colours while the remote or the pointer is on it. Give
 /// its words and icons their colour with [`ink`].
@@ -260,7 +280,7 @@ pub fn list(key: &str) -> El {
     col()
         .key(key.to_owned())
         .w_full()
-        .gap(2.)
+        .gap(LINES)
         .focus_group()
         .focus_group_axis(FocusGroupAxis::Vertical)
         .focus_group_wrap(false)
@@ -378,8 +398,8 @@ fn panel<S: 'static>(
 ) -> El {
     let mut head = col()
         .w_full()
-        .px(space::S5 + space::S2)
-        .pt(space::S6)
+        .px(SHEET_PAD + space::S4)
+        .pt(space::S6 + space::S2)
         .pb(space::S4)
         .gap(space::S1)
         .child(
@@ -411,8 +431,8 @@ fn panel<S: 'static>(
             col()
                 .key(format!("{}-text", sheet.key))
                 .w_full()
-                .px(space::S4)
-                .pb(space::S6)
+                .px(SHEET_PAD)
+                .pb(space::S7)
                 .child(content),
         );
     if reads {

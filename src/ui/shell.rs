@@ -22,7 +22,7 @@ pub use crate::theme::tok::size::margin;
 use inbox::Notifications;
 mod places;
 mod search;
-pub(super) mod sidebar;
+pub(crate) mod sidebar;
 
 pub(crate) use bar::{AVATAR, sign_out, sign_out_sheet};
 pub(crate) use search::{Hit, matches as search_matches};
@@ -354,7 +354,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         // Not on the window: the arrows would then also find the sidebar, at whatever row is
         // nearest. It opens at its current one.
         content = content.directional_focus();
-        if s.tv.rail {
+        if sidebar::is_open(s) {
             content = content.child(
                 el().key("tv-sidebar-shade")
                     .absolute(0., 0.)

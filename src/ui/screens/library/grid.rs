@@ -17,7 +17,7 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::Button;
 use crate::ui::kit::tile::{
-    COL_GAP, Lead, ListRow, ROW_GAP, Shape, Tile, cell_height, columns, play_button, poster_width,
+    COL_GAP, Lead, ListRow, Shape, Tile, cell_height, columns, play_button, poster_width, row_gap,
     settled, virtual_grid,
 };
 use crate::ui::screens::cards::mark;
@@ -208,7 +208,7 @@ pub fn grid(
     )
     .key("library-grid")
     .label(tr("common.library"))
-    .gaps(ROW_GAP, COL_GAP)
+    .gaps(row_gap(&t), COL_GAP)
     .virtual_grid_cols(n)
     .virtual_overscan(1.0, 0.5)
     .virtual_fill(VirtualFill::Budgeted)

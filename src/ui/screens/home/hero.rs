@@ -156,7 +156,11 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut C
             .key("home-hero")
             .w_full()
             .px(m.margin)
-            .pt(size::HEADER + space::S2)
+            .pt(if t.tv {
+                kit::tv::TOP
+            } else {
+                size::HEADER + space::S2
+            })
             .min_h(m.hero_h)
             .justify_end()
             .items_start()
@@ -250,7 +254,10 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
 fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
     let size = if m.short { Size::Lg } else { Size::Xl };
     let info = info_target(c, item);
-    let mut buttons = row().key("home-hero-actions").gap(space::S3).items_center();
+    let mut buttons = row()
+        .key("home-hero-actions")
+        .gap(if t.tv { kit::tv::BUTTONS } else { space::S3 })
+        .items_center();
     if let Some(id) = c.play_id(item) {
         let playable = c.playable(item).unwrap_or(item);
         let spoken = playable.play_label();

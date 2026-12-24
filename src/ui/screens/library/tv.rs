@@ -13,7 +13,7 @@ use crate::model::{Id, Library, SortBy, SortByText, SortOrder, format, jump_lett
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::overlay::{Entry, Item, Menu, menu};
 use crate::ui::kit::{Button, tile, tv};
-use crate::ui::shell::{self, Page};
+use crate::ui::shell::{self, Page, sidebar};
 use crate::ui::tv::{GLIDE, focus_sidebar};
 use crate::ui::{font, icons};
 
@@ -21,6 +21,9 @@ use crate::ui::{font, icons};
 const BUTTON: &str = "library-options-trigger";
 const OPTIONS: &str = "library-options";
 const LETTERS: &str = "library-letters";
+/// The button and the sheet with the other libraries, which the sidebar has no rows for.
+const SWITCH: &str = "library-switch-trigger";
+const LIBRARIES: &str = "library-switch";
 /// The first line of the sheet, which is there whatever is set.
 const FIRST_LINE: &str = "library-unwatched";
 
@@ -29,7 +32,7 @@ pub(super) const TOP: f32 = space::S4;
 /// A letter is as large as anything a remote stops at.
 const CELL: f32 = 40.;
 /// What the letters take from the grid, with a gap on either side.
-const GUTTER: f32 = CELL + 2. * space::S4;
+const GUTTER: f32 = CELL + 2. * space::S5;
 /// Up to this many rows the arrows are quicker than the letters.
 const LONG_FROM: usize = 6;
 
@@ -136,8 +139,10 @@ pub fn enter(s: &mut State, back: Option<&str>, tx: &mut Tx) {
     let kept = s.screens.library.kept_mut(&library);
     kept.scroll = None;
     let opened = kept.opened.take().map(|(id, _)| id);
-    if back == Some(BUTTON) && opened.is_none() {
-        return tx.focus(BUTTON, true);
+    if let Some(button @ (BUTTON | SWITCH)) = back
+        && opened.is_none()
+    {
+        return tx.focus(button, true);
     }
     let from = opened
         .as_deref()
@@ -232,10 +237,13 @@ pub(super) fn arrows(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// From the button, Down goes back to the tile the remote came from.
+/// From the buttons, Down goes back to the tile the remote came from.
 fn button_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let on_switch = tx.focused() == Some(SWITCH);
     match ev.key {
+        Key::Left if !on_switch && switches(s) => tx.focus(SWITCH, true),
         Key::Left => focus_sidebar(s, tx),
+        Key::Right if on_switch => tx.focus(BUTTON, true),
         Key::Right | Key::Up => {}
         Key::Down => {
             let Some(cached) = cached(s).filter(|c| !c.ids.is_empty()) else {
@@ -324,7 +332,7 @@ fn rail(t: &Theme, all: &[(char, Id)], ids_hash: u64, now: Option<char>, w: f32)
         });
         col()
             .key(LETTERS)
-            .absolute(w - CELL - space::S4, 0.)
+            .absolute(w - CELL - space::S5, 0.)
             .w(CELL)
             .h_full()
             .scroll(ScrollSpec::default())
@@ -354,23 +362,57 @@ fn summary(kept: &Kept) -> String {
         .join(", ")
 }
 
-fn head(t: &Theme, library: &Library, kept: &Kept, count: Option<u32>, m: f32) -> El {
+/// Whether the page leads to other libraries. The two personal lists are not among them.
+fn switches(s: &State) -> bool {
+    sidebar::has_more_libraries(s)
+        && here(s).is_some_and(|id| sidebar::libraries(s).any(|lib| lib.id == id))
+}
+
+/// Every library, for a server that has more of them than the sidebar has rows.
+fn library_entries(s: &State) -> Vec<Entry> {
+    let now = here(s);
+    sidebar::libraries(s)
+        .map(|lib| {
+            Item::new(lib.id.clone(), lib.name.clone())
+                .checked(now == Some(&lib.id))
+                .into()
+        })
+        .collect()
+}
+
+fn switch(s: &State, t: &Theme) -> Option<El> {
+    let button = switches(s).then(|| {
+        Button::new(tr("library.others"))
+            .icon(&icons::LAYERS)
+            .build(t)
+    })?;
+    Some(
+        menu::trigger(button, LIBRARIES, false)
+            .key(SWITCH)
+            .on_press(|s: &mut State| {
+                let entries = library_entries(s);
+                s.menus.show(LIBRARIES, &entries);
+            })
+            .on_key(button_keys),
+    )
+}
+
+fn head(s: &State, t: &Theme, library: &Library, kept: &Kept, count: Option<u32>, m: f32) -> El {
+    let switch = switch(s, t);
     let head = row()
         .key("library-bar")
         .w_full()
         .px(m)
-        .pt(space::S5)
-        .pb(space::S2)
-        .min_h(space::S5 + 48. + space::S2)
-        .gap(space::S5)
+        .pt(tv::TOP)
+        // The grid leaves room for the ring of its first row.
+        .pb(tv::BELOW - TOP)
+        .min_h(tv::TOP + tv::HEAD + tv::BELOW - TOP)
+        .gap(tv::BUTTONS)
         .items_center();
     let Some(count) = count else {
-        return head.child(
-            text(library.name.clone())
-                .font(font::DISPLAY_S)
-                .color(t.fg)
-                .role("heading"),
-        );
+        return head
+            .child(tv::page_title(t, &library.name).grow(1.))
+            .children(switch);
     };
     let set = summary(kept);
     let mut button = Button::new(tr("library.options"))
@@ -389,6 +431,7 @@ fn head(t: &Theme, library: &Library, kept: &Kept, count: Option<u32>, m: f32) -
             );
     }
     head.child(toolbar::title(t, &library.name, &library.kind, count).grow(1.))
+        .children(switch)
         .child(
             menu::trigger(button, OPTIONS, false)
                 .key(BUTTON)
@@ -406,7 +449,7 @@ pub(super) fn view(
     cached: &QueryCache,
 ) -> El {
     let w = shell::content_width(s, cx);
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let found = cached.ids.len() as u32;
     // Nothing in it at all, so there is nothing to sort or to filter either.
     let bare = found == 0 && (!kept.filtered() || !s.catalog.has_library_items(&library.id));
@@ -424,7 +467,7 @@ pub(super) fn view(
         let shape = super::shape(&library.kind);
         let end = if all.is_empty() { m } else { GUTTER };
         let (cols, tile_w) = grid::fit(t, shape, w, m, end);
-        let stride = tile::cell_height(t, shape, tile_w) + tile::ROW_GAP;
+        let stride = tile::cell_height(t, shape, tile_w) + tile::row_gap(t);
         s.screens.library.remote.rows.set(Some((cols, stride)));
         let ids = std::rc::Rc::clone(&cached.ids);
         grid::grid(t, ids, cached.ids_hash, shape, w, m, end)
@@ -448,7 +491,7 @@ pub(super) fn view(
         .w_full()
         .h_full()
         .min_h(0.)
-        .child(head(t, library, kept, (!bare).then_some(count), m))
+        .child(head(s, t, library, kept, (!bare).then_some(count), m))
         .child(area);
     let sheets = sheets(s, t, library, kept, count);
     shell::page(s, t, cx, Page::new(body).own_scroll().overlays(sheets))
@@ -460,7 +503,7 @@ fn empty(t: &Theme, library: &Library, m: f32) -> El {
         library.id.as_str(),
         crate::backend::WATCHLIST | crate::backend::FAVOURITES
     );
-    let mut buttons = row().gap(space::S4);
+    let mut buttons = row().gap(tv::BUTTONS);
     if !listed {
         buttons = buttons.child(
             Button::new(tr("library.check_again"))
@@ -476,7 +519,7 @@ fn empty(t: &Theme, library: &Library, m: f32) -> El {
     buttons = buttons.child(
         home.build(t)
             .key("library-home")
-            .on_press(|s: &mut State| s.go(Route::Home)),
+            .on_press(|s: &mut State| s.go_section(Route::Home)),
     );
     grid::empty_library(t, library, Some(buttons), m)
 }
@@ -485,6 +528,17 @@ fn empty(t: &Theme, library: &Library, m: f32) -> El {
 fn sheets(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32) -> Vec<El> {
     let genre = s.menus.is(toolbar::GENRE);
     let year = s.menus.is(toolbar::YEAR);
+    if s.menus.is(LIBRARIES) {
+        let sheet = Menu::new(LIBRARIES, SWITCH, &library_entries(s))
+            .label(tr("library.others"))
+            .build(
+                t,
+                &s.menus,
+                |s: &mut State| &mut s.menus,
+                |s, id, _| s.go_section(Route::Library(id.to_owned())),
+            );
+        return sheet.into_iter().collect();
+    }
     if !(genre || year || s.menus.is(OPTIONS)) {
         return Vec::new();
     }

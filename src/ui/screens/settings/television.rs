@@ -9,7 +9,7 @@ use crate::i18n::{later, tr, trf};
 use crate::player::Preferences;
 use crate::theme::{
     Mode, Theme,
-    tok::{radius, space},
+    tok::{radius, size, space},
 };
 use crate::ui::kit::controls::ThemeSwatch;
 use crate::ui::kit::overlay::{Entry, Item, Menu, menu};
@@ -19,7 +19,9 @@ use crate::ui::{font, icons};
 use other::List;
 
 const NAVIGATION: &str = "settings-navigation";
-const NAV_WIDTH: f32 = 240.;
+const NAV_WIDTH: f32 = 272.;
+/// Lines hold their words further in, so they start before the page's name does.
+const EDGE: f32 = size::MARGIN_TV - space::S4;
 /// How much of a line its value may take.
 const VALUE: f32 = 300.;
 const THEME: &str = "settings-theme";
@@ -53,7 +55,7 @@ pub(super) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     }
     let Build { layers, list, .. } = build;
 
-    let page = scroller(&scroll_key(pane), list.pr(space::S7))
+    let page = scroller(&scroll_key(pane), list.pr(EDGE))
         .grow(1.)
         .shrink()
         .min_w(0.)
@@ -72,13 +74,13 @@ pub(super) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .w_full()
         .min_h(0.)
         .child(
-            text(tr("common.settings"))
-                .font(font::PANE)
-                .color(t.fg)
-                .pl(space::S6)
-                .pt(space::S6)
-                .pb(space::S3)
-                .role("heading"),
+            row()
+                .pl(size::MARGIN_TV)
+                .pt(tv::TOP)
+                .pb(space::S4)
+                .min_h(tv::TOP + tv::HEAD + space::S4)
+                .items_center()
+                .child(tv::page_title(t, tr("common.settings"))),
         )
         .child(
             row()
@@ -98,7 +100,7 @@ fn scroller(key: &str, list: El) -> El {
         .scroll(ScrollSpec::default())
         .scroll_margin(space::S7)
         .scroll_edge_fade(space::S5)
-        .child(list.pb(space::S6))
+        .child(list.pb(space::S7))
 }
 
 fn navigation(t: &Theme, pane: SettingsPane) -> El {
@@ -129,7 +131,8 @@ fn navigation(t: &Theme, pane: SettingsPane) -> El {
     }
     scroller(NAVIGATION, list)
         .w(NAV_WIDTH)
-        .px(space::S4)
+        .pl(EDGE)
+        .pr(space::S4)
         .on_key_preview(move |_: &mut State, ev: &KeyEvent, tx: &mut Tx| {
             let enters = matches!(ev.key, Key::Right | Key::Enter);
             if enters {

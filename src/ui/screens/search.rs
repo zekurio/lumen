@@ -10,13 +10,13 @@ use crate::i18n::{self, tr, trf};
 use crate::model::{Item, LibraryQuery, SectionText, SectionType};
 use crate::theme::{
     Theme,
-    tok::{radius, space},
+    tok::{radius, size, space},
 };
 use crate::ui::font;
 use crate::ui::kit::{
     Button, brand, tile,
     tile::{Lane, Shape},
-    tv::{ink, lit},
+    tv::{self, ink, lit},
 };
 use crate::ui::shell::{self, Hit, Page};
 use crate::ui::tv::keyboard::{Cap, Cursor, Place};
@@ -35,6 +35,8 @@ const KEYS_W: f32 = PER_LINE as f32 * (CAP + GAP) - GAP;
 const ACROSS: usize = 4;
 /// Room for the ring of a tile at the edge of the scrolling part.
 const BLEED: f32 = space::S3;
+/// Between the keys and the results.
+const BETWEEN: f32 = space::S6;
 /// More than this nobody walks through with a remote. One more letter is quicker.
 const MOST: usize = 40;
 /// How many titles stand in for results before anything is typed, two rows a list.
@@ -349,8 +351,8 @@ fn field(s: &State, t: &Theme) -> El {
     let line = row()
         .key("search-text")
         .w_full()
-        .h(52.)
-        .px(space::S3)
+        .h(tv::LINE)
+        .px(space::S4)
         .items_center()
         .gap(2.)
         .radius(radius::R2)
@@ -358,7 +360,10 @@ fn field(s: &State, t: &Theme) -> El {
         .border(1., t.line_2)
         .label(tr("common.search"));
     if typed.is_empty() {
-        let prompt = text(tr("search.prompt")).font(font::BODY_L).color(t.fg_3);
+        let prompt = text(tr("search.prompt"))
+            .font(font::BODY_L)
+            .color(t.fg_3)
+            .ml(space::S1);
         line.child(caret).child(prompt)
     } else {
         line.child(text(shown).font(font::HEAD_L).color(t.fg))
@@ -393,9 +398,9 @@ fn results(s: &State, t: &Theme, cx: &Cx<State>, width: f32) -> El {
     let mut body = col()
         .w_full()
         .px(BLEED)
-        .pt(space::S5)
-        .pb(space::S6)
-        .gap(space::S5);
+        .pt(tv::TOP)
+        .pb(space::S7)
+        .gap(space::S6);
     if let Some(problem) = &s.online.search_problem {
         return body.child(message(t, problem, None)).child(retry(t, RETRY));
     }
@@ -427,7 +432,7 @@ fn results(s: &State, t: &Theme, cx: &Cx<State>, width: f32) -> El {
     let lane = Lane::fill(width, width / ACROSS as f32, tile::COL_GAP);
     let mut first = 0;
     for (title, items) in lists {
-        let mut list = col().gap(tile::ROW_GAP).child(
+        let mut list = col().gap(tile::row_gap(t)).child(
             row()
                 .gap(space::S3)
                 .items_center()
@@ -482,10 +487,10 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let keys = keys();
     let lines = keys.last().map_or(0, |k| k.line + 1);
     let left = col()
-        .w(space::S6 + KEYS_W)
-        .pl(space::S6)
-        .pt(space::S5)
-        .gap(space::S3)
+        .w(size::MARGIN_TV + KEYS_W)
+        .pl(size::MARGIN_TV)
+        .pt(tv::TOP)
+        .gap(space::S4)
         .child(field(s, t))
         .child(
             el().key(KEYS)
@@ -493,11 +498,11 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .children(keys.iter().map(|place| key(t, place)))
                 .on_key_preview(on_keys),
         );
-    let width = shell::content_width(s, cx) - 3. * space::S6 - KEYS_W;
+    let width = shell::content_width(s, cx) - 2. * size::MARGIN_TV - BETWEEN - KEYS_W;
     let right = col()
         .key(RESULTS)
         .w(width + 2. * BLEED)
-        .ml(space::S6 - BLEED)
+        .ml(BETWEEN - BLEED)
         .h_full()
         .scroll(ScrollSpec::default())
         .scroll_margin(space::S8 + space::S3)

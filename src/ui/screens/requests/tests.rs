@@ -106,8 +106,19 @@ fn a_season_opens_the_choice_with_only_it_chosen() {
 fn the_remote_goes_through_discover() {
     let mut rt = window(Route::Requests, true);
     assert_eq!(focus(&rt), "requests-find");
-    // The poster right below the button, and the one below that.
+    // The button is at the far end of the page. Down starts the first row all the same, and Up
+    // from any of its tiles leads back.
     press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "requests-own-0");
+    press(&mut rt, Key::Right);
+    press(&mut rt, Key::Up);
+    assert_eq!(focus(&rt), "requests-find");
+    press(&mut rt, Key::Left);
+    assert_eq!(focus(&rt), "tv-requests");
+    press(&mut rt, Key::Right);
+    assert_eq!(focus(&rt), "requests-find");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Right);
     assert_eq!(focus(&rt), "requests-own-1");
     press(&mut rt, Key::Down);
     assert_eq!(focus(&rt), "requests-row:trending_movies-1");

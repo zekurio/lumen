@@ -5,20 +5,21 @@ use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rune::{
-    Cx, El, IntersectionEntry, IntersectionSpec, KeyEvent, Tx, VirtualFill, col, el, memo, row,
-    spacer, text,
+    Cx, El, IntersectionEntry, IntersectionSpec, Key, KeyEvent, Tx, VirtualFill, col, el, memo,
+    row, spacer, text,
 };
 
 use super::{hub, poster, year_and_kind};
-use crate::app::State;
 use crate::app::requests::{self, List, Media, Pages, Sort};
+use crate::app::{Route, State};
 use crate::i18n::{later, tr, trf};
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::{
     Button,
     controls::Segmented,
     overlay::{Entry, Item, Menu},
-    tile::{COL_GAP, ROW_GAP, Shape, Tile, columns, poster_width, settled, step, virtual_grid},
+    tile::{COL_GAP, Shape, Tile, columns, poster_width, row_gap, settled, step, virtual_grid},
+    tv,
 };
 use crate::ui::shell::{self, Page};
 use crate::ui::{font, icons};
@@ -74,7 +75,7 @@ pub(super) fn tile_key(i: usize) -> String {
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>, list: &List) -> El {
     let w = shell::content_width(s, cx);
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let mut body = col()
         .key(format!("request-list-{}", list.key()))
         .w_full()
@@ -127,22 +128,21 @@ fn head(s: &State, t: &Theme, w: f32, list: &List) -> El {
     let mut head = row()
         .key("request-list-head")
         .w_full()
-        .px(shell::margin(w))
-        .pt(space::S5)
-        .pb(space::S4)
-        .gap(space::S3)
+        .px(t.margin(w))
+        .pt(if t.tv { tv::TOP } else { space::S5 })
+        .min_h(if t.tv { tv::TOP + tv::HEAD } else { 0. })
+        .pb(if t.tv { tv::BELOW } else { space::S4 })
+        .gap(if t.tv { space::S5 } else { space::S3 })
         .items_center()
         .child(
             text(name)
-                .font(font::DISPLAY_S)
+                .font(if t.tv { font::PANE } else { font::DISPLAY_S })
                 .color(t.fg)
                 .truncate()
                 .shrink()
                 .role("heading"),
         );
-    if !t.tv {
-        head = head.child(spacer());
-    }
+    head = head.child(spacer());
     let Some(pages) = s.requests.list(list) else {
         return head;
     };
@@ -187,14 +187,21 @@ fn head(s: &State, t: &Theme, w: f32, list: &List) -> El {
         );
     }
     if t.tv {
-        tools = crate::ui::tv::top(tools);
+        tools = crate::ui::tv::top(crate::ui::tv::corner(tools, |s, tx| {
+            let any = matches!(&s.route, Route::RequestList(list)
+                if s.requests.list(list).is_some_and(|pages| !pages.titles.is_empty()));
+            if any {
+                tx.focus_when_shown(tile_key(0), true);
+            }
+            any
+        }));
     }
     head = head.child(tools);
     head
 }
 
 fn grid(t: &Theme, seq: u64, list: &List, count: usize, w: f32) -> El {
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let cols = columns((w - 2. * m).max(1.), poster_width(t, w));
     let (n, tile_w) = (cols.count, cols.tile.floor());
     let t = *t;
@@ -232,7 +239,7 @@ fn grid(t: &Theme, seq: u64, list: &List, count: usize, w: f32) -> El {
         },
     )
     .key("request-grid")
-    .gaps(ROW_GAP, COL_GAP)
+    .gaps(row_gap(&t), COL_GAP)
     .virtual_grid_cols(n)
     .virtual_overscan(1.0, 0.5)
     .virtual_fill(VirtualFill::Budgeted)
@@ -256,6 +263,11 @@ fn arrows(s: &mut State, ev: &KeyEvent, count: usize, cols: usize, tx: &mut Tx) 
     let Some(at) = at else {
         return false;
     };
+    let sorted = matches!(s.route, Route::RequestList(List::Brand(..)));
+    if s.tv_mode() && sorted && ev.key == Key::Up && at < cols {
+        tx.focus(SORT_BUTTON, true);
+        return true;
+    }
     if let Some(to) = step(&ev.key, at, count, cols) {
         let key = tile_key(to);
         if s.tv_mode() {

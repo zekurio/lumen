@@ -137,6 +137,22 @@ pub fn up(row: El, above: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     })
 }
 
+/// A control at the far end of a page's head. Left leads to the sidebar and Down to `below`.
+/// Rune would look for whatever is drawn nearest, which can be anywhere on the page.
+pub fn corner(el: El, below: impl Fn(&mut State, &mut Tx) -> bool + 'static) -> El {
+    el.chain_on_key(
+        move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+            _ if !s.tv_mode() => false,
+            Key::Left => {
+                focus_sidebar(s, tx);
+                true
+            }
+            Key::Down => below(s, tx),
+            _ => false,
+        },
+    )
+}
+
 /// Brings back the top of the page when the remote reaches its first controls, so that the
 /// title above them is in view again.
 pub fn top(el: El) -> El {
@@ -154,9 +170,7 @@ pub fn focus_sidebar(s: &mut State, tx: &mut Tx) {
         remember(s, key);
         s.tv.page_focus = Some((s.route.clone(), key.into()));
     }
-    let key = sidebar::active(s);
-    tx.focus(key.clone(), true);
-    tx.scroll_into_view(key);
+    tx.focus(sidebar::start(s), true);
 }
 
 pub fn resume_page(s: &mut State, tx: &mut Tx) {
@@ -795,16 +809,17 @@ pub(crate) mod tests {
         press(&mut rt, Key::Escape);
         assert_eq!(focus(&rt), last);
         press(&mut rt, Key::Function(2));
-        assert_eq!(focus(&rt), "tv-home");
+        assert_eq!(focus(&rt), "tv-search");
         press(&mut rt, Key::Right);
         assert_eq!(focus(&rt), last);
         press(&mut rt, Key::Function(2));
         press(&mut rt, Key::Down);
-        assert_eq!(focus(&rt), "tv-library-series");
+        assert_eq!(focus(&rt), "tv-movies");
         press(&mut rt, Key::Down);
-        assert_eq!(focus(&rt), "tv-library-films");
+        assert_eq!(focus(&rt), "tv-shows");
+        press(&mut rt, Key::Up);
         press(&mut rt, Key::Enter);
-        assert!(matches!(rt.state.route, Route::Library(_)));
+        assert_eq!(rt.state.route, Route::Library("films".into()));
         press(&mut rt, Key::Down);
         press(&mut rt, Key::Down);
         assert!(focus(&rt).starts_with("library-tile-"));
@@ -870,8 +885,6 @@ pub(crate) mod tests {
         press(&mut rt, Key::Down);
         let card = focus(&rt);
         press(&mut rt, Key::Left);
-        assert_eq!(focus(&rt), "tv-home");
-        press(&mut rt, Key::Up);
         assert_eq!(focus(&rt), "tv-search");
         press(&mut rt, Key::Up);
         assert_eq!(focus(&rt), "header-avatar");
@@ -889,10 +902,10 @@ pub(crate) mod tests {
         }
         assert_eq!(focus(&rt), "home-shelf-0-7");
         press(&mut rt, Key::Function(2));
-        for _ in 0..4 {
+        for _ in 0..3 {
             press(&mut rt, Key::Down);
         }
-        assert_eq!(focus(&rt), "tv-library-lumen:favorites");
+        assert_eq!(focus(&rt), "tv-favourites");
         press(&mut rt, Key::Enter);
         assert_eq!(
             rt.state.route,
@@ -903,7 +916,7 @@ pub(crate) mod tests {
         press(&mut rt, Key::Escape);
         assert_eq!(focus(&rt), "home-shelf-0-7");
         press(&mut rt, Key::Function(2));
-        for _ in 0..5 {
+        for _ in 0..4 {
             press(&mut rt, Key::Down);
         }
         assert_eq!(focus(&rt), "tv-settings");
@@ -963,14 +976,118 @@ pub(crate) mod tests {
         let info = place(&rt, "home-hero-info");
         assert_eq!(place(&rt, "tv-sidebar")[2], 64.);
         press(&mut rt, Key::Left);
-        assert_eq!(focus(&rt), "tv-home");
+        assert_eq!(focus(&rt), "tv-search");
         assert!(rt.state.tv.rail);
-        assert_eq!(place(&rt, "tv-sidebar")[2], 224.);
+        assert_eq!(place(&rt, "tv-sidebar")[2], 240.);
         assert_eq!(place(&rt, "home-hero-info"), info);
         press(&mut rt, Key::Escape);
         assert_eq!(focus(&rt), "home-hero-play");
         assert!(!rt.state.tv.rail);
         assert_eq!(place(&rt, "tv-sidebar")[2], 64.);
+    }
+
+    /// The sidebar is short however many libraries there are, and Settings stand at its end.
+    #[test]
+    fn the_sidebar_has_one_row_for_movies_and_one_for_shows() {
+        use crate::model::{Catalog, Library, LibraryKind};
+        let library = |id: &str, kind| Library {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            sort_order: 0,
+            total_count: 0,
+        };
+        let mut rt = window(Route::Home);
+        rt.update(|s, _| {
+            s.requests = crate::app::requests::Requests::sample();
+            s.catalog = Catalog::new(
+                vec![
+                    library("series", LibraryKind::Series),
+                    library("films", LibraryKind::Movies),
+                    library("documentaries", LibraryKind::Movies),
+                    library("books", LibraryKind::Audiobooks),
+                    library(crate::backend::FAVOURITES, LibraryKind::Movies),
+                    library(crate::backend::WATCHLIST, LibraryKind::Movies),
+                ],
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            );
+        });
+        rt.frame(0.1);
+        let rows = [
+            "header-avatar",
+            "tv-search",
+            "tv-movies",
+            "tv-shows",
+            "tv-favourites",
+            "tv-requests",
+            "tv-settings",
+        ];
+        rt.update(focus_sidebar);
+        press(&mut rt, Key::Up);
+        for row in rows {
+            assert_eq!(focus(&rt), row);
+            press(&mut rt, Key::Down);
+        }
+        let shown = rt.elements();
+        let shown = shown.iter().filter(|e| {
+            e.focusable && !e.exiting && e.path.contains(sidebar::KEY) && e.key.is_some()
+        });
+        assert_eq!(shown.count(), rows.len());
+        // As far from the bottom edge as the profile is from the top one.
+        let (first, last) = (place(&rt, "header-avatar"), place(&rt, "tv-settings"));
+        assert_eq!(first[1], 576. - last[1] - last[3]);
+
+        // The other libraries are on the pages of those that have a row.
+        for _ in 0..4 {
+            press(&mut rt, Key::Up);
+        }
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.route, Route::Library("films".into()));
+        rt.update(|_, tx| tx.focus("library-switch-trigger", true));
+        rt.frame(0.1);
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Down);
+        assert_eq!(focus(&rt), "library-switch-item-documentaries");
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.route, Route::Library("documentaries".into()));
+        rt.update(focus_sidebar);
+        rt.frame(0.1);
+        assert_eq!(focus(&rt), "tv-movies");
+    }
+
+    /// Home has no row, so Back finds it from everywhere the sidebar leads to.
+    #[test]
+    fn back_from_a_place_in_the_sidebar_is_home() {
+        let mut rt = window(Route::Home);
+        for row in ["tv-movies", "tv-shows", "tv-movies"] {
+            rt.update(focus_sidebar);
+            rt.update(|_, tx| tx.focus(row, true));
+            press(&mut rt, Key::Enter);
+        }
+        assert_eq!(rt.state.route, Route::Library("films".into()));
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.route, Route::Home);
+        // The watchlist is with the profile.
+        press(&mut rt, Key::Function(2));
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Down);
+        assert_eq!(focus(&rt), "shell-profile-item-watchlist");
+        press(&mut rt, Key::Enter);
+        let watchlist = Route::Library(crate::backend::WATCHLIST.into());
+        assert_eq!(rt.state.route, watchlist);
+        press(&mut rt, Key::Function(2));
+        assert_eq!(focus(&rt), "header-avatar");
+        // Settings are a visit: Back leads to the page they were opened from.
+        for _ in 0..6 {
+            press(&mut rt, Key::Down);
+        }
+        press(&mut rt, Key::Enter);
+        assert!(matches!(rt.state.route, Route::Settings(_)));
+        press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.route, watchlist);
     }
 
     /// Every menu is a sheet along the right edge, with the remote on the current choice.
@@ -998,7 +1115,6 @@ pub(crate) mod tests {
     fn signing_out_asks_first() {
         let mut rt = window(Route::Home);
         press(&mut rt, Key::Left);
-        press(&mut rt, Key::Up);
         press(&mut rt, Key::Up);
         press(&mut rt, Key::Enter);
         assert_eq!(focus(&rt), "shell-profile-item-inbox");
@@ -1047,7 +1163,7 @@ pub(crate) mod tests {
         assert_eq!(focus(&rt), "home-empty-server");
         press(&mut rt, Key::Left);
         press(&mut rt, Key::Left);
-        assert_eq!(focus(&rt), "tv-home");
+        assert_eq!(focus(&rt), "tv-search");
     }
 
     /// The shelf under the remote sits in the middle of the page and shows the tile before the
@@ -1070,7 +1186,7 @@ pub(crate) mod tests {
         let [_, y, _, h] = place(&rt, shelf);
         assert!((y + h / 2. - 288.).abs() < 40., "{y} {h}");
         let before = place(&rt, &format!("{shelf}-3"));
-        assert!((96. ..110.).contains(&before[0]), "{before:?}");
+        assert!((112. ..126.).contains(&before[0]), "{before:?}");
     }
 
     #[test]
@@ -1163,6 +1279,22 @@ pub(crate) mod tests {
             rt.frame(0.1);
         }
         assert_eq!(focus(&rt), "detail-play");
+    }
+
+    #[test]
+    fn the_sidebar_stays_open_behind_the_profile() {
+        let mut rt = window(Route::Home);
+        press(&mut rt, Key::Left);
+        press(&mut rt, Key::Up);
+        assert_eq!(focus(&rt), "header-avatar");
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.menus.is("shell-profile") && sidebar::is_open(&rt.state));
+        // Back returns to the profile, and the next one to the page.
+        press(&mut rt, Key::Escape);
+        assert_eq!(focus(&rt), "header-avatar");
+        assert!(sidebar::is_open(&rt.state));
+        press(&mut rt, Key::Escape);
+        assert!(!sidebar::is_open(&rt.state));
     }
 
     #[test]

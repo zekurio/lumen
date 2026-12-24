@@ -178,7 +178,7 @@ fn shape(kind: &LibraryKind) -> crate::ui::kit::tile::Shape {
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let w = shell::content_width(s, cx);
     let h = cx.window_height();
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let id = here(s).unwrap_or_default();
     let Some(library) = s.catalog.library(id) else {
         return shell::page(s, t, cx, Page::new(grid::unknown(t, m)));

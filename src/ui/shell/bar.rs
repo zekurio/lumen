@@ -7,6 +7,7 @@ use rune::{
 
 use super::{margin, places, search};
 use crate::app::{Route, SettingsPane, State};
+use crate::backend::WATCHLIST;
 use crate::i18n::{tr, trf};
 
 use crate::theme::{
@@ -495,7 +496,7 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
 }
 
 /// The question before signing out on a television, where typing a password again is slow.
-const SIGN_OUT_MENU: &str = "shell-sign-out";
+pub(super) const SIGN_OUT_MENU: &str = "shell-sign-out";
 
 /// What belongs to the account on a television, which has no header for it, and the way out of
 /// an app that fills the screen.
@@ -506,6 +507,13 @@ fn tv_profile_entries(s: &State) -> Vec<Entry> {
         inbox = inbox.hint(trf!("header.new", count = unread));
     }
     let mut entries: Vec<Entry> = vec![inbox.into()];
+    if s.catalog.library(WATCHLIST).is_some() {
+        entries.push(
+            Item::new("watchlist", tr("common.watchlist"))
+                .icon(&icons::BOOKMARK)
+                .into(),
+        );
+    }
     if s.screens.party.available() {
         entries.push(
             Item::new("party", tr("party.title"))
@@ -514,9 +522,6 @@ fn tv_profile_entries(s: &State) -> Vec<Entry> {
         );
     }
     entries.extend([
-        Item::new("settings", tr("common.settings"))
-            .icon(&icons::SETTINGS)
-            .into(),
         Item::new("switch", tr("common.switch_profile"))
             .icon(&icons::USER)
             .into(),
@@ -605,6 +610,7 @@ pub(super) fn switch_profile(s: &mut State, id: &str, _tx: &mut Tx) {
 fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
         "inbox" => go(s, Route::Inbox),
+        "watchlist" => s.go_section(Route::Library(WATCHLIST.to_owned())),
         "party" => crate::ui::screens::party::open(s),
         "desktop" => s.toggle_tv(tx),
         "quit" => tx.quit(),

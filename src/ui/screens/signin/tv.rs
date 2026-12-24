@@ -11,7 +11,7 @@ use crate::i18n::{tr, trf};
 use crate::model::Profile;
 use crate::theme::{
     Theme,
-    tok::{motion, radius, space},
+    tok::{motion, radius, size, space},
 };
 use crate::ui::kit::controls::TextField;
 use crate::ui::kit::{self, Button, brand, tv as remote};
@@ -80,7 +80,7 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         .child(
             brand::lockup(t, 26.)
                 .key("wordmark")
-                .absolute(space::S7, space::S5),
+                .absolute(size::MARGIN_TV, remote::TOP),
         )
         .child(stage);
     shell::page(
@@ -176,7 +176,7 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     });
     form.child(
         row()
-            .gap(space::S3)
+            .gap(remote::BUTTONS)
             // Clear of the on-screen keyboard, which would cut the buttons in half.
             .mt(space::S5)
             .child(
@@ -245,7 +245,7 @@ fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
     step.child(
         row()
             .key("signin-ways")
-            .gap(space::S3)
+            .gap(remote::BUTTONS)
             .mt(space::S4)
             .children(password)
             .child(
@@ -338,7 +338,7 @@ fn password(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         waiting(t, cx, tr("signin.busy"))
     } else {
         row()
-            .gap(space::S3)
+            .gap(remote::BUTTONS)
             .child(
                 Button::new(tr("common.sign_in"))
                     .primary()
@@ -406,7 +406,7 @@ fn loading(s: &State, t: &Theme, cx: &Cx<State>) -> El {
     step.children(page.problem.as_deref().map(|p| note(t, p)))
         .child(
             row()
-                .gap(space::S3)
+                .gap(remote::BUTTONS)
                 .child(
                     first(
                         Button::new(tr("common.try_again")).primary().build(t),
@@ -531,7 +531,7 @@ fn pin(s: &State, t: &Theme, cx: &Cx<State>, person: &Profile) -> El {
             // Keeps the buttons clear of the on-screen keyboard.
             .child(row().h(space::S6).items_center().child(state))
             .child(
-                row().gap(space::S3).child(unlock).child(
+                row().gap(remote::BUTTONS).child(unlock).child(
                     Button::new(tr("signin.number_pad"))
                         .quiet()
                         .build(t)

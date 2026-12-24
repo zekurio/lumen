@@ -66,6 +66,8 @@ pub mod tok {
         /// Page margin, and the tighter one below [`COMPACT_BELOW`].
         pub const MARGIN: f32 = 32.0;
         pub const MARGIN_COMPACT: f32 = 24.0;
+        /// The margin on a television, whose edges can be cut off and which has room to spare.
+        pub const MARGIN_TV: f32 = 48.0;
         /// Below this window width the header folds and the margin tightens.
         pub const COMPACT_BELOW: f32 = 960.0;
         /// From this window width a detail title can use the largest display style.
@@ -359,6 +361,17 @@ impl Lch {
             l: other.l + (self.l - other.l) * share,
             c: other.c + (self.c - other.c) * share,
             h: (other.h + dh * share).rem_euclid(360.0),
+        }
+    }
+}
+
+impl Theme {
+    /// The page margin for a page this wide.
+    pub fn margin(&self, width: f32) -> f32 {
+        if self.tv {
+            tok::size::MARGIN_TV
+        } else {
+            tok::size::margin(width)
         }
     }
 }

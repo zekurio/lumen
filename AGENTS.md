@@ -108,6 +108,9 @@ Every text lives in a list per language: `assets/lang/en.toml` and `assets/lang/
 
 `State::tv_mode()` and `Theme::tv` say that the window is read from across a room and driven by a remote. The canvas is 1024 by 576 points, zoomed to the window. The rail takes 64 points and a page gets the other 960.
 
+- The sidebar has the profile, Search, Movies, Shows, Favourites and Requests, and Settings at the bottom. Nothing else goes there. The watchlist and notifications are under the profile, and other libraries behind the Libraries button on a library's page. Open a page from the sidebar with `State::go_section`, so that Back leads to Home.
+- Take the page margin from `Theme::margin`, which is 48 points on a television. Start a page at `tv::TOP` with a `tv::page_title` in a row `tv::HEAD` tall, and its content `tv::BELOW` that. Put `tv::BUTTONS` between buttons.
+- A button at the end of a page's head goes through `ui::tv::corner`, which says where Left and Down lead.
 - Everything must work with the arrows, Enter, Back and the menu key. Nothing may need a pointer, hover, a tooltip or a scroll wheel.
 - No menus, popovers or segmented controls. `Menu` becomes a sheet by itself. Build other choices with `tv::sheet` and `tv::Line`, page settings with `tv::Line`, and long texts with `tv::reader`.
 - A page that differs a lot from the desktop's has a module of its own, `tv.rs` or `television.rs`, next to it.

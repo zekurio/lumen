@@ -444,7 +444,6 @@ fn a_television_starts_and_joins_a_party_with_the_remote() {
     settle(&mut rt);
     press(&mut rt, Key::Function(2));
     press(&mut rt, Key::Up);
-    press(&mut rt, Key::Up);
     assert_eq!(focus(&rt), "header-avatar");
     press(&mut rt, Key::Enter);
     press(&mut rt, Key::Down);

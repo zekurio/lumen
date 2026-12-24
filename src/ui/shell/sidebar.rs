@@ -5,7 +5,7 @@ use super::{bar, places};
 use crate::app::{Route, Session, SettingsPane, State};
 use crate::backend::{FAVOURITES, WATCHLIST};
 use crate::i18n::{tr, trf};
-use crate::model::LibraryKind;
+use crate::model::{Library, LibraryKind};
 use crate::theme::{
     Theme,
     tok::{motion, radius, size, space},
@@ -14,17 +14,22 @@ use crate::ui::{
     font, icons,
     kit::{self, tv},
 };
-use rune::{Current, Cx, El, FocusGroupAxis, Icon, Key, ScrollSpec, Tx, col, el, icon, row, text};
+use rune::{Current, Cx, El, FocusGroupAxis, Icon, Key, Tx, col, el, icon, row, spacer, text};
 
 /// How wide the closed list is. The page starts beside it and stays there while it is open.
-const CLOSED: f32 = space::S8;
-const OPEN: f32 = 224.;
-const ROW: f32 = 44.;
-const PAD: f32 = space::S2;
+pub const CLOSED: f32 = space::S8;
+const OPEN: f32 = 240.;
+/// A closed row is as wide as it is tall.
+const ROW: f32 = 48.;
+const PAD: f32 = (CLOSED - ROW) / 2.;
 
 pub const KEY: &str = "tv-sidebar";
-pub const HOME: &str = "tv-home";
 const SEARCH: &str = "tv-search";
+const MOVIES: &str = "tv-movies";
+const SHOWS: &str = "tv-shows";
+/// The first library of a server that has neither movies nor shows.
+const LIBRARY: &str = "tv-library";
+const FAVOURITES_ROW: &str = "tv-favourites";
 const REQUESTS: &str = "tv-requests";
 const SETTINGS: &str = "tv-settings";
 
@@ -37,31 +42,65 @@ pub fn width(s: &State) -> f32 {
     }
 }
 
-fn library_key(id: &str) -> String {
-    format!("tv-library-{id}")
+/// The server's libraries. Silo also represents the two personal lists as movie libraries.
+pub fn libraries(s: &State) -> impl Iterator<Item = &Library> {
+    places::libraries(s)
+        .iter()
+        .filter(|lib| !matches!(lib.id.as_str(), FAVOURITES | WATCHLIST))
 }
 
-/// The row for the page that is open.
-pub fn active(s: &State) -> String {
+/// The rows for libraries: one for movies and one for shows, however many of each the server
+/// has. The page of a library leads to the others.
+fn library_rows(s: &State) -> Vec<(&'static str, &Library)> {
+    let first = |kind| libraries(s).find(|lib| lib.kind == kind);
+    let movies = first(LibraryKind::Movies).map(|lib| (MOVIES, lib));
+    let shows = first(LibraryKind::Series).map(|lib| (SHOWS, lib));
+    let mut rows: Vec<_> = movies.into_iter().chain(shows).collect();
+    if rows.is_empty() {
+        rows.extend(libraries(s).next().map(|lib| (LIBRARY, lib)));
+    }
+    rows
+}
+
+/// Whether there are libraries without a row of their own.
+pub fn has_more_libraries(s: &State) -> bool {
+    libraries(s).count() > library_rows(s).len()
+}
+
+/// The row that the open page belongs to. Home has none, since Back leads there.
+fn active(s: &State) -> Option<&'static str> {
     match &s.route {
-        Route::Settings(_) => return SETTINGS.into(),
-        Route::Search => return SEARCH.into(),
-        Route::Inbox => return bar::AVATAR.into(),
+        Route::Settings(_) => return Some(SETTINGS),
+        Route::Search => return Some(SEARCH),
+        Route::Inbox => return Some(bar::AVATAR),
         Route::Requests | Route::MyRequests | Route::RequestList(_) | Route::Request(..) => {
-            return REQUESTS.into();
+            return s.requests.available().then_some(REQUESTS);
         }
         _ => {}
     }
-    match super::current_place(s) {
-        Some(id) if s.catalog.library(&id).is_some() => library_key(&id),
-        _ => HOME.into(),
+    let place = super::current_place(s)?;
+    match place.as_str() {
+        WATCHLIST => return Some(bar::AVATAR),
+        FAVOURITES => return Some(FAVOURITES_ROW),
+        _ => {}
     }
+    let kind = &s.catalog.library(&place)?.kind;
+    library_rows(s)
+        .into_iter()
+        .find(|(_, lib)| lib.kind == *kind)
+        .map(|(key, _)| key)
+}
+
+/// Where the remote arrives: at the row of the open page, else at the first one below the
+/// profile.
+pub fn start(s: &State) -> &'static str {
+    active(s).unwrap_or(SEARCH)
 }
 
 struct Rail<'a> {
     theme: &'a Theme,
     open: bool,
-    active: String,
+    active: Option<&'static str>,
 }
 
 impl Rail<'_> {
@@ -69,18 +108,19 @@ impl Rail<'_> {
     /// shifts or shortens while the list opens.
     fn row(&self, key: &str, name: &str, glyph: El) -> El {
         let t = self.theme;
-        let current = key == self.active;
+        let current = self.active == Some(key);
         let mut row = row()
             .key(key.to_owned())
             .w(if self.open { OPEN } else { CLOSED } - 2. * PAD)
             .h(ROW)
+            .gap(space::S2)
             .items_center()
             .clip_x()
             .role("link")
             .label(name.to_owned())
             .child(
                 rune::row()
-                    .size(CLOSED - 2. * PAD, ROW)
+                    .size(ROW, ROW)
                     .center()
                     .child(glyph.a11y_hidden()),
             )
@@ -91,7 +131,7 @@ impl Rail<'_> {
                     if current { t.fg } else { t.fg_2 },
                 )
                 .font(font::SETTING)
-                .w(OPEN - CLOSED - PAD)
+                .w(OPEN - CLOSED - space::S2 - space::S3)
                 .truncate()
                 .a11y_hidden(),
             );
@@ -103,12 +143,12 @@ impl Rail<'_> {
 
     fn item(&self, key: &str, name: &str, glyph: &'static Icon) -> El {
         let t = self.theme;
-        let rest = if key == self.active {
+        let rest = if self.active == Some(key) {
             t.accent_text
         } else {
             t.fg_2
         };
-        self.row(key, name, tv::ink(icon(glyph, 22.), t, rest))
+        self.row(key, name, tv::ink(icon(glyph, 24.), t, rest))
     }
 
     fn destination(&self, key: &str, name: &str, glyph: &'static Icon, route: Route) -> El {
@@ -117,7 +157,8 @@ impl Rail<'_> {
                 if s.route == route {
                     crate::ui::tv::resume_page(s, tx);
                 } else {
-                    bar::go(s, route.clone());
+                    s.shell.close_search(true);
+                    s.go_section(route.clone());
                 }
             })
     }
@@ -128,7 +169,7 @@ impl Rail<'_> {
         let profile = s.catalog.profile();
         let name = profile.map_or(tr("common.profile"), |p| p.name.as_str());
         let portrait = profile.map_or_else(
-            || tv::ink(icon(&icons::USER, 22.), t, t.fg_2),
+            || tv::ink(icon(&icons::USER, 24.), t, t.fg_2),
             |p| s.avatar(p).look(kit::controls::AvatarLook::Header).build(t),
         );
         let unread = s.shell.notifications.unread;
@@ -158,8 +199,16 @@ impl Rail<'_> {
     }
 }
 
+/// Whether the sidebar shows its names. It does while the remote is in it, and stays that way
+/// behind the sheets its profile opens, which take the focus.
+pub fn is_open(s: &State) -> bool {
+    s.tv.rail
+        || s.menus.is(bar::PROFILE_MENU)
+        || s.menus.is(bar::SIGN_OUT_MENU) && s.shell.sign_out_from == bar::AVATAR
+}
+
 pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
-    let open = s.tv.rail;
+    let open = is_open(s);
     let nav = Rail {
         theme: t,
         open,
@@ -167,50 +216,31 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
     };
     let mut list = col()
         .w_full()
-        .gap(2.)
+        .grow(1.)
+        .gap(space::S2)
         .px(PAD)
-        .py(space::S4)
+        .py(tv::TOP)
         .focus_group()
         .focus_group_axis(FocusGroupAxis::Vertical)
         .focus_group_wrap(false)
-        .child(nav.profile(s).mb(space::S3))
-        .child(nav.destination(SEARCH, tr("common.search"), &icons::SEARCH, Route::Search))
-        .child(nav.destination(HOME, tr("common.home"), &icons::HOME, Route::Home));
-
-    // Silo also represents the two personal lists as movie libraries.
-    let mut libraries: Vec<_> = places::libraries(s)
-        .iter()
-        .filter(|lib| !matches!(lib.id.as_str(), FAVOURITES | WATCHLIST))
-        .collect();
-    libraries.sort_by_key(|lib| match lib.kind {
-        LibraryKind::Series => 0,
-        LibraryKind::Movies => 1,
-        _ => 2,
-    });
-    let count = |kind| libraries.iter().filter(|l| l.kind == kind).count();
-    let shows = count(LibraryKind::Series);
-    let movies = count(LibraryKind::Movies);
-    for lib in libraries {
-        let name = match lib.kind {
-            LibraryKind::Series if shows == 1 => tr("header.shows"),
-            LibraryKind::Movies if movies == 1 => tr("header.movies"),
+        .child(nav.profile(s).mb(space::S4))
+        .child(nav.destination(SEARCH, tr("common.search"), &icons::SEARCH, Route::Search));
+    for (key, lib) in library_rows(s) {
+        let name = match key {
+            MOVIES => tr("header.movies"),
+            SHOWS => tr("header.shows"),
             _ => &lib.name,
         };
-        list = list.child(nav.destination(
-            &library_key(&lib.id),
-            name,
-            places::library_icon(&lib.kind),
-            Route::Library(lib.id.clone()),
-        ));
+        let glyph = places::library_icon(&lib.kind);
+        list = list.child(nav.destination(key, name, glyph, Route::Library(lib.id.clone())));
     }
-    for (id, name, glyph) in [
-        (WATCHLIST, tr("common.watchlist"), &icons::BOOKMARK),
-        (FAVOURITES, tr("common.favourites"), &icons::HEART),
-    ] {
-        if s.catalog.library(id).is_some() {
-            let route = Route::Library(id.to_owned());
-            list = list.child(nav.destination(&library_key(id), name, glyph, route));
-        }
+    if s.catalog.library(FAVOURITES).is_some() {
+        list = list.child(nav.destination(
+            FAVOURITES_ROW,
+            tr("common.favourites"),
+            &icons::HEART,
+            Route::Library(FAVOURITES.to_owned()),
+        ));
     }
     if s.requests.available() {
         list = list.child(nav.destination(
@@ -220,7 +250,8 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
             Route::Requests,
         ));
     }
-    list = list.child(nav.destination(
+    // What belongs to the app stands apart, at the end.
+    list = list.child(spacer()).child(nav.destination(
         SETTINGS,
         tr("common.settings"),
         &icons::SETTINGS,
@@ -252,15 +283,5 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
             }
             _ => false,
         })
-        .child(
-            col()
-                .key("tv-sidebar-scroll")
-                .w_full()
-                .grow(1.)
-                .min_h(0.)
-                .scroll(ScrollSpec::default())
-                .scroll_margin(space::S6)
-                .scroll_edge_fade(space::S5)
-                .child(list),
-        )
+        .child(list)
 }

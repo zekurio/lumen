@@ -54,7 +54,7 @@ pub(super) fn row_key(id: &str) -> String {
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let w = shell::content_width(s, cx);
-    let m = shell::margin(w);
+    let m = t.margin(w);
     let entries: Vec<Entry> = requests::groups(s)
         .into_iter()
         .filter(|(_, requests)| !requests.is_empty())
