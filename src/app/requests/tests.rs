@@ -693,8 +693,9 @@ fn a_list_reads_one_page_at_a_time() {
     w.act(|s| {
         want_more(s, &list);
         want_more(s, &list);
+        // The answer can be there as soon as this returns.
+        assert!(s.requests.list(&list).unwrap().busy);
     });
-    assert!(pages(&w).busy);
     w.rest();
     assert_eq!(count(&w), 81, "one title came twice");
     assert_eq!((silo.calls(&row_page(2)), silo.calls(&row_page(3))), (1, 0));
@@ -1295,11 +1296,14 @@ fn the_remote_stays_on_the_button_while_a_request_goes_out() {
     let asked = json!({"requestable": false, "status": "pending", "state": "pending"});
     let taken = with(film_detail(1), json!({"request": asked}));
     silo.says("/detail/movie/1", 200, taken);
+    // The server cannot answer while this is held.
+    let held = silo.0.lock().unwrap();
     w.rt.key(rune::Key::Enter.into());
     w.rt.frame(0.001);
     let primary = |w: &Window| standing::primary(&w.rt.state, Media::Movie, 1);
     assert_eq!(primary(&w), Some(Primary::Sending));
     assert_eq!(focus(&w), "request-primary");
+    drop(held);
     w.rest();
     assert!(matches!(primary(&w), Some(Primary::Status(_))));
     assert_eq!(focus(&w), "request-primary");

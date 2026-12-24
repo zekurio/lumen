@@ -1231,6 +1231,11 @@ depth = 0.150
         let dir = TempDir::new("torn");
         let path = dir.0.join("matugen.toml");
         std::fs::write(&path, "name = \"M\"\naccent = \"#112233\"").unwrap();
+        // The next palette is as long as this one. On Windows the clock behind a file's time moves
+        // on only every few milliseconds, so a test can write both in the same one.
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        drop(file);
         let mut scan = Watch::open(dir.0.clone()).0.scan.unwrap();
         std::fs::write(&path, "").unwrap();
         assert_eq!(scan.look(), Look::Settling);

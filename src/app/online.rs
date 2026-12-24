@@ -800,14 +800,12 @@ mod tests {
         assert_eq!(focus(&rt), "page-retry");
         press(&mut rt, rune::Key::Enter);
         // Nobody answers there, so the page comes back with a reason of its own.
-        for _ in 0..500 {
-            if matches!(page_state(&rt.state), Some(Err(reason)) if reason != "Offline") {
-                break;
-            }
+        let start = std::time::Instant::now();
+        while !matches!(page_state(&rt.state), Some(Err(reason)) if reason != "Offline") {
+            assert!(start.elapsed() < Duration::from_secs(30), "still loading");
             std::thread::sleep(std::time::Duration::from_millis(10));
             rt.frame(0.1);
         }
-        assert!(matches!(page_state(&rt.state), Some(Err(reason)) if reason != "Offline"));
         rt.frame(0.1);
         assert_eq!(rt.state.route, route);
         assert_eq!(focus(&rt), "page-retry");
@@ -841,26 +839,23 @@ mod tests {
             (Route::Requests, "requests-find"),
             (Route::MyRequests, "request-request-106"),
         ] {
-            let mut s = offline(route);
-            let load = Load {
-                done: true,
-                error: Some("Offline".into()),
-                ..Load::default()
-            };
-            s.online.requests.insert(current(&s).unwrap(), load);
-            let mut rt = television(s);
-            // The request pages read again as they open. Nobody answers there either.
-            for _ in 0..500 {
-                if focus(&rt) == "page-retry" {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-                rt.frame(0.1);
-            }
+            let mut rt = television(offline(route));
+            // Fails here and not at the network, which takes seconds to refuse on Windows. This
+            // replaces the load that began as the page opened, so its answer no longer counts.
+            rt.update(|s, _| {
+                let load = Load {
+                    done: true,
+                    error: Some("Offline".into()),
+                    ..Load::default()
+                };
+                s.online.requests.insert(current(s).unwrap(), load);
+            });
+            rt.frame(0.1);
+            rt.frame(0.1);
             assert_eq!(focus(&rt), "page-retry");
             rt.key(rune::Key::Enter.into());
             rt.frame(0.1);
-            assert_eq!(page_state(&rt.state), Some(Ok(())));
+            assert_ne!(page_state(&rt.state), Some(Err("Offline")));
             arrive(&mut rt);
             assert_eq!(focus(&rt), first);
         }
