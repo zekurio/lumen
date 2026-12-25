@@ -4,10 +4,12 @@
 //! [`Toasts`] is the queue and its clock. It runs on the window's logical clock (`Tx::clock`):
 //! pushing a toast arms a wake with `Tx::wake_at`, and the app's `poll` calls
 //! [`Toasts::poll`] to retire the toast whose time is up and start the next.
+//!
+//! A television draws it with [`banner`] instead of [`layer`]: larger, longer and at the top.
 
 use std::collections::VecDeque;
 
-use rune::{El, Icon, Tx, icon, row, text};
+use rune::{Color, Cx, El, Icon, Tx, icon, row, text};
 
 use super::{Lens, surface};
 
@@ -27,6 +29,15 @@ pub enum Tone {
     Ok,
     /// Something failed: the info mark in `danger`.
     Danger,
+}
+
+impl Tone {
+    fn color(self, t: &Theme) -> Color {
+        match self {
+            Tone::Ok => t.ok,
+            Tone::Danger => t.danger,
+        }
+    }
 }
 
 /// One message.
@@ -81,6 +92,11 @@ pub struct Toasts {
     due: Option<f64>,
     /// Seconds the front toast has left while the pointer holds it.
     held: Option<f64>,
+    /// The window is a television, so a toast stays for as long as its words take to read
+    /// across a room.
+    pub television: bool,
+    /// What has focus on a television, so that the toast can keep clear of it.
+    focus: Option<String>,
 }
 
 impl Toasts {
@@ -115,7 +131,13 @@ impl Toasts {
     /// Call from the app's `poll` with its clock. Retires the toast whose time is up and starts
     /// the next. True when what shows changed.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        match self.due {
+        let focus = tx.focused().filter(|_| self.television);
+        let mut moved = self.focus.as_deref() != focus;
+        if moved {
+            self.focus = focus.map(str::to_owned);
+            moved = !self.queue.is_empty();
+        }
+        let retired = match self.due {
             Some(due) if clock >= due => {
                 self.queue.pop_front();
                 self.due = None;
@@ -125,7 +147,8 @@ impl Toasts {
                 true
             }
             _ => false,
-        }
+        };
+        retired || moved
     }
 
     /// The pointer entered or left the toast. While it is inside the clock stops.
@@ -143,7 +166,11 @@ impl Toasts {
     }
 
     fn start(&mut self, clock: f64, tx: &mut Tx) {
-        let secs = self.queue.front().map_or(SECS, |t| t.secs);
+        let mut secs = self.queue.front().map_or(SECS, |t| t.secs);
+        if self.television {
+            let letters = self.queue.front().map_or(0, |t| t.message.chars().count());
+            secs = (secs + letters as f64 * 0.05).max(6.);
+        }
         let due = clock + secs;
         self.due = Some(due);
         self.held = None;
@@ -189,6 +216,55 @@ pub fn layer<S: 'static>(
     )
 }
 
+/// The toast on a television, at the top of the page, where a page has its title and few of its
+/// controls. While the remote is up there the toast is at the bottom. `left` and `right` are what
+/// the sidebar and an open sheet take from the page. It has no action, because the arrows would
+/// have to find it before it leaves.
+pub fn banner<S>(t: &Theme, toasts: &Toasts, cx: &Cx<S>, [left, right]: [f32; 2]) -> Option<El> {
+    const TOP: f32 = space::S5;
+    /// A toast of three lines.
+    const TALL: f32 = 112.;
+    let toast = toasts.current()?;
+    let below = toasts
+        .focus
+        .as_deref()
+        .and_then(|key| cx.window_layout(key))
+        // The player's picture is as tall as the window and has nothing to cover.
+        .is_some_and(|[_, y, _, h]| y < TOP + TALL && h < cx.window_height() / 2.);
+    let mut card = row()
+        .key("toast")
+        .min_h(56.)
+        .max_w(520.)
+        .px(space::S5)
+        .py(space::S4)
+        .gap(space::S4)
+        .items_center()
+        .radius(radius::R3)
+        .fill(t.surface_3)
+        .border(1., t.line_2)
+        .role("status")
+        .label(toast.message.clone())
+        .transition_motion(motion::SETTLE, motion::SNAP);
+    if let Some((i, tone)) = toast.icon {
+        card = card.child(icon(i, 24.).color(tone.color(t)).a11y_hidden());
+    }
+    card = card.child(
+        text(toast.message.clone())
+            .font(font::SETTING)
+            .color(t.fg)
+            .wrap()
+            .shrink()
+            .a11y_hidden(),
+    );
+    let strip = row().key("toasts").justify_center();
+    let strip = if below {
+        strip.pin(Some(left), None, Some(right), Some(TOP))
+    } else {
+        strip.pin(Some(left), Some(TOP), Some(right), None)
+    };
+    Some(strip.inert().child(surface::pop(card, t)))
+}
+
 type Press<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
 fn draw<S: 'static>(t: &Theme, toast: &Toast, press: Option<Press<S>>) -> El {
@@ -210,11 +286,7 @@ fn draw<S: 'static>(t: &Theme, toast: &Toast, press: Option<Press<S>>) -> El {
         .role("status")
         .label(toast.message.clone());
     if let Some((i, tone)) = toast.icon {
-        let color = match tone {
-            Tone::Ok => t.ok,
-            Tone::Danger => t.danger,
-        };
-        el = el.child(icon(i, 16.0).color(color).a11y_hidden());
+        el = el.child(icon(i, 16.0).color(tone.color(t)).a11y_hidden());
     }
     el = el.child(
         text(toast.message.clone())

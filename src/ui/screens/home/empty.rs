@@ -38,7 +38,7 @@ pub fn empty(t: &Theme, margin: f32, height: f32) -> El {
         )
         .child(
             text(tr("home.empty_help"))
-                .font(font::BODY)
+                .font(if t.tv { font::BODY_L } else { font::BODY })
                 .color(t.fg_2)
                 .wrap()
                 .max_w(520.0)
@@ -46,7 +46,7 @@ pub fn empty(t: &Theme, margin: f32, height: f32) -> El {
         )
         .child(
             row()
-                .gap(space::S2)
+                .gap(if t.tv { space::S4 } else { space::S2 })
                 .mt(space::S2)
                 .child(
                     Button::new(tr("common.switch_profile"))

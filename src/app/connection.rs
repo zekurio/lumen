@@ -27,6 +27,8 @@ pub struct Connection {
     #[serde(default)]
     pub language: String,
     #[serde(default)]
+    pub tv_mode: bool,
+    #[serde(default)]
     pub playback: crate::player::Preferences,
     pub server: Option<String>,
     #[serde(default)]
@@ -47,6 +49,7 @@ impl Default for Connection {
             backend: Default::default(),
             device: uuid::Uuid::new_v4().to_string(),
             language: String::new(),
+            tv_mode: false,
             playback: Default::default(),
             server: None,
             shortcuts: Default::default(),
@@ -143,6 +146,7 @@ mod tests {
             "device = 'stable-id'\nserver = 'https://media.example.org'\nsigned_out = true";
         let saved: Connection = toml::from_str(previous).unwrap();
         assert_eq!(saved.backend, Backend::Silo);
+        assert!(!saved.tv_mode);
         assert!(saved.signed_out);
         let text = toml::to_string(&saved).unwrap();
         assert!(text.contains("backend = \"silo\""));

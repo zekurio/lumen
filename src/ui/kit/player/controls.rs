@@ -316,7 +316,7 @@ fn slider<S: 'static>(t: &Theme, level: f32, active: bool, on: &OnAction<S>) -> 
 }
 
 /// The speed as the button writes it: `1×`, `1.5×`.
-pub(super) fn speed_label(speed: f32) -> String {
+pub fn speed_label(speed: f32) -> String {
     let s = format!("{speed:.2}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     format!("{}×", decimal(s))

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rune::Tx;
 
-use super::{Route, Session, State};
+use super::{Route, Session, State, requests};
 use crate::backend::ErrorMessage;
 use crate::backend::{Change, Client, Error, FAVOURITES, Previews, WATCHLIST};
 use crate::i18n::tr;
@@ -16,13 +16,15 @@ use crate::ui::kit::overlay::Toast;
 use crate::ui::screens::{detail, signin};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum Resource {
+pub(super) enum Resource {
     Home,
     Library(Id),
     Detail(Id),
     Person(Id),
     Episodes(Id),
     Similar(Id),
+    /// A page of media requests, or the account's requests beside one.
+    Request(requests::Subject),
 }
 
 #[derive(Default)]
@@ -32,6 +34,8 @@ struct Load {
     done: bool,
     /// A successful result is still on screen while the next one loads.
     visible: bool,
+    /// Lumen reads it again by itself, so a failure is not worth a message.
+    quiet: bool,
     error: Option<String>,
     cursor: Option<String>,
     seen: HashSet<String>,
@@ -61,9 +65,13 @@ pub struct Online {
     due: Option<f64>,
     pub searching: bool,
     pub results: Vec<Id>,
+    /// Why the last search found nothing, for the page that has room to say so.
+    pub search_problem: Option<String>,
     pub people: HashMap<Id, crate::model::Person>,
     pub similar: HashMap<Id, Vec<Id>>,
     search_ticket: u64,
+    /// The results on screen may be out of date. They stay until the new ones are there.
+    search_again: bool,
     pub versions: HashMap<Id, Id>,
     pub restart: Option<Id>,
     pub writing: HashSet<Id>,
@@ -91,7 +99,7 @@ impl Online {
         Some(load.ticket)
     }
 
-    fn finish(&mut self, resource: &Resource, ticket: u64, success: bool) -> bool {
+    pub(super) fn finish(&mut self, resource: &Resource, ticket: u64, success: bool) -> bool {
         let Some(load) = self.requests.get_mut(resource) else {
             return false;
         };
@@ -105,11 +113,29 @@ impl Online {
     }
 
     pub fn refresh(&mut self) {
-        self.requests.values_mut().for_each(Load::invalidate);
-        self.query.clear();
+        for (key, load) in &mut self.requests {
+            // A list would fall back to its first page. Playing something does not change it.
+            if !matches!(key, Resource::Request(requests::Subject::List(_))) {
+                load.invalidate();
+            }
+        }
+        self.search_again = true;
     }
 
-    fn invalidate(&mut self, key: &Resource) {
+    /// Drops what is known about a load along with its result.
+    pub(super) fn forget(&mut self, key: &Resource) {
+        self.requests.remove(key);
+    }
+
+    /// Like `invalidate`, for something nobody waits for.
+    pub(super) fn reread(&mut self, key: &Resource) {
+        if let Some(load) = self.requests.get_mut(key) {
+            load.invalidate();
+            load.quiet = true;
+        }
+    }
+
+    pub(super) fn invalidate(&mut self, key: &Resource) {
         if let Some(load) = self.requests.get_mut(key) {
             load.invalidate();
         }
@@ -131,7 +157,7 @@ fn current(s: &State) -> Option<Resource> {
                 .and_then(|i| i.series_id.clone())
                 .unwrap_or_else(|| id.clone()),
         )),
-        _ => None,
+        route => requests::subject(route).map(Resource::Request),
     }
 }
 
@@ -139,15 +165,26 @@ pub fn page_state(s: &State) -> Option<Result<(), &str>> {
     s.client.as_ref()?;
     let key = current(s)?;
     let Some(load) = s.online.requests.get(&key) else {
-        return Some(Ok(()));
+        return opening(s, &key);
     };
     if load.visible {
-        return None;
+        return match &key {
+            Resource::Request(page) if s.requests.holds_up(page) => Some(Ok(())),
+            _ => None,
+        };
     }
     if let Some(error) = &load.error {
         return Some(Err(error));
     }
-    Some(Ok(()))
+    opening(s, &key)
+}
+
+/// What a page shows before its data is there: the loader, unless it can start without.
+fn opening(s: &State, key: &Resource) -> Option<Result<(), &'static str>> {
+    match key {
+        Resource::Request(page) if s.requests.has_first_frame(page) => None,
+        _ => Some(Ok(())),
+    }
 }
 
 pub fn retry(s: &mut State) {
@@ -191,21 +228,26 @@ pub fn error(s: &mut State, error: Error, tx: &mut Tx) {
     }
 }
 
-fn failed(s: &mut State, key: Resource, reason: Error, tx: &mut Tx) {
+pub(super) fn failed(s: &mut State, key: Resource, reason: Error, tx: &mut Tx) {
+    let (mut visible, mut quiet) = (false, false);
     if let Some(load) = s.online.requests.get_mut(&key) {
         load.error = Some(reason.message());
         load.replacement = None;
+        (visible, quiet) = (load.visible, load.quiet);
     }
-    if matches!(reason, Error::Expired | Error::Locked)
-        || s.online.requests.get(&key).is_some_and(|l| l.visible)
-        || (!matches!(key, Resource::Episodes(_))
-            && !matches!(current(s),Some(current) if current==key))
-    {
+    let open = current(s).as_ref() == Some(&key);
+    let tell = match key {
+        Resource::Episodes(_) => visible,
+        // One that is not open was read for another page, which does without it.
+        Resource::Request(_) => visible && open && !quiet,
+        _ => visible || !open,
+    };
+    if tell || matches!(reason, Error::Expired | Error::Locked) {
         error(s, reason, tx);
     }
 }
 
-fn request(s: &mut State, client: Client, key: Resource) {
+pub(super) fn request(s: &mut State, client: Client, key: Resource) {
     let Some(ticket) = s.online.begin(&key) else {
         return;
     };
@@ -402,6 +444,7 @@ fn request(s: &mut State, client: Client, key: Resource) {
                 },
             );
         }
+        Resource::Request(subject) => requests::load(s, client, subject.clone(), ticket),
     }
 }
 
@@ -440,19 +483,43 @@ fn complete_items(
     }
 }
 
-fn search(s: &mut State, client: &Client, now: f64, tx: &mut Tx) -> bool {
-    let typed = if s.shell.jump {
-        s.search.text.trim()
+/// Runs a search that failed again.
+pub fn retry_search(s: &mut State) {
+    s.online.search_again = true;
+    requests::retry_search(s);
+}
+
+/// What to search for, in the header or on the page for it. `None` while that page waits
+/// behind something opened from it, so its results are still there on the way back.
+fn typed(s: &State) -> Option<String> {
+    if s.shell.jump || s.route == Route::Search {
+        Some(s.search.text.trim().to_owned())
+    } else if s.history.contains(&Route::Search) {
+        None
     } else {
-        ""
+        Some(String::new())
+    }
+}
+
+fn search(s: &mut State, client: &Client, now: f64, tx: &mut Tx) -> bool {
+    let Some(typed) = typed(s) else {
+        return false;
     };
-    let changed = typed != s.online.query;
-    if changed {
-        s.online.query = typed.into();
+    let titles = requests::search(s, client, &typed, now, tx);
+    let changed = typed != s.online.query || titles;
+    let again = std::mem::take(&mut s.online.search_again);
+    if typed != s.online.query {
         s.online.results.clear();
+        s.online.search_problem = None;
         s.online.search_ticket = s.online.search_ticket.wrapping_add(1);
         s.online.searching = !typed.is_empty();
         s.online.due = s.online.searching.then_some(now + 0.22);
+        s.online.query = typed;
+    } else if again && !typed.is_empty() && s.online.due.is_none() {
+        // After a failure there is nothing on screen to keep until the answer.
+        s.online.searching |= s.online.search_problem.take().is_some();
+        s.online.search_ticket = s.online.search_ticket.wrapping_add(1);
+        s.online.due = Some(now);
     }
     if let Some(due) = s.online.due {
         if now < due {
@@ -473,12 +540,19 @@ fn search(s: &mut State, client: &Client, now: f64, tx: &mut Tx) -> bool {
                 s.online.searching = false;
                 match result {
                     Ok(batch) => {
+                        s.online.results = batch.items.iter().map(|item| item.id.clone()).collect();
                         for item in batch.items {
-                            s.online.results.push(item.id.clone());
                             s.catalog.insert(item, false);
                         }
                     }
-                    Err(reason) => error(s, reason, tx),
+                    Err(reason) => {
+                        s.online.search_problem = Some(reason.message());
+                        // The page for it says so itself.
+                        let signs_out = matches!(reason, Error::Expired | Error::Locked);
+                        if signs_out || s.route != Route::Search {
+                            error(s, reason, tx);
+                        }
+                    }
                 }
             },
         );
@@ -581,7 +655,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     };
     super::curation::poll(s, &client, now, tx);
-    let mut changed = search(s, &client, now, tx);
+    let mut changed = requests::poll(s, &client, now, tx);
+    changed |= search(s, &client, now, tx);
     let utc = time::OffsetDateTime::now_utc();
     let minute = utc.unix_timestamp() / 60;
     if s.online.minute != Some(minute) {
@@ -689,9 +764,151 @@ pub fn change(s: &mut State, id: Id, change: Change) {
     );
 }
 
+/// As if the server had answered for the open page.
+#[cfg(test)]
+pub(crate) fn pretend_loaded(s: &mut State) {
+    let there = Load {
+        done: true,
+        visible: true,
+        ..Load::default()
+    };
+    s.online.requests.insert(current(s).unwrap(), there);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Nothing else on that page can take the remote.
+    #[test]
+    fn a_television_can_try_a_failed_page_again() {
+        use crate::ui::tv::tests::{focus, press, television};
+        let route = Route::Library("movies".into());
+        let mut s = State {
+            session: Session::SignedIn,
+            client: Some(crate::backend::client("http://127.0.0.1:1", "device".into()).unwrap()),
+            route: route.clone(),
+            ..State::default()
+        };
+        let load = Load {
+            done: true,
+            error: Some("Offline".into()),
+            ..Load::default()
+        };
+        s.online.requests.insert(current(&s).unwrap(), load);
+        let mut rt = television(s);
+        assert_eq!(focus(&rt), "page-retry");
+        press(&mut rt, rune::Key::Enter);
+        // Nobody answers there, so the page comes back with a reason of its own.
+        let start = std::time::Instant::now();
+        while !matches!(page_state(&rt.state), Some(Err(reason)) if reason != "Offline") {
+            assert!(start.elapsed() < Duration::from_secs(30), "still loading");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            rt.frame(0.1);
+        }
+        rt.frame(0.1);
+        assert_eq!(rt.state.route, route);
+        assert_eq!(focus(&rt), "page-retry");
+    }
+
+    /// A television with a client nobody answers, so that a test says when a page is there.
+    fn offline(route: Route) -> State {
+        State {
+            session: Session::SignedIn,
+            client: Some(crate::backend::client("http://127.0.0.1:1", "device".into()).unwrap()),
+            route,
+            catalog: crate::ui::tv::tests::catalogue(),
+            requests: requests::Requests::sample(),
+            ..State::default()
+        }
+    }
+
+    fn arrive(rt: &mut rune::Runtime<State>) {
+        rt.update(|s, _| pretend_loaded(s));
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+    }
+
+    #[test]
+    fn a_page_that_loads_on_a_second_try_takes_the_remote() {
+        use crate::ui::tv::tests::{focus, television};
+        for (route, first) in [
+            (Route::Home, "home-hero-play"),
+            (Route::Detail("item-0".into()), "detail-play"),
+            (Route::Requests, "requests-find"),
+            (Route::MyRequests, "request-request-106"),
+        ] {
+            let mut rt = television(offline(route));
+            // Fails here and not at the network, which takes seconds to refuse on Windows. This
+            // replaces the load that began as the page opened, so its answer no longer counts.
+            rt.update(|s, _| {
+                let load = Load {
+                    done: true,
+                    error: Some("Offline".into()),
+                    ..Load::default()
+                };
+                s.online.requests.insert(current(s).unwrap(), load);
+            });
+            rt.frame(0.1);
+            rt.frame(0.1);
+            assert_eq!(focus(&rt), "page-retry");
+            rt.key(rune::Key::Enter.into());
+            rt.frame(0.1);
+            assert_ne!(page_state(&rt.state), Some(Err("Offline")));
+            arrive(&mut rt);
+            assert_eq!(focus(&rt), first);
+        }
+    }
+
+    /// Home, with a library that was chosen in the sidebar and is on its way.
+    fn waiting_for_films() -> rune::Runtime<State> {
+        use crate::ui::tv::tests::{focus, press, television};
+        use rune::Key;
+        let mut s = offline(Route::Home);
+        pretend_loaded(&mut s);
+        let coming = Load {
+            busy: true,
+            ..Load::default()
+        };
+        let films = Route::Library("films".into());
+        s.online
+            .requests
+            .insert(Resource::Library("films".into()), coming);
+        let mut rt = television(s);
+        press(&mut rt, Key::Left);
+        press(&mut rt, Key::Down);
+        assert_eq!(focus(&rt), "tv-movies");
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.route, films);
+        assert_eq!(page_state(&rt.state), Some(Ok(())));
+        rt
+    }
+
+    #[test]
+    fn back_calls_off_a_page_on_its_way() {
+        use crate::ui::tv::tests::{focus, press};
+        let mut rt = waiting_for_films();
+        press(&mut rt, rune::Key::Escape);
+        assert_eq!(rt.state.route, Route::Home);
+        assert_eq!(focus(&rt), "home-hero-play");
+    }
+
+    #[test]
+    fn a_late_page_leaves_the_remote_in_the_sidebar() {
+        use crate::ui::tv::tests::{focus, press};
+        let mut rt = waiting_for_films();
+        press(&mut rt, rune::Key::Down);
+        let row = focus(&rt);
+        arrive(&mut rt);
+        assert_eq!(focus(&rt), row);
+        press(&mut rt, rune::Key::Right);
+        assert_eq!(focus(&rt), "library-tile-item-0");
+        // Without a move in the sidebar the page takes the remote as it opens.
+        let mut rt = waiting_for_films();
+        arrive(&mut rt);
+        assert_eq!(focus(&rt), "library-tile-item-0");
+    }
 
     #[test]
     fn returning_from_playback_keeps_visible_pages_through_refresh_and_failure() {

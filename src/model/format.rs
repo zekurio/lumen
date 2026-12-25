@@ -176,6 +176,12 @@ pub fn airs(d: Date) -> String {
     trf!("time.airs", day = d.day, month = tr(month))
 }
 
+/// The languages [`language`] has a name for, for a list to pick one from.
+pub const LANGUAGES: [&str; 18] = [
+    "en", "de", "fr", "es", "it", "nl", "sv", "da", "no", "fi", "pl", "ja", "ko", "zh", "pt", "ru",
+    "tr", "ar",
+];
+
 /// The native name of a track language, falling back to its code.
 pub fn language(code: &str) -> &str {
     match lumen_media::language_code(code) {

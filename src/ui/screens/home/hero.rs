@@ -156,7 +156,11 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut C
             .key("home-hero")
             .w_full()
             .px(m.margin)
-            .pt(size::HEADER + space::S2)
+            .pt(if t.tv {
+                kit::tv::TOP
+            } else {
+                size::HEADER + space::S2
+            })
             .min_h(m.hero_h)
             .justify_end()
             .items_start()
@@ -250,7 +254,10 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
 fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
     let size = if m.short { Size::Lg } else { Size::Xl };
     let info = info_target(c, item);
-    let mut buttons = row().key("home-hero-actions").gap(space::S3).items_center();
+    let mut buttons = row()
+        .key("home-hero-actions")
+        .gap(if t.tv { kit::tv::BUTTONS } else { space::S3 })
+        .items_center();
     if let Some(id) = c.play_id(item) {
         let playable = c.playable(item).unwrap_or(item);
         let spoken = playable.play_label();
@@ -291,18 +298,29 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
             .key("home-hero-info")
             .on_press(move |s: &mut State| s.go(Route::Detail(info_id.clone()))),
     );
-    let more = IconButton::new(&icons::MORE, tr("actions.more"))
-        .tonal(true)
-        .size(size)
-        .on_art(t.dark);
-    buttons.child(
-        kit::overlay::menu::trigger(more.build(t), MORE_MENU, false)
+    let more = if t.tv {
+        // Nobody can point at three dots to learn what they are.
+        Button::new(tr("common.more"))
+            .icon(&icons::MORE)
+            .size(size)
+            .on_art(t.dark)
+            .build(t)
+    } else {
+        IconButton::new(&icons::MORE, tr("actions.more"))
+            .tonal(true)
+            .size(size)
+            .on_art(t.dark)
+            .build(t)
+    };
+    let buttons = buttons.child(
+        kit::overlay::menu::trigger(more, MORE_MENU, false)
             .key(MORE_KEY)
             .on_press(|s: &mut State| {
                 let entries = hero_entries(s);
                 s.menus.toggle(MORE_MENU, &entries);
             }),
-    )
+    );
+    crate::ui::tv::top(buttons)
 }
 
 /// What the More menu offers for the hero's item.
@@ -336,7 +354,8 @@ fn hero_entries(s: &State) -> Vec<Entry> {
         .icon(&icons::BOOKMARK)
         .into(),
     ];
-    if target.id != item.id || item.kind != Kind::Series {
+    // On a television the button beside More says the same.
+    if !s.tv_mode() && (target.id != item.id || item.kind != Kind::Series) {
         out.push(Entry::Separator);
         let go = match target.kind {
             Kind::Series => tr("home.go_to_series"),
@@ -353,8 +372,10 @@ pub fn menu(s: &State, t: &Theme) -> Option<El> {
         return None;
     }
     let entries = hero_entries(s);
+    let subject = item(&s.catalog).map_or("", Item::heading);
     Menu::new(MORE_MENU, MORE_KEY, &entries)
         .label(tr("actions.more"))
+        .subject(subject)
         .build(t, &s.menus, menus, pick)
 }
 

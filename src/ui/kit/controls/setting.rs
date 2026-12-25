@@ -56,16 +56,9 @@ impl<'a> SettingRow<'a> {
     }
 
     pub fn build(self, t: &Theme, control: El) -> El {
-        let mut label = col().child(
-            text(self.name)
-                .font(rune::TextStyle {
-                    line_height: 14.0 * 1.3,
-                    ..ui(14.0, 650.0)
-                })
-                .color(t.fg),
-        );
+        let mut label = col().child(text(self.name).font(font::SETTING).color(t.fg).wrap());
         if let Some(help) = self.help {
-            label = label.child(text(help).font(font::SMALL).color(t.fg_3).wrap().mt(2.0));
+            label = label.child(text(help).font(font::BODY_L).color(t.fg_2).wrap().mt(4.));
         }
         let auto = self.label_width.is_none();
         label = match self.label_width {
@@ -83,7 +76,8 @@ impl<'a> SettingRow<'a> {
         let mut r = row()
             .w_full()
             .gap(24.0)
-            .py(8.0)
+            .min_h(76.)
+            .py(16.)
             .items_center()
             .child(label)
             .child(ctl);
@@ -103,7 +97,7 @@ impl<'a> SettingRow<'a> {
 /// The value beside a slider, such as "25°", "Subtle" or "0.15": 52 wide, right-aligned.
 pub fn value(t: &Theme, value: impl Into<String>) -> El {
     text(value.into())
-        .font(font::num(ui(14.0, 500.0)))
+        .font(font::num(ui(16., 500.)))
         .color(t.fg_2)
         .w(52.0)
         .align(Align::End)

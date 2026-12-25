@@ -7,6 +7,7 @@
 mod grid;
 mod jump;
 mod toolbar;
+mod tv;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,6 +16,8 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col};
+
+pub use tv::{enter, resume};
 
 use crate::app::{Route, State};
 use crate::model::{Id, LibraryKind, LibraryQuery, SortBy, jump_letter};
@@ -47,6 +50,7 @@ pub struct Screen {
     /// The library the page showed at its last poll, to tell when it is opened again.
     shown: Option<Id>,
     cache: RefCell<Option<QueryCache>>,
+    remote: tv::Remote,
 }
 
 /// What one library keeps while the window is open.
@@ -172,20 +176,24 @@ fn shape(kind: &LibraryKind) -> crate::ui::kit::tile::Shape {
 }
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let (w, h) = cx.window_size();
-    let m = shell::margin(w);
+    let w = shell::content_width(s, cx);
+    let h = cx.window_height();
+    let m = t.margin(w);
     let id = here(s).unwrap_or_default();
     let Some(library) = s.catalog.library(id) else {
         return shell::page(s, t, cx, Page::new(grid::unknown(t, m)));
     };
     let kept = s.screens.library.kept(id);
     let cached = s.screens.library.query_cache(s, id, &kept.query);
+    if t.tv {
+        return tv::view(s, t, cx, library, &kept, &cached);
+    }
     let item_count = cached.ids.len();
     if item_count == 0 && (!kept.filtered() || !s.catalog.has_library_items(id)) {
         let body = col()
             .w_full()
             .child(toolbar::heading(t, &library.name, m))
-            .child(grid::empty_library(t, library, m));
+            .child(grid::empty_library(t, library, None, m));
         return shell::page(s, t, cx, Page::new(body));
     }
 
@@ -248,6 +256,10 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if key.mods.cmd || key.mods.alt || key.mods.ctrl || key.mods.shift || key.mods.logo {
         return false;
     }
+    // Home can know some of the titles before the page is there.
+    if crate::app::online::page_state(s).is_some() {
+        return false;
+    }
     if matches!(&key.key, Key::Text(letter) if letter == "p")
         && let Some(id) = tx.focused().and_then(|k| k.strip_prefix("library-tile-"))
         && let Some(target) = s.catalog.item(id).and_then(|item| s.catalog.play_id(item))
@@ -277,6 +289,10 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 /// The page's turn between frames. True when it changed something. When a library opens
 /// again, its grid goes back to where it was left and the tile that was opened takes focus.
 pub fn poll(s: &mut State, _now: f64, tx: &mut Tx) -> bool {
+    // There the page itself says when it opens, see `enter`.
+    if s.tv_mode() {
+        return tv::settle(s, tx);
+    }
     let now = here(s).map(str::to_owned);
     if now == s.screens.library.shown {
         return false;

@@ -63,12 +63,20 @@ pub fn audio_tracks(version: Option<&MediaVersion>) -> Vec<Track> {
 
 /// Use the plan's order even if it offers no tracks. Only the offline
 /// player reads the catalogue's subtitle list directly.
+pub fn subtitles<'a>(
+    version: Option<&'a MediaVersion>,
+    plan: Option<&'a [SubtitleTrack]>,
+) -> &'a [SubtitleTrack] {
+    plan.or_else(|| version.map(|v| v.subtitle_tracks.as_slice()))
+        .unwrap_or_default()
+}
+
+/// The subtitle tracks as the list shows them: "Deutsch (forced)" over "SRT".
 pub fn subtitle_tracks(
     version: Option<&MediaVersion>,
     plan: Option<&[SubtitleTrack]>,
 ) -> Vec<Track> {
-    plan.or_else(|| version.map(|v| v.subtitle_tracks.as_slice()))
-        .unwrap_or_default()
+    subtitles(version, plan)
         .iter()
         .map(|s| {
             let mut track = Track::new(&s.label(), &s.format_label());

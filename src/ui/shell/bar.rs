@@ -7,6 +7,7 @@ use rune::{
 
 use super::{margin, places, search};
 use crate::app::{Route, SettingsPane, State};
+use crate::backend::WATCHLIST;
 use crate::i18n::{tr, trf};
 
 use crate::theme::{
@@ -132,7 +133,11 @@ pub(super) fn search_width(s: &State, cx: &Cx<State>) -> f32 {
 fn opened_from_a_page(route: &Route) -> bool {
     matches!(
         route,
-        Route::Detail(_) | Route::Person(_) | Route::Settings(_)
+        Route::Detail(_)
+            | Route::Person(_)
+            | Route::Settings(_)
+            | Route::RequestList(_)
+            | Route::Request(..)
     )
 }
 
@@ -390,8 +395,8 @@ fn mark(t: &Theme, look: Look) -> El {
 
 /// Opens a page from the header and closes the search.
 pub(super) fn go(s: &mut State, route: Route) {
-    let empty = s.search.text.is_empty();
-    s.shell.close_search(empty);
+    s.shell
+        .close_search(s.tv_mode() || s.search.text.is_empty());
     s.go(route);
 }
 
@@ -430,7 +435,7 @@ pub(super) fn icon_button(
     )
 }
 
-fn bell(s: &State, t: &Theme, look: Look) -> El {
+pub(super) fn bell(s: &State, t: &Theme, look: Look) -> El {
     let mut button = icon_button(t, look, &icons::BELL, tr("common.notifications"), BELL);
     let count = s.shell.notifications.unread;
     if count > 0 {
@@ -450,7 +455,7 @@ fn bell(s: &State, t: &Theme, look: Look) -> El {
 fn avatar(s: &State, t: &Theme, look: Look) -> El {
     let open = s.menus.is(PROFILE_MENU);
     let toggle = |s: &mut State| {
-        let entries = profile_entries();
+        let entries = profile_entries(s);
         s.menus.toggle(PROFILE_MENU, &entries);
     };
     let Some(profile) = s.catalog.profile() else {
@@ -490,8 +495,99 @@ fn avatar(s: &State, t: &Theme, look: Look) -> El {
     menu::trigger(kit::focus_ring(button, t), PROFILE_MENU, open).on_press(toggle)
 }
 
+/// The question before signing out on a television, where typing a password again is slow.
+pub(super) const SIGN_OUT_MENU: &str = "shell-sign-out";
+
+/// What belongs to the account on a television, which has no header for it, and the way out of
+/// an app that fills the screen.
+fn tv_profile_entries(s: &State) -> Vec<Entry> {
+    let mut inbox = Item::new("inbox", tr("common.notifications")).icon(&icons::BELL);
+    let unread = s.shell.notifications.unread;
+    if unread > 0 {
+        inbox = inbox.hint(trf!("header.new", count = unread));
+    }
+    let mut entries: Vec<Entry> = vec![inbox.into()];
+    if s.catalog.library(WATCHLIST).is_some() {
+        entries.push(
+            Item::new("watchlist", tr("common.watchlist"))
+                .icon(&icons::BOOKMARK)
+                .into(),
+        );
+    }
+    if s.screens.party.available() {
+        entries.push(
+            Item::new("party", tr("party.title"))
+                .icon(&icons::USERS)
+                .into(),
+        );
+    }
+    entries.extend([
+        Item::new("switch", tr("common.switch_profile"))
+            .icon(&icons::USER)
+            .into(),
+        Entry::Separator,
+        Item::new("desktop", tr("header.leave_tv"))
+            .icon(&icons::RESTORE)
+            .into(),
+        Item::new("quit", tr("header.quit")).icon(&icons::X).into(),
+        Entry::Separator,
+        Item::new("sign-out", tr("common.sign_out"))
+            .icon(&icons::SIGN_OUT)
+            .danger()
+            .into(),
+    ]);
+    entries
+}
+
+fn sign_out_entries() -> Vec<Entry> {
+    vec![
+        Item::new("stay", tr("header.stay")).into(),
+        Item::new("sign-out", tr("common.sign_out"))
+            .icon(&icons::SIGN_OUT)
+            .danger()
+            .into(),
+    ]
+}
+
+/// Asks before signing out on a television, and signs out right away at a desk. `from` is the
+/// element that asked and gets focus back when the answer is no.
+pub(crate) fn sign_out(s: &mut State, from: &'static str) {
+    if s.tv_mode() {
+        s.shell.sign_out_from = from;
+        s.menus.show(SIGN_OUT_MENU, &sign_out_entries());
+    } else {
+        s.shell.close_search(true);
+        s.sign_out();
+    }
+}
+
+/// The question [`sign_out`] asks. `return_to` takes the focus back.
+pub(crate) fn sign_out_sheet(s: &State, t: &Theme) -> Vec<El> {
+    if !s.menus.is(SIGN_OUT_MENU) {
+        return Vec::new();
+    }
+    Menu::new(SIGN_OUT_MENU, s.shell.sign_out_from, &sign_out_entries())
+        .label(tr("header.sign_out_question"))
+        .build(
+            t,
+            &s.menus,
+            |s: &mut State| &mut s.menus,
+            |s, id, _| {
+                if id == "sign-out" {
+                    s.shell.close_search(true);
+                    s.sign_out();
+                }
+            },
+        )
+        .into_iter()
+        .collect()
+}
+
 /// Keep even a large household one action away from the profile chooser.
-pub(super) fn profile_entries() -> Vec<Entry> {
+pub(super) fn profile_entries(s: &State) -> Vec<Entry> {
+    if s.tv_mode() {
+        return tv_profile_entries(s);
+    }
     vec![
         Item::new("switch", tr("common.switch_profile"))
             .icon(&icons::USERS)
@@ -511,13 +607,15 @@ pub(super) fn switch_profile(s: &mut State, id: &str, _tx: &mut Tx) {
     crate::ui::screens::signin::select(s, id);
 }
 
-fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {
+fn pick_profile(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
+        "inbox" => go(s, Route::Inbox),
+        "watchlist" => s.go_section(Route::Library(WATCHLIST.to_owned())),
+        "party" => crate::ui::screens::party::open(s),
+        "desktop" => s.toggle_tv(tx),
+        "quit" => tx.quit(),
         "settings" => go(s, Route::Settings(SettingsPane::Appearance)),
-        "sign-out" => {
-            s.shell.close_search(true);
-            s.sign_out();
-        }
+        "sign-out" => sign_out(s, AVATAR),
         "switch" => crate::ui::screens::signin::choose_profile(s),
         _ => {}
     }
@@ -526,17 +624,22 @@ fn pick_profile(s: &mut State, id: &str, _: &mut Tx) {
 /// What the header lays over the page: its menus, the bell's popover and the jump list.
 pub(super) fn overlays(s: &State, t: &Theme, cx: &mut Cx<State>, _clear: bool) -> Vec<El> {
     let mut layer = Vec::new();
-    layer.extend(places::menus(s, t, cx));
+    if !s.tv_mode() {
+        layer.extend(places::menus(s, t, cx));
+    }
     if s.menus.is(PROFILE_MENU) {
-        let entries = profile_entries();
+        let entries = profile_entries(s);
+        let name = s.catalog.profile().map_or("", |p| p.name.as_str());
         layer.extend(
             Menu::new(PROFILE_MENU, AVATAR, &entries)
                 .label(tr("common.profile"))
+                .subject(name)
                 .width(240.0)
                 .place(rune::Side::Bottom, rune::Align::End)
                 .build(t, &s.menus, |s| &mut s.menus, pick_profile),
         );
     }
+    layer.extend(sign_out_sheet(s, t));
     if s.menus.is(BELL_MENU) {
         layer.push(
             overlay::popover(
@@ -586,6 +689,7 @@ pub(super) fn buttons(t: &Theme, cx: &mut Cx<State>, on_art: bool, in_bar: bool)
             .on_art(on_art)
             .build(t)
             .key(key)
+            .focusable(in_bar)
             .no_window_drag()
     };
     let mut group = row().key("window-buttons").gap(2.0).items_center();

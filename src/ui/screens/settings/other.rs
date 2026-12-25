@@ -20,14 +20,14 @@ use crate::ui::kit::controls::SettingRow;
 
 fn title(t: &Theme, title: &str) -> El {
     text(title.to_owned())
-        .font(font::HEAD_M)
+        .font(font::HEAD_L)
         .color(t.fg)
         .role("heading")
         .mb(14.0)
 }
 
 fn line(t: &Theme, words: String) -> El {
-    text(words).font(font::BODY).color(t.fg_2).wrap().w_full()
+    text(words).font(font::BODY_L).color(t.fg_2).wrap().w_full()
 }
 
 const LANGUAGES: &[&str] = &[
@@ -36,7 +36,7 @@ const LANGUAGES: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-enum List {
+pub(super) enum List {
     Quality,
     Audio,
     Subtitles,
@@ -47,7 +47,7 @@ enum List {
 }
 
 impl List {
-    fn options(self, s: &State) -> Vec<(String, String)> {
+    pub(super) fn options(self, s: &State) -> Vec<(String, String)> {
         match self {
             Self::Font | Self::Color | Self::Edge => {
                 let options: &[(&str, &str)] = match self {
@@ -127,7 +127,7 @@ impl List {
         }
     }
 
-    fn value(self, p: &mut Preferences) -> &mut String {
+    pub(super) fn value(self, p: &mut Preferences) -> &mut String {
         match self {
             Self::Quality => &mut p.quality,
             Self::Audio => &mut p.audio_language,
@@ -139,8 +139,9 @@ impl List {
         }
     }
 
-    fn row(self, s: &State, t: &Theme, layers: &mut Vec<El>) -> El {
-        let (key, label, hint) = match self {
+    /// The key of its menu, its name and a line of help.
+    pub(super) fn words(self) -> (&'static str, &'static str, &'static str) {
+        match self {
             Self::Quality => (
                 "settings-quality",
                 tr("common.video_quality"),
@@ -176,7 +177,11 @@ impl List {
                 tr("settings.output"),
                 tr("settings.output_help"),
             ),
-        };
+        }
+    }
+
+    fn row(self, s: &State, t: &Theme, layers: &mut Vec<El>) -> El {
+        let (key, label, hint) = self.words();
         let trigger = format!("{key}-trigger");
         let choices = self.options(s);
         let mut prefs = s.connection.playback.clone();
@@ -214,6 +219,7 @@ impl List {
         );
         let button = menu::trigger(
             Button::new(&label_text)
+                .lg()
                 .trailing(&icons::CHEVRON_DOWN)
                 .build(t)
                 .max_w(320.),
@@ -268,13 +274,13 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
         let current = s.catalog.profile().is_some_and(|p| p.id == id);
         let mut entry = row()
             .w_full()
-            .py(space::S3)
+            .py(space::S4)
             .gap(space::S3)
             .items_center()
             .child(s.avatar(profile).build(t))
             .child(
                 text(profile.name.clone())
-                    .font(font::STRONG)
+                    .font(font::SETTING)
                     .color(t.fg)
                     .grow(1.)
                     .shrink(),
@@ -282,7 +288,7 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
         if current {
             entry = entry.child(
                 text(tr("settings.current_profile"))
-                    .font(font::SMALL)
+                    .font(font::BODY)
                     .color(t.accent_text),
             );
         } else {
@@ -304,8 +310,11 @@ fn profiles(s: &State, t: &Theme, mut body: El) -> El {
     body
 }
 
+/// How far a skip goes, in seconds.
+pub(super) const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
+pub(super) const SCALES: [f32; 5] = [0.75, 1., 1.25, 1.5, 2.];
+
 fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
-    const STEPS: [u8; 5] = [5, 10, 15, 30, 60];
     let (label, key, seconds) = if forward {
         (
             tr("shortcuts.skip_forward"),
@@ -323,6 +332,7 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
     SettingRow::new(label).label_width(None).end(true).build(
         t,
         Segmented::new(key, label, &["5s", "10s", "15s", "30s", "60s"], selected)
+            .large()
             .on_select(move |s: &mut State, i, _: &mut Tx| {
                 let prefs = &mut s.connection.playback;
                 if forward {
@@ -338,6 +348,7 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
 
 fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
     use crate::ui::kit::controls::kbd;
+    body = body.child(line(t, tr("shortcuts.controller").into()).mb(space::S4));
     body = body.child(line(t, tr("shortcuts.help").into()).mb(space::S3));
     for &(action, default) in crate::app::connection::SHORTCUTS {
         let label = if s.screens.settings.binding == Some(default) {
@@ -352,7 +363,7 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
                 .build(
                     t,
                     Button::new(&label)
-                        .sm()
+                        .lg()
                         .build(t)
                         .key(format!("shortcut-{default}"))
                         .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
@@ -375,6 +386,9 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
         )
         .child(title(t, tr("shortcuts.other")).mt(space::S5));
     for (i, (action, keys)) in [
+        (tr("settings.tv"), "F9"),
+        (tr("header.sidebar"), "F2"),
+        (tr("shortcuts.keyboard"), "F8"),
         (tr("common.search"), kbd::SEARCH_SHORTCUT),
         (tr("common.go_back"), kbd::BACK_SHORTCUT),
         (tr("shortcuts.open_item"), "Enter"),
@@ -402,11 +416,9 @@ fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
 }
 
 pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El>) -> El {
-    let name = super::NAV[super::index_of(pane)].1;
     let body = col()
         .key(format!("settings-pane-{pane:?}").to_lowercase())
-        .w_full()
-        .child(title(t, tr(name)));
+        .w_full();
     let prefs = &s.connection.playback;
     match pane {
         SettingsPane::Playback => body
@@ -433,8 +445,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
             .child(List::Audio.row(s, t, layers))
             .child(List::Output.row(s, t, layers)),
         SettingsPane::Subtitles => {
-            let sizes = [0.75, 1., 1.25, 1.5, 2.];
-            let selected = sizes
+            let selected = SCALES
                 .iter()
                 .position(|v| *v == prefs.subtitle_scale)
                 .unwrap_or(1);
@@ -453,8 +464,9 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                                 selected,
                             )
                             .tight(true)
+                            .large()
                             .on_select(move |s, i, _| {
-                                s.connection.playback.subtitle_scale = sizes[i];
+                                s.connection.playback.subtitle_scale = SCALES[i];
                                 s.connection.save();
                             })
                             .build(t),

@@ -149,17 +149,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     .disabled(busy)
     .on_change(|s, _| s.screens.signin.missing.name = false)
     .on_submit(super::submit);
-    let password = TextField::new(
-        "signin-password",
-        tr("signin.password"),
-        &page.password,
-        |s| &mut s.screens.signin.password,
-    )
-    .secret(true)
-    .height(field_h)
-    .disabled(busy)
-    .on_change(|s, _| s.screens.signin.missing.password = false)
-    .on_submit(super::submit);
+    let password = password_field(page).height(field_h);
 
     let mut form = col()
         .w_full()
@@ -235,20 +225,11 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
         form = form.child(problem_note(t, problem));
     }
     if page.locked.is_some() {
-        let pin = TextField::new("signin-pin", tr("signin.profile_pin"), &page.pin, |s| {
-            &mut s.screens.signin.pin
-        })
-        .secret(true)
-        .height(if short { 36. } else { 42. })
-        .placeholder(tr("signin.pin"))
-        .disabled(page.busy)
-        .on_submit(super::submit);
+        let pin = pin_field(page).height(if short { 36. } else { 42. });
         form = form
             .child(
                 field(t, tr("signin.profile_pin"), pin, None, short).on_mount(
-                    |_: &mut State, tx: &mut rune::Tx| {
-                        tx.focus("signin-pin-input", false);
-                    },
+                    |_: &mut State, tx: &mut rune::Tx| tx.focus("signin-pin-input", false),
                 ),
             )
             .child(submit_button(
@@ -288,7 +269,7 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
     } else {
         for p in &page.profiles {
             let id = p.id.clone();
-            let mut choice = row()
+            let choice = row()
                 .w_full()
                 .h(if short { 38. } else { 52. })
                 .gap(space::S3)
@@ -312,13 +293,11 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
                         .grow(1.)
                         .shrink(),
                 );
-            if p.has_pin {
-                choice = choice.child(
-                    icon(&icons::LOCK, 16.)
-                        .color(t.fg_3)
-                        .label(tr("signin.pin_required")),
-                );
-            }
+            let choice = choice.children(p.has_pin.then(|| {
+                icon(&icons::LOCK, 16.)
+                    .color(t.fg_3)
+                    .label(tr("signin.pin_required"))
+            }));
             form = form.child(
                 kit::focus_ring(choice, t)
                     .mb(if short { 6. } else { space::S2 })
@@ -339,6 +318,29 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
             .mt(if short { space::S1 } else { space::S3 })
             .on_press(|s: &mut State| s.sign_out()),
     )
+}
+
+pub(super) fn password_field(page: &super::Screen) -> TextField<'_> {
+    TextField::new(
+        "signin-password",
+        tr("signin.password"),
+        &page.password,
+        |s| &mut s.screens.signin.password,
+    )
+    .secret(true)
+    .disabled(page.busy)
+    .on_change(|s, _| s.screens.signin.missing.password = false)
+    .on_submit(super::submit)
+}
+
+pub(super) fn pin_field(page: &super::Screen) -> TextField<'_> {
+    TextField::new("signin-pin", tr("signin.profile_pin"), &page.pin, |s| {
+        &mut s.screens.signin.pin
+    })
+    .secret(true)
+    .placeholder(tr("signin.pin"))
+    .disabled(page.busy)
+    .on_submit(super::submit)
 }
 
 /// Keep labels visible above each field, falling back to full-width placeholders
@@ -546,7 +548,7 @@ fn code(t: &Theme, digits: &str, host: &str) -> El {
 }
 
 /// Eight digits as four and four.
-fn spaced(digits: &str) -> String {
+pub(super) fn spaced(digits: &str) -> String {
     let chars: Vec<char> = digits.chars().collect();
     if chars.len() == 8 {
         let (a, b) = chars.split_at(4);
@@ -561,7 +563,7 @@ fn spaced(digits: &str) -> String {
 }
 
 /// Keep the activation path visible for manual sign-in on another device.
-fn verification_address<'a>(uri: &'a str, fallback: &'a str) -> &'a str {
+pub(super) fn verification_address<'a>(uri: &'a str, fallback: &'a str) -> &'a str {
     let destination = uri.strip_prefix("https://").unwrap_or(uri);
     let address = destination.split(['?', '#']).next().unwrap_or("");
     if address.is_empty() {

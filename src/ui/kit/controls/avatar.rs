@@ -52,6 +52,12 @@ impl<'a> Avatar<'a> {
         self
     }
 
+    /// How wide the circle is.
+    pub fn side(mut self, side: f32) -> Self {
+        self.size = side;
+        self
+    }
+
     pub fn build(self, t: &Theme) -> El {
         let (fill, ink) = match self.look {
             AvatarLook::Plain => (t.surface_3, t.fg),
@@ -69,7 +75,15 @@ impl<'a> Avatar<'a> {
         if self.pixels.as_ref().is_none_or(|p| p.size().0 == 0) {
             circle = circle.child(
                 text(self.initials)
-                    .font(font::STRONG)
+                    .font(if side > size::AVATAR {
+                        rune::TextStyle {
+                            size: side * 0.36,
+                            line_height: side * 0.36,
+                            ..font::STRONG
+                        }
+                    } else {
+                        font::STRONG
+                    })
                     .color(ink)
                     .a11y_hidden(),
             );

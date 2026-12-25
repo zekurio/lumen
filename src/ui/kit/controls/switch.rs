@@ -8,9 +8,9 @@ use crate::theme::{
 };
 use crate::ui::kit;
 
-const W: f32 = 34.0;
-const H: f32 = 20.0;
-const KNOB: f32 = 14.0;
+const W: f32 = 48.0;
+const H: f32 = 28.0;
+const KNOB: f32 = 22.0;
 const INSET: f32 = 3.0;
 
 /// A switch. Attach `.on_press(..)` that flips the setting to what `build` returns. `label`

@@ -82,6 +82,12 @@ impl Jobs {
         };
     }
 
+    /// Whether every result has arrived.
+    #[cfg(test)]
+    pub fn idle(&self) -> bool {
+        self.pending == 0
+    }
+
     pub fn run<T: Send + 'static>(
         &mut self,
         work: impl FnOnce() -> T + Send + 'static,

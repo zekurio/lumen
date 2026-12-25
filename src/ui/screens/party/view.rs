@@ -1,7 +1,7 @@
 use super::{Action, Party, Room, State, Toast, change, enter, exit, open, start_player, tr};
-use crate::backend::party::Message;
+use crate::backend::party::{Member, Message};
 use crate::i18n::trf;
-use crate::model::{Availability, Kind, format};
+use crate::model::{Availability, Item, Kind, format};
 use crate::theme::{Theme, tok::space};
 use crate::ui::screens::detail;
 use crate::ui::{
@@ -273,41 +273,7 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
         body = body.child(controls);
     }
     if !playing && (host || voting) {
-        let item = p
-            .episode
-            .as_deref()
-            .and_then(|id| s.catalog.item(id))
-            .or_else(|| {
-                detail::target(s)
-                    .and_then(|target| s.catalog.play_id(target.item))
-                    .and_then(|id| s.catalog.item(&id))
-            })
-            .filter(|item| item.availability == Availability::Available)
-            .filter(|item| matches!(item.kind, Kind::Movie | Kind::Episode));
-        if let Some(item) = item.filter(|item| {
-            voting
-                || r.selected_content_id.as_ref() != Some(&item.id)
-                || s.online
-                    .versions
-                    .get(&item.id)
-                    .is_some_and(|v| Some(v) != r.selected_file_id.as_ref())
-        }) {
-            let id = item.id.clone();
-            let file = s.online.versions.get(&id).cloned();
-            let (label, op) = if voting {
-                (
-                    tr("party.suggest"),
-                    Action::Suggest {
-                        content: id,
-                        kind: item.kind.as_str().into(),
-                        title: item.title.clone(),
-                    },
-                )
-            } else if caps.staged_selection {
-                (tr("party.choose"), Action::Stage(id, file))
-            } else {
-                (tr("party.start"), Action::Select(id, file))
-            };
+        if let Some((item, label, op)) = candidate(s, r) {
             body = body.child(
                 line()
                     .child(
@@ -375,17 +341,7 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
         .iter()
         .filter(|m| m.connected && (p.connected || !m.is_self))
     {
-        let status = if playing && m.is_buffering {
-            tr("party.buffering")
-        } else if playing && m.is_syncing {
-            tr("party.syncing")
-        } else if m.is_host {
-            tr("party.host")
-        } else if m.lobby_ready || (playing && m.is_ready) {
-            tr("party.ready")
-        } else {
-            tr("party.joined")
-        };
+        let status = status(r, m);
         people = people.child(
             line()
                 .child(
@@ -451,7 +407,70 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
     })
 }
 
+/// The title of the page under the dialog, when this viewer can bring it to the party, and what
+/// doing so is called.
+pub(super) fn candidate<'a>(s: &'a State, r: &Room) -> Option<(&'a Item, &'static str, Action)> {
+    let voting = r.selection_mode == "vote";
+    if r.phase == "playing" || !(r.self_can_manage_room || voting) {
+        return None;
+    }
+    let p = &s.screens.party;
+    let item = p
+        .episode
+        .as_deref()
+        .and_then(|id| s.catalog.item(id))
+        .or_else(|| {
+            detail::target(s)
+                .and_then(|target| s.catalog.play_id(target.item))
+                .and_then(|id| s.catalog.item(&id))
+        })
+        .filter(|item| item.availability == Availability::Available)
+        .filter(|item| matches!(item.kind, Kind::Movie | Kind::Episode))?;
+    let file = s.online.versions.get(&item.id);
+    if !voting
+        && r.selected_content_id.as_ref() == Some(&item.id)
+        && file.is_none_or(|v| Some(v) == r.selected_file_id.as_ref())
+    {
+        return None;
+    }
+    let (id, file) = (item.id.clone(), file.cloned());
+    let (label, op) = if voting {
+        (
+            tr("party.suggest"),
+            Action::Suggest {
+                content: id,
+                kind: item.kind.as_str().into(),
+                title: item.title.clone(),
+            },
+        )
+    } else if p.caps.as_ref().is_some_and(|c| c.staged_selection) {
+        (tr("party.choose"), Action::Stage(id, file))
+    } else {
+        (tr("party.start"), Action::Select(id, file))
+    };
+    Some((item, label, op))
+}
+
+/// What a member of the room is doing.
+pub(super) fn status(r: &Room, m: &Member) -> &'static str {
+    let playing = r.phase == "playing";
+    if playing && m.is_buffering {
+        tr("party.buffering")
+    } else if playing && m.is_syncing {
+        tr("party.syncing")
+    } else if m.is_host {
+        tr("party.host")
+    } else if m.lobby_ready || (playing && m.is_ready) {
+        tr("party.ready")
+    } else {
+        tr("party.joined")
+    }
+}
+
 pub fn dialog(s: &State, t: &Theme, h: f32) -> El {
+    if t.tv {
+        return super::television::panel(s, t);
+    }
     let p = &s.screens.party;
     let head = line()
         .child(

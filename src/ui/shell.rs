@@ -17,11 +17,20 @@ use crate::theme::{
 };
 
 mod bar;
-mod inbox;
+pub(crate) mod inbox;
 pub use crate::theme::tok::size::margin;
 use inbox::Notifications;
 mod places;
 mod search;
+pub(crate) mod sidebar;
+
+pub(crate) use bar::{AVATAR, sign_out, sign_out_sheet};
+pub(crate) use search::{Hit, matches as search_matches};
+
+/// Space left for the page after reserving the TV sidebar.
+pub fn content_width(s: &State, cx: &Cx<State>) -> f32 {
+    cx.window_width() - sidebar::width(s)
+}
 
 /// How the header sits on a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +163,8 @@ pub struct Shell {
     pub jump: bool,
     /// Which result of the jump list is highlighted.
     pub highlight: usize,
+    /// What asked to sign out on a television.
+    sign_out_from: &'static str,
 }
 
 impl Shell {
@@ -190,7 +201,7 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             if s.menus.menu.is_some() {
                 s.menus.close();
                 true
-            } else if s.shell.jump || s.shell.search_open {
+            } else if !s.tv_mode() && (s.shell.jump || s.shell.search_open) {
                 let empty = s.search.text.is_empty();
                 s.shell.close_search(empty);
                 true
@@ -253,14 +264,23 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     // asked for, because no page with a hero opens without a profile.
     let guest = page.chrome != Chrome::Bare && s.session != Session::SignedIn;
     let (over, solid) = if guest { (false, true) } else { (over, solid) };
+    let side = sidebar::width(s);
+    let tv = side > 0.;
     let header = match page.chrome {
+        Chrome::Bare if s.tv_mode() => el(),
         Chrome::Bare => bar::bare(t, cx),
         _ if guest => bar::guest(t, cx),
+        _ if tv => sidebar::view(s, t, cx),
         _ => bar::header(s, t, cx, !solid),
     };
 
     let top_inset = cx.chrome_insets().top;
-    let follows = page.chrome == Chrome::OverArt && !page.own_scroll && !guest;
+    let band = if !tv {
+        size::HEADER + top_inset
+    } else {
+        top_inset
+    };
+    let follows = page.chrome == Chrome::OverArt && !page.own_scroll && !guest && !tv;
     if !follows {
         s.shell.fade.set(if solid { 1.0 } else { 0.0 });
     }
@@ -268,11 +288,12 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         page.body.grow(1.0).min_h(0.0)
     } else {
         let mut content = col().w_full().child(page.body);
-        if page.chrome == Chrome::OverArt {
+        if page.chrome == Chrome::OverArt && !tv {
             content = content.child(fold_watch(page.hero, top_inset));
         }
         let scroller = col()
             .key(SCROLL_KEY)
+            .scroll_padding_sides([band, 0., 12., 0.])
             .w_full()
             .grow(1.0)
             .min_h(0.0)
@@ -308,7 +329,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .pt(if over { 0. } else { size::HEADER + top_inset })
+        .pt(if over { 0. } else { band })
         .fill(t.bg)
         .child(body);
     // The loader waits before it shows, so that page keeps its entrances.
@@ -317,12 +338,34 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     } else {
         body.instant_entrances()
     };
-    let content = col()
+    let body = if loading {
+        body
+    } else {
+        body.on_mount(super::tv::enter)
+    };
+    let mut content = col()
         .key("page-content")
         .w_full()
+        .pl(side)
         .grow(1.)
         .min_h(0.)
         .child(body);
+    if s.tv_mode() {
+        // Not on the window: the arrows would then also find the sidebar, at whatever row is
+        // nearest. It opens at its current one.
+        content = content.directional_focus();
+        if sidebar::is_open(s) {
+            content = content.child(
+                el().key("tv-sidebar-shade")
+                    .absolute(0., 0.)
+                    .w_full()
+                    .h_full()
+                    .fill(t.scrim.alpha(0.5))
+                    .inert()
+                    .a11y_hidden(),
+            );
+        }
+    }
     let root = col()
         .key("shell")
         .w_full()
@@ -333,7 +376,9 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         .child(header.absolute(0., 0.));
     let mut layer = page.overlays;
     if page.chrome != Chrome::Bare && !guest {
-        layer.extend(super::screens::cards::held_button(s, t, cx));
+        if !tv {
+            layer.extend(super::screens::cards::held_button(s, t, cx));
+        }
         layer.extend(super::screens::cards::menu(s, t, cx));
         layer.extend(bar::overlays(s, t, cx, !solid));
     }
@@ -352,6 +397,12 @@ fn slot_key(route: &Route) -> String {
         Route::Detail(id) => format!("page-detail-{id}"),
         Route::Player(id) => format!("page-player-{id}"),
         Route::Settings(_) => "page-settings".to_owned(),
+        Route::Search => "page-search".to_owned(),
+        Route::Inbox => "page-inbox".to_owned(),
+        Route::Requests => "page-requests".to_owned(),
+        Route::MyRequests => "page-my-requests".to_owned(),
+        Route::RequestList(list) => format!("page-requests-{}", list.key()),
+        Route::Request(media, id) => format!("page-request-{}-{id}", media.as_str()),
     }
 }
 
@@ -382,6 +433,9 @@ pub(crate) fn current_place(s: &State) -> Option<String> {
         Route::Library(id) => Some(id.clone()),
         Route::Detail(id) | Route::Player(id) => {
             s.catalog.item(id).map(|item| item.library_id.clone())
+        }
+        Route::Requests | Route::MyRequests | Route::RequestList(_) | Route::Request(..) => {
+            Some(places::REQUESTS.to_owned())
         }
         _ => None,
     }

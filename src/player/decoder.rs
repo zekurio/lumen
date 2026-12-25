@@ -349,6 +349,10 @@ impl Decoder {
                 self.scale = scale;
                 available.map_or(Ok(()), |p| p.subtitle_scale(scale))
             }
+            Command::SubtitleStyle(style) => {
+                self.style = style;
+                available.map_or(Ok(()), |p| p.subtitle_style(&self.style))
+            }
             Command::SubtitlePosition(position) => {
                 self.subtitle_position = position;
                 available.map_or(Ok(()), |p| p.subtitle_position(position))

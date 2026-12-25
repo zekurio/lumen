@@ -49,6 +49,8 @@ struct Entry {
     priority: AtomicBool,
     last_used: AtomicU64,
     retry: Option<Instant>,
+    /// The last try brought no picture.
+    broken: bool,
     size: u64,
 }
 
@@ -125,15 +127,20 @@ impl Cache {
         }
     }
 
-    fn complete(&mut self, request: &Arc<Request>, size: u64) {
+    /// Notes how a request ended. True when that is the first failure of a picture, or its
+    /// arrival after one.
+    fn complete(&mut self, request: &Arc<Request>, size: u64) -> bool {
         if let Some(entry) = self.entries.get_mut(&request.key)
             && Arc::ptr_eq(&entry.request, request)
         {
             self.bytes = self.bytes.saturating_sub(entry.size) + size;
             entry.size = size;
             entry.retry = (size == 0).then(|| Instant::now() + RETRY_DELAY);
+            let turned = std::mem::replace(&mut entry.broken, size == 0) != entry.broken;
             self.trim();
+            return turned;
         }
+        false
     }
 }
 
@@ -385,6 +392,8 @@ struct Pool {
     cache: RwLock<Cache>,
     clock: AtomicU64,
     changed: AtomicBool,
+    turns: AtomicU64,
+    wake: OnceLock<rune::Waker>,
     queue: Arc<WorkQueue>,
 }
 
@@ -428,6 +437,8 @@ impl Artwork {
             cache: RwLock::default(),
             clock: AtomicU64::new(1),
             changed: AtomicBool::new(false),
+            turns: AtomicU64::new(0),
+            wake: OnceLock::new(),
             queue: queue.clone(),
         });
         let disk = DiskCache::open().map(Arc::new);
@@ -444,7 +455,7 @@ impl Artwork {
                     let image = load(&client, disk.as_deref(), &request);
                     let Some(pool) = active.upgrade() else { break };
                     let size = image.as_ref().map_or(0, |im| im.as_raw().len() as u64);
-                    pool.cache.write().unwrap().complete(&request, size);
+                    let turned = pool.cache.write().unwrap().complete(&request, size);
                     if let Some(image) = image {
                         if request.compute_hue
                             && let Some(hue) = poster_hue(&image)
@@ -454,6 +465,12 @@ impl Artwork {
                         }
                         publish(&request.pixels, image);
                     }
+                    if turned {
+                        pool.turns.fetch_add(1, Ordering::Release);
+                        if let Some(wake) = pool.wake.get() {
+                            wake();
+                        }
+                    }
                 }
             });
         }
@@ -462,6 +479,15 @@ impl Artwork {
 
     pub fn tint_changed(&self) -> bool {
         self.0.changed.swap(false, Ordering::Acquire)
+    }
+
+    /// How often a picture failed, or arrived after all. For a page that shows something else in
+    /// place of a failed one. `wake` is called from then on when the number changes.
+    pub fn turns(&self, wake: Option<&rune::Waker>) -> u64 {
+        if let Some(wake) = wake {
+            self.0.wake.get_or_init(|| wake.clone());
+        }
+        self.0.turns.load(Ordering::Acquire)
     }
 
     pub fn trim_unseen(&self) {
@@ -626,6 +652,7 @@ impl Image {
                 last_used: AtomicU64::new(tick),
                 request: request.clone(),
                 retry: None,
+                broken: false,
                 size: 0,
             },
         );
@@ -646,6 +673,14 @@ impl Image {
                 .get(&self.key)
                 .and_then(|entry| entry.retry)
                 .is_some_and(|at| Instant::now() < at)
+        })
+    }
+
+    /// The last try brought no picture, whether or not another is on its way.
+    pub fn broken(&self) -> bool {
+        self.pool.upgrade().is_some_and(|pool| {
+            let cache = pool.cache.read().unwrap();
+            cache.entries.get(&self.key).is_some_and(|e| e.broken)
         })
     }
 
@@ -705,6 +740,8 @@ mod tests {
             cache: RwLock::default(),
             clock: AtomicU64::new(1),
             changed: AtomicBool::new(false),
+            turns: AtomicU64::new(0),
+            wake: OnceLock::new(),
             queue: Arc::new(WorkQueue::new()),
         }));
         for n in 0..10 {
@@ -781,6 +818,7 @@ mod tests {
                     last_used: AtomicU64::new(n + 1),
                     request: request.clone(),
                     retry: None,
+                    broken: false,
                     size: 0,
                 },
             );

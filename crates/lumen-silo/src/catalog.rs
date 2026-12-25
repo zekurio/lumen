@@ -58,6 +58,7 @@ struct Card {
     season_number: Option<u32>,
     episode_number: Option<u32>,
     play_content_id: Option<String>,
+    tmdb_id: Option<String>,
     year: Option<u16>,
     added_at: Option<String>,
     air_date: Option<String>,
@@ -348,6 +349,7 @@ impl Card {
         item.season_number = self.season_number;
         item.episode_number = self.episode_number;
         item.play_content_id = self.play_content_id.filter(|v| !v.is_empty());
+        item.tmdb_id = self.tmdb_id.and_then(|id| id.parse().ok());
         let poster = self.series_poster_url.or(self.poster_url);
         item.poster.remote = poster.map(ImageRef::new);
         let still = self.still_url.or_else(|| {

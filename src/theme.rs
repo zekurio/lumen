@@ -66,6 +66,8 @@ pub mod tok {
         /// Page margin, and the tighter one below [`COMPACT_BELOW`].
         pub const MARGIN: f32 = 32.0;
         pub const MARGIN_COMPACT: f32 = 24.0;
+        /// The margin on a television, whose edges can be cut off and which has room to spare.
+        pub const MARGIN_TV: f32 = 48.0;
         /// Below this window width the header folds and the margin tightens.
         pub const COMPACT_BELOW: f32 = 960.0;
         /// From this window width a detail title can use the largest display style.
@@ -363,6 +365,17 @@ impl Lch {
     }
 }
 
+impl Theme {
+    /// The page margin for a page this wide.
+    pub fn margin(&self, width: f32) -> f32 {
+        if self.tv {
+            tok::size::MARGIN_TV
+        } else {
+            tok::size::margin(width)
+        }
+    }
+}
+
 macro_rules! roles {
     ($($(#[$doc:meta])* $field:ident $name:literal,)*) => {
         /// Every colour a view may use, resolved for one scheme.
@@ -373,6 +386,8 @@ macro_rules! roles {
             pub hue: f32,
             /// Device pixels to a point, which says how large a picture is worth keeping.
             pub scale: f32,
+            /// The window is on a television and driven by a remote. Set once a frame.
+            pub tv: bool,
             $($(#[$doc])* pub $field: Color,)*
         }
 
@@ -408,6 +423,7 @@ macro_rules! roles {
                 self.dark.hash(&mut h);
                 self.hue.to_bits().hash(&mut h);
                 self.scale.to_bits().hash(&mut h);
+                self.tv.hash(&mut h);
                 $(
                     self.$field.r.to_bits().hash(&mut h);
                     self.$field.g.to_bits().hash(&mut h);
@@ -637,6 +653,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         dark,
         hue,
         scale: 1.0,
+        tv: false,
         sunken: sunken.color(),
         bg: bg.color(),
         surface_1: surface_1.color(),

@@ -45,6 +45,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 sys-locale = "0.3"
 # Theme files and translations.
 toml = { version = "1", default-features = false, features = ["std", "parse", "display", "serde"] }
+# Gamepad input for TV mode. Linux uses libudev for hotplug.
+gilrs = "0.11.2"
 
 [dev-dependencies]
 lumen-silo = { path = "crates/lumen-silo", features = ["test-support"] }

@@ -130,6 +130,18 @@ impl Picture {
         self.el_on(t, w, h, t.surface_1)
     }
 
+    /// A logo, whole and centred within `w` by `h` points. `None` without one, or when
+    /// it did not arrive.
+    pub fn logo(&self, t: &Theme, w: f32, h: f32) -> Option<El> {
+        let image = self.sized(t, w, h)?;
+        // This also asks again for one that failed a while ago.
+        let pixels = image.pixels()?;
+        if image.broken() {
+            return None;
+        }
+        Some(el().size(w, h).pixels_fit(&pixels, SurfaceFit::Fit))
+    }
+
     /// The picture on `ground`, which shows until a remote one arrives. The drawn placeholder
     /// is for a title with no picture: under one that is on its way, a page of them flashes
     /// by each time a library opens.
