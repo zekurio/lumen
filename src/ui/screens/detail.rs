@@ -268,11 +268,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 
 /// The route names nothing in the catalogue.
 fn missing(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let (help, help_font) = if t.tv {
-        (tr("detail.gone_help_tv"), font::BODY_L)
-    } else {
-        (tr("detail.gone_help"), font::BODY)
-    };
+    let help_font = if t.tv { font::BODY_L } else { font::BODY };
     let mut body = col()
         .key("detail-missing")
         .w_full()
@@ -280,7 +276,7 @@ fn missing(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .items_center()
         .gap(space::S2)
         .child(text(tr("detail.gone")).font(font::HEAD_L).color(t.fg))
-        .child(text(help).font(help_font).color(t.fg_3));
+        .child(text(tr("detail.gone_help")).font(help_font).color(t.fg_3));
     if t.tv {
         body = body.child(
             Button::new(tr("common.go_back"))

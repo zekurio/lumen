@@ -354,9 +354,9 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
                 row()
                     .absolute(8., 8.)
                     .h(24.)
-                    .px(10.)
+                    .px(space::S2)
                     .center()
-                    .radius(radius::FULL)
+                    .radius(radius::R2)
                     .fill(t.accent)
                     .child(text(label).font(font::STRONG).color(t.on_accent)),
             );
@@ -404,7 +404,7 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
                 text(title.clone())
                     .w_full()
                     .mt(space::S2)
-                    .font(font::BODY_L.lh(21.))
+                    .font(font::TILE)
                     .color(t.fg)
                     .truncate()
                     .help_when_truncated(title),

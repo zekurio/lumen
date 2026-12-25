@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use rune::{Align, Cursor, Cx, El, Key, KeyEvent, MediaKey, PointerEvent, Tx, col, el, row, text};
 
-use crate::app::{Route, State};
+use crate::app::{Route, State, keys::Act};
 use crate::i18n::{tr, trf};
 use crate::model::Item;
 use crate::theme::{
@@ -363,6 +363,7 @@ fn corner(t: &Theme, cx: &mut Cx<State>, badges: &[&str], w: f32) -> El {
 /// Fades a part of the controls with the kit's bars.
 fn fade(el: El, visible: bool) -> El {
     let el = el
+        .animated_changes()
         .opacity(if visible { 1.0 } else { 0.0 })
         .opacity_motion(motion::SETTLE);
     if visible { el } else { el.inert() }
@@ -610,14 +611,39 @@ pub(crate) fn skip(s: &mut State, forward: bool, tx: &mut Tx) {
 
 /// Raises or lowers playback volume by one step, unmuting when raising from mute.
 pub(crate) fn step_volume(s: &mut State, up: bool, tx: &mut Tx) {
+    act(s, Action::SetVolume(louder(s, up)), tx);
+}
+
+/// The volume one step up or down.
+fn louder(s: &State, up: bool) -> f32 {
     let w = &s.screens.watch;
     let level = if w.muted { 0.0 } else { w.volume };
-    let next = if up {
+    if up {
         (level + VOLUME_STEP).min(1.0)
     } else {
         (level - VOLUME_STEP).max(0.0)
-    };
-    act(s, Action::SetVolume(next), tx);
+    }
+}
+
+/// What a shortcut of the player does now.
+fn shortcut(s: &State, shortcut: Act) -> Action {
+    let w = &s.screens.watch;
+    match shortcut {
+        Act::SkipBack => Action::SeekBy(interval(s, false)),
+        Act::SkipForward => Action::SeekBy(interval(s, true)),
+        Act::VolumeUp => Action::SetVolume(louder(s, true)),
+        Act::VolumeDown => Action::SetVolume(louder(s, false)),
+        Act::Mute => Action::ToggleMute,
+        Act::Fullscreen => Action::Fullscreen,
+        Act::AudioTracks => Action::Open(Some(Panel::Audio)),
+        Act::Subtitles => Action::Open(Some(Panel::Subtitles)),
+        Act::SkipSegment => Action::SkipMarker(skippable(s, w)),
+        Act::PreviousEpisode => Action::Previous,
+        Act::NextEpisode => Action::Next,
+        Act::Slower => step_speed(w.speed, -1),
+        Act::Faster => step_speed(w.speed, 1),
+        _ => Action::TogglePlay,
+    }
 }
 
 /// The item came to its end: the next episode starts, or the page closes.
@@ -654,7 +680,8 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return false;
     }
-    if key.mods.cmd || key.mods.ctrl || key.mods.alt || key.mods.logo {
+    let bound = s.connection.watching(key, tx);
+    if bound.is_none() && (key.mods.cmd || key.mods.ctrl || key.mods.alt || key.mods.logo) {
         return false;
     }
     if s.screens.watch.id.is_none() || s.player.as_ref().is_some_and(|p| p.error.is_some()) {
@@ -668,8 +695,12 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     activity(s, tx);
+    if let Some(bound) = bound {
+        let action = shortcut(s, bound);
+        act(s, action, tx);
+        return true;
+    }
     let w = &s.screens.watch;
-    let level = if w.muted { 0.0 } else { w.volume };
     let action = match &key.key {
         Key::Media(MediaKey::PlayPause) => Action::TogglePlay,
         Key::Media(MediaKey::Play) if w.paused => Action::TogglePlay,
@@ -679,11 +710,10 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Media(MediaKey::Previous) => Action::Previous,
         Key::Media(MediaKey::FastForward) => Action::SeekBy(interval(s, true)),
         Key::Media(MediaKey::Rewind) => Action::SeekBy(interval(s, false)),
-        Key::Function(7) if s.tv_mode() => Action::Open(Some(Panel::Subtitles)),
         Key::Left => Action::SeekBy(interval(s, false)),
         Key::Right => Action::SeekBy(interval(s, true)),
-        Key::Up => Action::SetVolume((level + VOLUME_STEP).min(1.0)),
-        Key::Down => Action::SetVolume((level - VOLUME_STEP).max(0.0)),
+        Key::Up => Action::SetVolume(louder(s, true)),
+        Key::Down => Action::SetVolume(louder(s, false)),
         Key::Home => Action::SeekTo(0.0),
         Key::End => Action::SeekTo(f64::MAX),
         Key::Escape => {
@@ -695,38 +725,21 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
                 Action::Back
             }
         }
-        Key::Text(typed) => match s
-            .connection
-            .shortcut_action(&typed.to_lowercase(), key.mods.shift)
-        {
-            " " | "k" => Action::TogglePlay,
-            "j" => Action::SeekBy(interval(s, false)),
-            "l" => Action::SeekBy(interval(s, true)),
-            "m" => Action::ToggleMute,
-            "f" => Action::Fullscreen,
-            "c" => Action::Open(Some(Panel::Subtitles)),
-            "a" => Action::Open(Some(Panel::Audio)),
-            "s" => Action::SkipMarker(skippable(s, w)),
-            "n" if key.mods.shift => Action::Next,
-            "p" if key.mods.shift => Action::Previous,
-            ">" => step_speed(w.speed, 1),
-            "<" => step_speed(w.speed, -1),
-            digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
-                let tenth = f64::from(digit.as_bytes()[0] - b'0') / 10.0;
-                let length = routed(s)
-                    .and_then(|id| s.catalog.item(id))
-                    .map_or(0.0, session::duration);
-                Action::SeekTo(length * tenth)
-            }
-            _ => return false,
-        },
+        Key::Text(typed) if typed == " " => Action::TogglePlay,
+        Key::Text(digit) if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
+            let tenth = f64::from(digit.as_bytes()[0] - b'0') / 10.0;
+            let length = routed(s)
+                .and_then(|id| s.catalog.item(id))
+                .map_or(0.0, session::duration);
+            Action::SeekTo(length * tenth)
+        }
         _ => return false,
     };
     act(s, action, tx);
     true
 }
 
-/// The marker S skips: the credits while the position is inside them, else the intro.
+/// The marker to skip: the credits while the position is inside them, else the intro.
 fn skippable(s: &State, w: &Screen) -> MarkerKind {
     let markers =
         w.id.as_deref()

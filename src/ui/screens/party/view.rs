@@ -7,7 +7,7 @@ use crate::ui::screens::detail;
 use crate::ui::{
     font, icons,
     kit::{
-        Button,
+        Button, IconButton,
         controls::{Segmented, TextField},
         overlay,
     },
@@ -481,10 +481,11 @@ pub fn dialog(s: &State, t: &Theme, h: f32) -> El {
                 .grow(1.),
         )
         .child(
-            Button::new(tr("common.close"))
-                .quiet()
+            IconButton::new(&icons::X, tr("common.close"))
                 .sm()
                 .build(t)
+                // Its icon ends where the content below ends.
+                .mr(-space::S2)
                 .key("party-dismiss")
                 .on_press(dismiss),
         );

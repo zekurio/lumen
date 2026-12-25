@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, memo, row, text};
 
-use super::{Kept, QueryCache, SCROLL, edit, grid, here, tile_key, toolbar};
+use super::{Kept, QueryCache, SCROLL, edit, grid, here, relist, shown, tile_key, toolbar};
 use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::model::{Id, Library, SortBy, SortByText, SortOrder, format, jump_letter};
@@ -52,7 +52,7 @@ pub(super) struct Remote {
 fn cached(s: &State) -> Option<QueryCache> {
     let id = here(s)?;
     let query = s.screens.library.kept(id).query;
-    Some(s.screens.library.query_cache(s, id, &query))
+    Some(s.screens.library.query_cache(s, &shown(s)?, &query))
 }
 
 /// The letter a title is filed under.
@@ -524,10 +524,9 @@ fn empty(t: &Theme, library: &Library, m: f32) -> El {
     grid::empty_library(t, library, Some(buttons), m)
 }
 
-/// The sheet with everything there is to set, and over it the genres or the years.
+/// The sheet with everything there is to set, and over it the values of one filter.
 fn sheets(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32) -> Vec<El> {
-    let genre = s.menus.is(toolbar::GENRE);
-    let year = s.menus.is(toolbar::YEAR);
+    let choice = toolbar::CHOICES.iter().find(|c| s.menus.is(c.menu));
     if s.menus.is(LIBRARIES) {
         let sheet = Menu::new(LIBRARIES, SWITCH, &library_entries(s))
             .label(tr("library.others"))
@@ -539,124 +538,80 @@ fn sheets(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32) -> V
             );
         return sheet.into_iter().collect();
     }
-    if !(genre || year || s.menus.is(OPTIONS)) {
+    if choice.is_none() && !s.menus.is(OPTIONS) {
         return Vec::new();
     }
-    let mut out = vec![options(t, library, kept, count)];
-    // The first entry of each is the heading, which is the sheet's title already.
-    if genre {
-        out.extend(choices(
-            s,
-            t,
-            toolbar::GENRE,
-            tr("library.genre"),
-            &toolbar::genre_entries(s)[1..],
-            toolbar::pick_genre,
-        ));
-    }
-    if year {
-        out.extend(choices(
-            s,
-            t,
-            toolbar::YEAR,
-            tr("library.year"),
-            &toolbar::year_entries(s)[1..],
-            toolbar::pick_year,
-        ));
+    let mut out = vec![options(s, t, library, kept, count)];
+    if let Some(choice) = choice {
+        out.extend(choices(s, t, choice));
     }
     out
 }
 
 /// One of the lists the first sheet leads to. A choice returns to that sheet, as Back does.
-fn choices(
-    s: &State,
-    t: &Theme,
-    menu: &str,
-    title: &str,
-    entries: &[Entry],
-    pick: Pick,
-) -> Option<El> {
-    Menu::new(menu, &toolbar::trigger_key(menu), entries)
-        .label(title)
+fn choices(s: &State, t: &Theme, choice: &'static toolbar::Choice) -> Option<El> {
+    // The first entry is the heading, which is the sheet's title already.
+    let entries = &(choice.entries)(s)[1..];
+    Menu::new(choice.menu, &toolbar::trigger_key(choice.menu), entries)
+        .label(choice.name())
         .under(OPTIONS)
         .build(
             t,
             &s.menus,
             |s: &mut State| &mut s.menus,
             move |s, id, tx| {
-                pick(s, id, tx);
+                (choice.pick)(s, id, tx);
                 changed(s, tx);
                 s.menus.show(OPTIONS, &[]);
             },
         )
 }
 
-fn options(t: &Theme, library: &Library, kept: &Kept, count: u32) -> El {
+fn options(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32) -> El {
     let q = &kept.query;
     let f = &q.filter;
-    let toggle = |label: &str, key: &str, on: bool, flip: fn(&mut Kept)| {
-        tv::Line::new(label)
+    let toggles = toolbar::TOGGLES.iter().map(|toggle| {
+        let on = (toggle.on)(f);
+        let line = tv::Line::new((toggle.name)())
             .switch(on)
             .build(t)
-            .key(key.to_owned())
+            .key(toggle.key)
             .role("switch")
             .checked(on)
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                edit(s, flip);
+            .on_press(|s: &mut State, tx: &mut Tx| {
+                edit(s, |kept| (toggle.flip)(&mut kept.query.filter));
                 changed(s, tx);
-            })
-    };
-    let opens = |label: &str, value: &str, menu: &'static str, list: fn(&State) -> Vec<Entry>| {
-        tv::Line::new(label)
-            .value(value)
+            });
+        if toggle.key == FIRST_LINE {
+            line.autofocus()
+        } else {
+            line
+        }
+    });
+    let offered = toolbar::CHOICES.iter().filter(|c| c.offered(s, f));
+    let opens = offered.map(|choice| {
+        let value = (choice.value)(f);
+        tv::Line::new(choice.name())
+            .value(value.as_deref().unwrap_or(tr("library.any")))
             .more()
             .build(t)
-            .key(toolbar::trigger_key(menu))
-            .on_press(move |s: &mut State| {
-                let entries = list(s);
-                s.menus.show(menu, &entries[1..]);
+            .key(toolbar::trigger_key(choice.menu))
+            .on_press(|s: &mut State| {
+                let entries = (choice.entries)(s);
+                s.menus.show(choice.menu, &entries[1..]);
             })
-    };
-    let any = tr("library.any");
-    let years = f
-        .years
-        .map_or_else(|| any.to_owned(), |y| toolbar::year_label(Some(y)));
+    });
     let mut list = tv::list("library-options-list")
         .child(tv::heading(t, tr("library.filter")))
-        .child(
-            toggle(tr("library.unwatched"), FIRST_LINE, f.unwatched, |k| {
-                k.query.filter.unwatched ^= true
-            })
-            .autofocus(),
-        )
-        .child(toggle("4K", "library-4k", f.uhd, |k| {
-            k.query.filter.uhd ^= true
-        }))
-        .child(toggle(
-            tr("common.favourites"),
-            "library-favourites",
-            f.favourite,
-            |k| k.query.filter.favourite ^= true,
-        ))
-        .child(opens(
-            tr("library.genre"),
-            f.genre.as_deref().unwrap_or(any),
-            toolbar::GENRE,
-            toolbar::genre_entries,
-        ))
-        .child(opens(
-            tr("library.year"),
-            &years,
-            toolbar::YEAR,
-            toolbar::year_entries,
-        ));
+        .children(toggles)
+        .children(opens);
     if kept.filtered() {
         list = list.child(
             tv::Line::new(tr("library.clear_filters"))
                 .build(t)
                 .key("library-options-clear")
                 .on_press(|s: &mut State, tx: &mut Tx| {
-                    edit(s, Kept::clear);
+                    relist(s, Kept::clear);
                     changed(s, tx);
                     // The line goes away with the filters.
                     tx.focus(FIRST_LINE, true);
@@ -684,8 +639,6 @@ fn changed(s: &mut State, tx: &mut Tx) {
     s.screens.library.remote.at = None;
     tx.scroll_to_y(SCROLL, 0.);
 }
-
-type Pick = fn(&mut State, &str, &mut Tx);
 
 /// The orders to choose from, out of the desktop's menu.
 fn sorts(t: &Theme, kept: &Kept) -> Vec<El> {
@@ -896,10 +849,10 @@ mod tests {
         assert_eq!(focus(&rt), "library-genre-item-any");
         // Back leads to the first sheet, and so does a choice.
         press(&mut rt, Key::Escape);
-        assert_eq!(focus(&rt), toolbar::trigger_key(toolbar::GENRE));
+        assert_eq!(focus(&rt), toolbar::trigger_key("library-genre"));
         walk(&mut rt, &[Key::Enter, Key::Down, Key::Enter]);
         assert_eq!(query(&rt).filter.genre.as_deref(), Some("Crime"));
-        assert_eq!(focus(&rt), toolbar::trigger_key(toolbar::GENRE));
+        assert_eq!(focus(&rt), toolbar::trigger_key("library-genre"));
         walk(&mut rt, &[Key::Down, Key::Down, Key::Enter]);
         assert!(!rt.state.screens.library.kept(LIBRARY).filtered());
         assert_eq!(focus(&rt), FIRST_LINE);

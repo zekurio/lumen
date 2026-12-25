@@ -42,7 +42,8 @@ fn press(el: El, action: Action) -> El {
 }
 
 fn fade(el: El) -> El {
-    el.transition(Transition::opacity())
+    el.animated_changes()
+        .transition(Transition::opacity())
         .transition_motion(motion::SETTLE, motion::SETTLE)
 }
 

@@ -261,6 +261,7 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
 
     col()
         .key(KEY)
+        .animated_changes()
         .animated_width(if open { OPEN } else { CLOSED }, motion::SETTLE)
         .h_full()
         .pt(cx.chrome_insets().top)

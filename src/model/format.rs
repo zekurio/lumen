@@ -203,8 +203,41 @@ pub fn language(code: &str) -> &str {
         "ru" => "Русский",
         "tr" => "Türkçe",
         "ar" => "العربية",
+        "cn" => "廣東話",
+        "cs" => "Čeština",
+        "sk" => "Slovenčina",
+        "hu" => "Magyar",
+        "ro" => "Română",
+        "bg" => "Български",
+        "uk" => "Українська",
+        "hr" => "Hrvatski",
+        "sr" => "Srpski",
+        "sl" => "Slovenščina",
+        "el" => "Ελληνικά",
+        "he" => "עברית",
+        "fa" => "فارسی",
+        "hi" => "हिन्दी",
+        "ta" => "தமிழ்",
+        "te" => "తెలుగు",
+        "th" => "ไทย",
+        "vi" => "Tiếng Việt",
+        "id" => "Bahasa Indonesia",
+        "ms" => "Bahasa Melayu",
+        "is" => "Íslenska",
+        "et" => "Eesti",
+        "lv" => "Latviešu",
+        "lt" => "Lietuvių",
+        "ca" => "Català",
         "und" => tr("item.unknown"),
         other => other,
+    }
+}
+
+/// The native name of what a tag such as "pt-br" stands for: "Português (BR)".
+pub fn language_tag(tag: &str) -> String {
+    match tag.split_once('-') {
+        Some((code, region)) => format!("{} ({})", language(code), region.to_uppercase()),
+        None => language(tag).to_owned(),
     }
 }
 

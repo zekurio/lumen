@@ -21,6 +21,8 @@ struct Pending {
     expires: Instant,
     polling: bool,
     opened: bool,
+    /// The activation link for a phone to scan. `None` when the link is not one to open.
+    qr: Option<rune::Pixels>,
 }
 
 #[derive(Default)]
@@ -380,7 +382,9 @@ fn start(s: &mut State, _tx: &mut Tx, open: bool) {
                 Ok(login) => {
                     s.session = Session::Pairing(login.display());
                     let now = Instant::now();
+                    let link = s.client.as_ref().and_then(|client| login.link(client));
                     page.pending = Some(Pending {
+                        qr: link.and_then(|link| crate::ui::kit::qr::pixels(&link)),
                         due: now + Duration::from_secs(login.interval.clamp(1, 900)),
                         expires: now + Duration::from_secs(login.expires_in.min(1800)),
                         request: Arc::new(login),

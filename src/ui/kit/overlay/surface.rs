@@ -50,7 +50,6 @@ pub fn popover<S: 'static>(
         .focus_return(anchor.to_owned())
         .anchored(anchor.to_owned(), Side::Bottom, Align::Start, space::S2)
         .anchored_round()
-        .transition_motion(motion::SNAP, motion::SNAP)
 }
 
 /// A confirmation drawn in place without scrim or behaviour: a title, a line or two of body
@@ -114,7 +113,6 @@ pub fn dialog<S: 'static>(
         .h_full()
         .center()
         .fill(t.scrim.alpha(if t.tv { 0.6 } else { 0.5 }))
-        .transition_motion(motion::SETTLE, motion::SNAP)
         .child(
             card.key(key.to_owned())
                 .role("dialog")

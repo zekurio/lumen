@@ -9,9 +9,7 @@ use crate::theme::{
     Theme,
     tok::{motion, radius, size},
 };
-use crate::ui::kit;
-
-use super::ui;
+use crate::ui::{font, kit};
 
 type OnSelect = Rc<dyn Fn(&mut State, usize, &mut Tx)>;
 
@@ -111,6 +109,7 @@ impl<'a> Segmented<'a> {
                         .h_full()
                         .radius(radius::FULL)
                         .fill(t.surface_3)
+                        .animated_changes()
                         .matched(pill.clone())
                         .matched_in_place()
                         .matched_motion(motion::SETTLE)
@@ -122,12 +121,14 @@ impl<'a> Segmented<'a> {
             if let Some(g) = glyph {
                 seg = seg.child(icon(g, 16.).color(ink).group_color(t.fg_2).a11y_hidden());
             }
+            let style = if self.large {
+                font::LABEL_L
+            } else {
+                font::LABEL_M
+            };
             seg = seg.child(
                 text(label)
-                    .font(ui(
-                        if self.large { 16. } else { 14. },
-                        if on { 650.0 } else { 500.0 },
-                    ))
+                    .font(if on { font::strong(style) } else { style })
                     .color(ink)
                     .group_color(t.fg_2)
                     .a11y_hidden(),

@@ -1,7 +1,7 @@
 //! The jump bar: "#" and A to Z down the right edge of a library sorted by title. Pressing a
 //! letter scrolls to the first title filed under it.
 
-use rune::{El, TextStyle, Tx, col, memo, row, text};
+use rune::{El, Tx, col, memo, row, text};
 
 use super::{Kept, tile_key};
 use crate::app::State;
@@ -36,7 +36,7 @@ pub fn letter_key(letter: char) -> String {
 pub fn bar(t: &Theme, targets: &[Option<Id>; 27], ids_hash: u64, width: f32) -> El {
     let version = (t.fingerprint(), ids_hash, width.to_bits());
     memo("library-jump", version, || {
-        let style = TextStyle::new(11.0, 600.0).family(font::TEXT).lh(11.0);
+        let style = font::tight(font::MICRO);
         let mut bar = col()
             .key("library-jump")
             .absolute(width - EDGE - WIDTH, 0.0)

@@ -104,11 +104,6 @@ pub static MORE: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>"##,
 };
-pub static MORE_VERTICAL: Icon = Icon {
-    name: "more-vertical",
-    view: 24.0,
-    body: r##"<g fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g>"##,
-};
 pub static CHEVRON_RIGHT: Icon = Icon {
     name: "chevron-right",
     view: 24.0,
@@ -122,12 +117,12 @@ pub static CHEVRON_LEFT: Icon = Icon {
 pub static CHEVRON_DOWN: Icon = Icon {
     name: "chevron-down",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 9 6.5 6.5L18.5 9"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 8.75 6.5 6.5 6.5-6.5"/></g>"##,
 };
 pub static CHEVRON_UP: Icon = Icon {
     name: "chevron-up",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 15 6.5-6.5 6.5 6.5"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5.5 15.25 6.5-6.5 6.5 6.5"/></g>"##,
 };
 pub static ARROW_LEFT: Icon = Icon {
     name: "arrow-left",
@@ -404,11 +399,11 @@ pub static PLAY_36: Icon = Icon {
     view: 43.2,
     body: r##"<g fill="currentColor" transform="translate(9.6 9.6)"><path d="M6 4.6v14.8a1 1 0 0 0 1.5.86l12.3-7.4a1 1 0 0 0 0-1.72L7.5 3.74a1 1 0 0 0-1.5.86Z"/></g>"##,
 };
-/// `MORE_VERTICAL` at 19 points in a button of 34, on whole points.
+/// `MORE` at 19 points in the middle of a button of 34.
 pub static MORE_34: Icon = Icon {
     name: "more-34",
     view: 42.947,
-    body: r##"<g fill="currentColor" transform="translate(8.842 10.105)"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></g>"##,
+    body: r##"<g fill="currentColor" transform="translate(9.474 9.474)"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></g>"##,
 };
 
 /// Every icon, for the gallery and the tests.
@@ -434,7 +429,6 @@ pub static ALL: &[&Icon] = &[
     &PLUS,
     &X,
     &MORE,
-    &MORE_VERTICAL,
     &CHEVRON_RIGHT,
     &CHEVRON_LEFT,
     &CHEVRON_DOWN,

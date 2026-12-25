@@ -465,10 +465,15 @@ fn bench_library_scroll(catalog: &Catalog) -> (Stats, Stats) {
     }
 
     // Arrow key navigation inside grid
-    rt.click("library-unwatched");
-    rt.frame(1.0 / 60.0);
-    rt.click("library-unwatched");
-    rt.frame(1.0 / 60.0);
+    for key in [
+        "library-filters-trigger",
+        "library-unwatched",
+        "library-unwatched",
+        "library-filters-trigger",
+    ] {
+        rt.click(key);
+        rt.frame(1.0 / 60.0);
+    }
     for _ in 0..20 {
         let t0 = Instant::now();
         rt.key(KeyEvent {

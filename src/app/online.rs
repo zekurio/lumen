@@ -9,11 +9,11 @@ use rune::Tx;
 
 use super::{Route, Session, State, requests};
 use crate::backend::ErrorMessage;
-use crate::backend::{Change, Client, Error, FAVOURITES, Previews, WATCHLIST};
+use crate::backend::{Change, Client, Error, FAVOURITES, Languages, Previews, WATCHLIST};
 use crate::i18n::tr;
-use crate::model::{Id, Item, Library, LibraryKind, TimeOfDay};
+use crate::model::{Filter, Id, Item, Library, LibraryKind, TimeOfDay};
 use crate::ui::kit::overlay::Toast;
-use crate::ui::screens::{detail, signin};
+use crate::ui::screens::{detail, library, signin};
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Resource {
@@ -23,6 +23,8 @@ pub(super) enum Resource {
     Person(Id),
     Episodes(Id),
     Similar(Id),
+    /// What a library can be heard and read in.
+    Languages(Id),
     /// A page of media requests, or the account's requests beside one.
     Request(requests::Subject),
 }
@@ -69,6 +71,7 @@ pub struct Online {
     pub search_problem: Option<String>,
     pub people: HashMap<Id, crate::model::Person>,
     pub similar: HashMap<Id, Vec<Id>>,
+    pub languages: HashMap<Id, Languages>,
     search_ticket: u64,
     /// The results on screen may be out of date. They stay until the new ones are there.
     search_again: bool,
@@ -141,6 +144,15 @@ impl Online {
         }
     }
 
+    /// Has `list` read again, with every part of it.
+    fn invalidate_list(&mut self, list: &str) {
+        for (key, load) in &mut self.requests {
+            if matches!(key, Resource::Library(id) if Filter::split_list(id).0 == list) {
+                load.invalidate();
+            }
+        }
+    }
+
     pub fn dirty_home(&mut self) {
         self.invalidate(&Resource::Home);
     }
@@ -150,7 +162,7 @@ fn current(s: &State) -> Option<Resource> {
     match &s.route {
         Route::Home => Some(Resource::Home),
         Route::Person(id) => Some(Resource::Person(id.clone())),
-        Route::Library(id) => Some(Resource::Library(id.clone())),
+        Route::Library(_) => library::source(s).map(Resource::Library),
         Route::Detail(id) => Some(Resource::Detail(
             s.catalog
                 .item(id)
@@ -183,8 +195,16 @@ pub fn page_state(s: &State) -> Option<Result<(), &str>> {
 fn opening(s: &State, key: &Resource) -> Option<Result<(), &'static str>> {
     match key {
         Resource::Request(page) if s.requests.has_first_frame(page) => None,
+        // Another part of the same page is still on screen.
+        Resource::Library(id) if library::shown(s).as_ref() != Some(id) => None,
         _ => Some(Ok(())),
     }
+}
+
+/// Whether the list `id` has been read, so that its page can show it.
+pub fn has_library(s: &State, id: &str) -> bool {
+    let key = Resource::Library(id.to_owned());
+    s.client.is_none() || s.online.requests.get(&key).is_some_and(|l| l.visible)
 }
 
 pub fn retry(s: &mut State) {
@@ -236,7 +256,13 @@ pub(super) fn failed(s: &mut State, key: Resource, reason: Error, tx: &mut Tx) {
         (visible, quiet) = (load.visible, load.quiet);
     }
     let open = current(s).as_ref() == Some(&key);
+    let kept = matches!(&key, Resource::Library(id) if library::fall_back(s, id));
+    if kept {
+        // The next try starts over.
+        s.online.requests.remove(&key);
+    }
     let tell = match key {
+        _ if kept => true,
         Resource::Episodes(_) => visible,
         // One that is not open was read for another page, which does without it.
         Resource::Request(_) => visible && open && !quiet,
@@ -440,6 +466,27 @@ pub(super) fn request(s: &mut State, client: Client, key: Resource) {
                         }
                         Err(reason @ (Error::Expired | Error::Locked)) => error(s, reason, tx),
                         Err(_) => {} // Recommendations never gate a title.
+                    }
+                },
+            );
+        }
+        Resource::Languages(id) => {
+            let list = id.clone();
+            s.jobs.run(
+                move || client.languages(&list),
+                move |s, result, tx| {
+                    if !s.online.finish(&key, ticket, result.is_ok()) {
+                        return;
+                    }
+                    let Resource::Languages(id) = key else {
+                        unreachable!()
+                    };
+                    match result {
+                        Ok(found) => {
+                            s.online.languages.insert(id, found);
+                        }
+                        Err(reason @ (Error::Expired | Error::Locked)) => error(s, reason, tx),
+                        Err(_) => {} // The page does without these filters.
                     }
                 },
             );
@@ -676,6 +723,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             request(s, client.clone(), Resource::Similar(id.clone()));
         }
         request(s, client.clone(), key);
+        if let Route::Library(id) = &s.route {
+            let languages = Resource::Languages(id.clone());
+            request(s, client.clone(), languages);
+        }
         if let Some(season) = detail::selected_season(s) {
             request(s, client, Resource::Episodes(season));
         }
@@ -722,7 +773,7 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     if let Some(user) = s.catalog.user_mut(&id) {
                         user.in_watchlist = value;
                     }
-                    s.online.invalidate(&Resource::Library(WATCHLIST.into()));
+                    s.online.invalidate_list(WATCHLIST);
                     if value {
                         tr("actions.watchlist_added")
                     } else {
@@ -733,7 +784,7 @@ pub fn change(s: &mut State, id: Id, change: Change) {
                     if let Some(user) = s.catalog.user_mut(&id) {
                         user.is_favorite = value;
                     }
-                    s.online.invalidate(&Resource::Library(FAVOURITES.into()));
+                    s.online.invalidate_list(FAVOURITES);
                     if value {
                         tr("actions.favourite_added")
                     } else {
@@ -908,6 +959,50 @@ mod tests {
         let mut rt = waiting_for_films();
         arrive(&mut rt);
         assert_eq!(focus(&rt), "library-tile-item-0");
+    }
+
+    /// The list that was there stays until the new one is, and comes back when that fails.
+    #[test]
+    fn a_library_filter_keeps_the_list_until_the_next_one_is_there() {
+        use crate::model::{Catalog, MOVIES, Span};
+        let library = |id: &str| Library {
+            id: id.into(),
+            name: id.into(),
+            kind: LibraryKind::Movies,
+            sort_order: 0,
+            total_count: 0,
+        };
+        let mut s = State {
+            session: Session::SignedIn,
+            client: Some(crate::backend::client("http://127.0.0.1:1", "device".into()).unwrap()),
+            catalog: Catalog::new(vec![library("1"), library("2")], vec![], vec![], vec![]),
+            route: Route::Library(MOVIES.into()),
+            ..State::default()
+        };
+        assert_eq!(page_state(&s), Some(Ok(())));
+        pretend_loaded(&mut s);
+        let part = Span::part(MOVIES, "2");
+        library::pick_library(&mut s, Some("2".into()));
+        assert_eq!(library::source(&s).as_ref(), Some(&part));
+        assert_eq!(library::shown(&s).as_deref(), Some(MOVIES));
+        assert_eq!(page_state(&s), None);
+
+        let key = Resource::Library(part.clone());
+        s.online.begin(&key).unwrap();
+        assert!(library::fall_back(&mut s, &part));
+        assert_eq!(library::source(&s).as_deref(), Some(MOVIES));
+
+        library::pick_library(&mut s, Some("2".into()));
+        pretend_loaded(&mut s);
+        assert_eq!(library::shown(&s).as_ref(), Some(&part));
+
+        // A language is a list of its own as well, and only its filter goes when that fails.
+        library::relist(&mut s, |kept| kept.query.filter.audio = Some("de".into()));
+        let german = format!("{part}?audio=de");
+        assert_eq!(library::source(&s).as_ref(), Some(&german));
+        assert_eq!(library::shown(&s).as_ref(), Some(&part));
+        assert!(library::fall_back(&mut s, &german));
+        assert_eq!(library::source(&s), Some(part));
     }
 
     #[test]

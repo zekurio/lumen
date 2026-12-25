@@ -15,7 +15,7 @@ use crate::theme::{Theme, tok::radius};
 use crate::ui::tv::keyboard::{self, OnText};
 use crate::ui::{font, icons, kit};
 
-use super::{Kbd, slider::ring, ui};
+use super::{Kbd, slider::ring};
 
 /// Finds a field's `TextEdit` in the app state. A plain `fn`, so the field can hand it to
 /// several handlers.
@@ -76,16 +76,21 @@ impl<'a> TextField<'a> {
         }
     }
 
-    /// Search with a magnifier and a shortcut hint in the window header.
+    /// Search with a magnifier in the window header.
     pub fn search(key: &'a str, edit: &'a rune::TextEdit, access: EditAccess) -> Self {
         TextField {
             kind: Kind::Search,
             placeholder: tr("common.search"),
-            shortcut: Some(super::kbd::SEARCH_SHORTCUT),
             width: Some(264.0),
             height: 36.0,
             ..TextField::new(key, tr("common.search"), edit, access)
         }
+    }
+
+    /// The keys that lead here, shown at the end of the field.
+    pub fn shortcut(mut self, keys: Option<&'a str>) -> Self {
+        self.shortcut = keys;
+        self
     }
 
     /// Grey text shown while the field is empty.
@@ -188,17 +193,12 @@ impl<'a> TextField<'a> {
             (t.sunken, t.line_2, t.fg, t.fg_4)
         };
         let edge = if focused { t.accent_text } else { edge };
-        let mut style = rune::TextStyle {
-            line_height: 20.0,
-            ..ui(
-                match self.height {
-                    _ if t.tv => 18.,
-                    36.0.. => 16.,
-                    _ => 14.,
-                },
-                400.0,
-            )
-        };
+        let mut style = font::quiet(match self.height {
+            _ if t.tv => font::LABEL_XL,
+            36.0.. => font::LABEL_L,
+            _ => font::LABEL_M,
+        })
+        .lh(20.0);
         if self.numeric {
             style = font::num(style);
         }

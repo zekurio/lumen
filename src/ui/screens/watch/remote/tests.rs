@@ -558,7 +558,7 @@ fn a_choice_closes_the_sheet_and_reaches_the_player() {
 #[test]
 fn tracks_say_what_tells_them_apart() {
     let (mut rt, _bench) = television("e1", 700.);
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     assert!(says(&rt, "For the hard of hearing · Text (SRT)"));
     assert!(says(&rt, "Track 2 · Pictures (PGS)") && says(&rt, "Track 3 · Pictures (PGS)"));
     press(&mut rt, Key::Escape);
@@ -571,7 +571,7 @@ fn tracks_say_what_tells_them_apart() {
 #[test]
 fn a_subtitle_look_shows_at_once_and_stays_open() {
     let (mut rt, bench) = television("e1", 700.);
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     for _ in 0..6 {
         press(&mut rt, Key::Down);
     }
@@ -602,7 +602,7 @@ fn back_closes_the_topmost_thing_and_then_leaves() {
     let (mut rt, bench) = television("e1", 300.);
     let here = Route::Player("e1".into());
     // A sheet over a sheet over the controls.
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     for _ in 0..4 {
         press(&mut rt, Key::Down);
     }
@@ -658,7 +658,7 @@ fn a_failed_video_offers_another_try() {
 #[test]
 fn a_video_that_fails_under_a_sheet_still_has_something_to_press() {
     let (mut rt, bench) = television("e1", 300.);
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     on(&rt, "track-off");
     rt.update(|s, _| {
         s.client = Some(crate::backend::client("http://127.0.0.1:9", "test".into()).unwrap());
@@ -712,11 +712,47 @@ fn media_keys_work_from_anywhere() {
     press(&mut rt, Key::Media(MediaKey::PlayPause));
     assert!(rt.state.screens.watch.paused);
     on(&rt, "play");
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     bench.sent();
     press(&mut rt, Key::Media(MediaKey::FastForward));
     assert_eq!(seeks(&bench), [310.]);
     assert!(there(&rt, "track-off"));
+}
+
+#[test]
+fn the_player_follows_the_keys_that_were_chosen() {
+    use crate::app::keys::Act;
+    let (mut rt, bench) = television("e1", 300.);
+    let text = |c: &str| Key::Text(c.into());
+    let command = KeyEvent {
+        key: Key::Command('j'),
+        mods: rune::Mods {
+            cmd: true,
+            ctrl: !cfg!(target_os = "macos"),
+            logo: cfg!(target_os = "macos"),
+            ..Default::default()
+        },
+    };
+    press(&mut rt, text("m"));
+    assert!(rt.state.screens.watch.muted);
+    rt.update(|s, _| {
+        s.connection.bind(Act::Mute, "x".parse().ok());
+        s.connection.bind(Act::SkipForward, "mod+j".parse().ok());
+    });
+    press(&mut rt, text("m"));
+    assert!(rt.state.screens.watch.muted, "it has no job any more");
+    press(&mut rt, text("x"));
+    assert!(!rt.state.screens.watch.muted);
+    bench.sent();
+    press(&mut rt, text("l"));
+    assert!(seeks(&bench).is_empty());
+    press(&mut rt, command);
+    assert_eq!(seeks(&bench), [310.]);
+    let speed = rt.state.screens.watch.speed;
+    press(&mut rt, text(">"));
+    assert!(rt.state.screens.watch.speed > speed);
+    press(&mut rt, text(" "));
+    assert!(rt.state.screens.watch.paused);
 }
 
 /// Draws until a worker's answer shows.
@@ -770,7 +806,7 @@ fn the_subtitle_search_picks_from_lists_and_says_how_it_goes() {
                 .as_profile("viewer", None),
         );
     });
-    press(&mut rt, Key::Function(7));
+    press(&mut rt, crate::app::keys::PAD_SUBTITLES);
     until(&mut rt, |rt| there(rt, "find-subtitles"));
     for _ in 0..12 {
         press(&mut rt, Key::Down);

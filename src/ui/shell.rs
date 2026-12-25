@@ -2,7 +2,7 @@
 //! 56 point row, the page under or below it, and the page's overlays on top.
 //!
 //! The header has three looks, set by the page with [`Chrome`]. Its parts live in submodules:
-//! [`places`] for Home and the libraries, [`search`] for the field and its jump list, [`bar`]
+//! [`places`] for Home and what else it leads to, [`search`] for the field and its jump list, [`bar`]
 //! for the row itself, the bell, the avatar and the window buttons.
 
 use rune::{
@@ -10,11 +10,11 @@ use rune::{
     Spring, Tx, col, el,
 };
 
-use crate::app::{Route, Session, State};
-use crate::theme::{
-    Theme,
-    tok::{motion, size},
-};
+use std::cell::RefCell;
+
+use crate::app::{Route, Session, State, keys::Act};
+use crate::model::{Kind, LibraryKind, MOVIES, SHOWS};
+use crate::theme::{Theme, tok::size};
 
 mod bar;
 pub(crate) mod inbox;
@@ -25,6 +25,7 @@ mod search;
 pub(crate) mod sidebar;
 
 pub(crate) use bar::{AVATAR, sign_out, sign_out_sheet};
+pub(crate) use places::destinations as libraries;
 pub(crate) use search::{Hit, matches as search_matches};
 
 /// Space left for the page after reserving the TV sidebar.
@@ -165,9 +166,37 @@ pub struct Shell {
     pub highlight: usize,
     /// What asked to sign out on a television.
     sign_out_from: &'static str,
+    pile: Pile,
+}
+
+/// The pages on top of one another: each one that opens paints over the one it replaces.
+#[derive(Default)]
+struct Pile(RefCell<(String, i16)>);
+
+impl Pile {
+    /// How long the old page stays when the new one has nothing to show yet. The loader shows
+    /// after that, so a page that is quick replaces the old one in a single step.
+    const HOLD: f32 = 0.3;
+
+    /// Where the page in `slot` paints.
+    fn order(&self, slot: &str) -> i16 {
+        let mut top = self.0.borrow_mut();
+        if top.0 != slot {
+            *top = (slot.to_owned(), top.1.wrapping_add(1));
+        }
+        top.1
+    }
 }
 
 impl Shell {
+    /// Forgets the profile. The page that is open still has to end up under the next one.
+    pub fn reset(&mut self) {
+        *self = Shell {
+            pile: std::mem::take(&mut self.pile),
+            ..Shell::default()
+        };
+    }
+
     /// Closes the search field's jump list, and the folded field when it holds no text.
     fn close_search(&mut self, empty: bool) {
         self.jump = false;
@@ -185,7 +214,7 @@ impl Shell {
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     // Search needs a catalogue, so the shortcut waits for a profile.
     let signed_in = s.session == Session::SignedIn;
-    if signed_in && key.is_command('k') && !key.mods.alt && !key.mods.shift {
+    if signed_in && s.connection.pressed(Act::Search, key, tx) {
         search::focus(s, tx);
         return true;
     }
@@ -311,33 +340,37 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
     // Each page gets a slot of its own, so that one page's scroll offset and focus never
     // pass to the next, and a page that opens starts at its top.
     //
-    // The next page is there whole from its first frame, and the old one fades out over it.
-    // Every slot is opaque and fills the window, so the two only mix with each other: nothing
-    // moves, and the window's colour never shows between them.
+    // Pages cut from one to the next. In a fade the words of both would show through each other.
+    // The old page stays a moment after it is left. A new page covers it at once, while one that
+    // is still loading comes in under it.
     let mut slot = slot_key(&s.route);
-    if loading {
+    let order = if loading {
         slot.push_str("-loading");
-    }
-    let leave: rune::Anim = match s.route {
+        i16::MIN
+    } else {
+        s.shell.pile.order(&slot)
+    };
+    let hold = match s.route {
         // The player's picture is gone by the time its page is.
-        Route::Player(_) => rune::Anim::INSTANT,
-        _ => motion::SETTLE.into(),
+        Route::Player(_) => 0.,
+        _ if loading => 0.,
+        _ => Pile::HOLD,
     };
     let body = col()
         .key(slot)
-        .transition_motion(rune::Anim::INSTANT, leave)
+        .paint_order(order)
+        .animated_changes()
+        .transition_motion(rune::Anim::INSTANT, rune::Anim::INSTANT)
+        .exit_delay(hold)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .pt(if over { 0. } else { band })
         .fill(t.bg)
-        .child(body);
-    // The loader waits before it shows, so that page keeps its entrances.
-    let body = if loading {
-        body
-    } else {
-        body.instant_entrances()
-    };
+        .child(
+            // The slot animates, so this would come in with a fade of its own.
+            body.instant_changes().transition(rune::Transition::none()),
+        );
     let body = if loading {
         body
     } else {
@@ -357,6 +390,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         if sidebar::is_open(s) {
             content = content.child(
                 el().key("tv-sidebar-shade")
+                    .paint_order(i16::MAX)
                     .absolute(0., 0.)
                     .w_full()
                     .h_full()
@@ -426,17 +460,47 @@ fn fold_watch(hero: f32, top_inset: f32) -> El {
         })
 }
 
-/// The place the route belongs to, for the header's marker: Home, a library, or none.
+/// The place the route belongs to, for the header's marker: Home, a library, or none. At a desk
+/// all films are one place and all series another.
 pub(crate) fn current_place(s: &State) -> Option<String> {
+    let span =
+        |id: &'static str| (!s.tv_mode() && s.catalog.library(id).is_some()).then(|| id.to_owned());
     match &s.route {
         Route::Home => Some(places::HOME.to_owned()),
-        Route::Library(id) => Some(id.clone()),
+        Route::Library(id) => match s.catalog.library(id).map(|lib| &lib.kind) {
+            _ if id.starts_with("lumen:") => None,
+            Some(LibraryKind::Movies) => span(MOVIES),
+            Some(LibraryKind::Series) => span(SHOWS),
+            _ => None,
+        }
+        .or_else(|| Some(id.clone())),
         Route::Detail(id) | Route::Player(id) => {
-            s.catalog.item(id).map(|item| item.library_id.clone())
+            let item = s.catalog.item(id)?;
+            match item.kind {
+                Kind::Movie => span(MOVIES),
+                Kind::Series | Kind::Season | Kind::Episode => span(SHOWS),
+                _ => None,
+            }
+            .or_else(|| Some(item.library_id.clone()))
         }
         Route::Requests | Route::MyRequests | Route::RequestList(_) | Route::Request(..) => {
             Some(places::REQUESTS.to_owned())
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Pile;
+
+    #[test]
+    fn each_page_covers_the_one_before() {
+        let pile = Pile::default();
+        let home = pile.order("home");
+        assert_eq!(pile.order("home"), home);
+        let films = pile.order("films");
+        assert!(films > home);
+        assert!(pile.order("home") > films);
     }
 }

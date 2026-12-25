@@ -21,7 +21,7 @@ mod trickplay;
 pub use trickplay::{Preview, Previews};
 
 pub use auth::{DeviceLogin, DeviceStatus, NewLogin};
-pub use catalog::{Batch, Home, Remaining};
+pub use catalog::{Batch, Home, Languages, Remaining};
 pub use http::{Client, Error, KeyringError, Rejection, Result};
 
 fn id() -> String {

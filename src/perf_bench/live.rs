@@ -68,7 +68,7 @@ fn window() {
     crate::mpv::prepare_process();
     let (catalog, art, _server) = pictured_catalog();
     let route = match std::env::var("LUMEN_BENCH_PAGE").as_deref() {
-        Ok("library") => Route::Library("lib-movies".into()),
+        Ok("library") => Route::Library(crate::model::MOVIES.into()),
         Ok("detail") => Route::Detail("series-001".into()),
         _ => Route::Home,
     };

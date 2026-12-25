@@ -6,7 +6,7 @@ use rune::{El, TextStyle, text};
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 
-const TITLE_LINE: f32 = 20.;
+const TITLE_LINE: f32 = font::TILE.line_height;
 const SUB_LINE: f32 = 18.;
 const TOP: f32 = space::S2;
 
@@ -24,7 +24,7 @@ pub fn height(t: &Theme) -> f32 {
 pub fn caption(t: &Theme, title: &str, meta: Option<&str>, width: f32) -> Vec<El> {
     let title = text(title.to_owned())
         .key("caption-title")
-        .font(TextStyle::new(17., 600.).family(font::HEAD).lh(TITLE_LINE))
+        .font(font::TILE)
         .color(t.fg)
         .w(width)
         .max_lines(2)
@@ -54,11 +54,7 @@ pub fn queue(t: &Theme, title: &str, meta: Option<&str>, status: &str, width: f3
             .help_when_truncated(value.to_owned())
             .a11y_hidden()
     };
-    let title = line(
-        title,
-        TextStyle::new(16., 600.).family(font::TEXT).lh(21.),
-        t.fg,
-    );
+    let title = line(title, font::TILE, t.fg);
     let mut lines = vec![title.mt(top(t))];
     for value in [meta.unwrap_or_default(), status]
         .into_iter()

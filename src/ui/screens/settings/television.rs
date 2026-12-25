@@ -199,7 +199,7 @@ impl Build<'_> {
             .iter()
             .map(|(id, name)| (name.clone(), id == value))
             .collect();
-        self.choice(key, label, Some(help), choices, move |s, i| {
+        self.choice(key, label, help, choices, move |s, i| {
             if let Some((id, _)) = options.get(i) {
                 list.value(&mut s.connection.playback).clone_from(id);
                 s.connection.save();
@@ -231,11 +231,11 @@ impl Build<'_> {
         &mut self,
         key: &str,
         label: &str,
-        help: &str,
+        help: Option<&str>,
         field: fn(&mut Preferences) -> &mut bool,
     ) {
         let on = *field(&mut self.s.connection.playback.clone());
-        self.switch(key, label, Some(help), on, move |s, _| {
+        self.switch(key, label, help, on, move |s, _| {
             let field = field(&mut s.connection.playback);
             *field = !*field;
             s.connection.save();
@@ -285,7 +285,7 @@ impl Build<'_> {
         self.switch(
             "settings-switch-artwork",
             tr("appearance.artwork"),
-            Some(tr("appearance.artwork_help")),
+            None,
             s.appearance.tint_with_artwork,
             |s, _| s.appearance.tint_with_artwork = !s.appearance.tint_with_artwork,
         );
@@ -369,16 +369,13 @@ impl Build<'_> {
         self.preference(List::Quality);
         self.skip(false);
         self.skip(true);
-        self.preference_switch(
-            "settings-autoplay",
-            tr("settings.autoplay"),
-            tr("settings.autoplay_help"),
-            |p| &mut p.next_episode,
-        );
+        self.preference_switch("settings-autoplay", tr("settings.autoplay"), None, |p| {
+            &mut p.next_episode
+        });
         self.preference_switch(
             "settings-skip",
             tr("settings.skip_intros"),
-            tr("settings.skip_intros_help"),
+            Some(tr("settings.skip_intros_help")),
             |p| &mut p.skip_intro,
         );
     }
@@ -810,7 +807,7 @@ const PAD: &[Button] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::controller::key;
+    use crate::app::{controller::key, keys};
     use gilrs::Button as Pad;
     use rune::MediaKey;
 
@@ -826,7 +823,7 @@ mod tests {
         assert_eq!(name("remote.select"), Some("A"));
         assert_eq!(browsing(Pad::South), Some(Key::Enter));
         assert_eq!(watching(Pad::South), Some(Key::Enter));
-        assert_eq!(typing(Pad::South), Some(Key::Function(8)));
+        assert_eq!(typing(Pad::South), Some(keys::PAD_KEYBOARD));
         assert_eq!(name("remote.close"), Some("B"));
         assert_eq!(browsing(Pad::East), Some(Key::Escape));
         assert_eq!(name("remote.actions"), Some("X"));
@@ -834,8 +831,8 @@ mod tests {
         assert_eq!(watching(Pad::West), play);
         assert_eq!(typing(Pad::West), Some(Key::Backspace));
         assert_eq!(name("common.search"), Some("Y"));
-        assert_eq!(browsing(Pad::North), Some(Key::Command('k')));
-        assert_eq!(watching(Pad::North), Some(Key::Function(7)));
+        assert_eq!(browsing(Pad::North), Some(keys::PAD_SEARCH));
+        assert_eq!(watching(Pad::North), Some(keys::PAD_SUBTITLES));
         assert_eq!(name("remote.groups"), Some("LB, RB"));
         assert_eq!(browsing(Pad::RightTrigger), Some(Key::Tab));
         assert_eq!(
@@ -843,7 +840,7 @@ mod tests {
             Some(Key::Media(MediaKey::FastForward))
         );
         assert_eq!(name("remote.sidebar"), Some("Start"));
-        assert_eq!(browsing(Pad::Start), Some(Key::Function(2)));
+        assert_eq!(browsing(Pad::Start), Some(keys::PAD_SIDEBAR));
         assert_eq!(watching(Pad::Start), play);
         assert_eq!(typing(Pad::Start), Some(Key::Enter));
         assert_eq!(name("common.fullscreen"), Some("View"));

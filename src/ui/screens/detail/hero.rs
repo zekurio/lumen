@@ -11,7 +11,7 @@ use crate::i18n::{decimal, tr, trf};
 use crate::model::Kind;
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::kit::Badge;
 use crate::ui::shell;
@@ -284,7 +284,6 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
         .w(width)
         .fill(t.bg)
         .opacity(if on { 1.0 } else { 0.0 })
-        .opacity_motion(motion::SETTLE)
         .child(strip.child(actions::actions(s, t, target, actions::Layout::Pinned)))
         .child(el().w_full().h(1.).fill(t.line).a11y_hidden());
     if on {
@@ -296,7 +295,7 @@ pub fn pinned(s: &State, t: &Theme, target: &Target, width: f32) -> El {
 
 /// Lead with Silo’s preferred score so a long genre list cannot separate it from the year.
 pub(super) fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El {
-    let style = font::num(TextStyle::new(15.0, 400.0).family(font::TEXT).lh(18.0));
+    let style = font::num(font::BODY_L.lh(20.0));
     let mut line = row()
         .key("detail-facts")
         .flex_wrap()
@@ -312,19 +311,10 @@ pub(super) fn facts(s: &State, t: &Theme, target: &Target, compact: bool) -> El 
                 .gap(2.)
                 .role("text")
                 .label(trf!("detail.rated", score))
-                // Sofia Sans figures sit just above the middle of the line box.
-                .child(
-                    icon(&icons::STAR_FILL, 16.)
-                        .mb(1.5)
-                        .color(t.warn)
-                        .a11y_hidden(),
-                )
+                .child(icon(&icons::STAR_FILL, 16.).color(t.warn).a11y_hidden())
                 .child(
                     text(score)
-                        .font(TextStyle {
-                            weight: 700.,
-                            ..style
-                        })
+                        .font(font::strong(style))
                         .color(t.fg)
                         .a11y_hidden(),
                 ),
@@ -362,8 +352,7 @@ pub(super) fn film_progress(t: &Theme, target: &Target) -> Option<El> {
     let left = item
         .remaining_seconds()
         .map(crate::model::format::remaining);
-    let size = if t.tv { 16. } else { 13. };
-    let style = font::num(TextStyle::new(size, 500.).family(font::TEXT).lh(size));
+    let style = font::num(font::LABEL_L);
     Some(
         row()
             .key("detail-progress")

@@ -47,6 +47,8 @@ sys-locale = "0.3"
 toml = { version = "1", default-features = false, features = ["std", "parse", "display", "serde"] }
 # Gamepad input for TV mode. Linux uses libudev for hotplug.
 gilrs = "0.11.2"
+# The sign-in link as a QR code in TV mode. No dependencies.
+qrcodegen = "1.8"
 
 [dev-dependencies]
 lumen-silo = { path = "crates/lumen-silo", features = ["test-support"] }

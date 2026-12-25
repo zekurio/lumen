@@ -43,10 +43,7 @@ fn item(t: &Theme, lead: Option<&'static Icon>, label: &str, end: &str, on_row: 
         .child(lead)
         .child(
             text(label.to_owned())
-                .font(rune::TextStyle {
-                    line_height: 14.0,
-                    ..font::BODY
-                })
+                .font(font::quiet(font::LABEL_M))
                 .color(ink)
                 .grow(1.0)
                 .a11y_hidden(),
@@ -54,11 +51,7 @@ fn item(t: &Theme, lead: Option<&'static Icon>, label: &str, end: &str, on_row: 
     if !end.is_empty() {
         el = el.child(
             text(end.to_owned())
-                .font(font::num(rune::TextStyle {
-                    size: 12.0,
-                    line_height: 12.0,
-                    ..font::BODY
-                }))
+                .font(font::num(font::quiet(font::LABEL_XS)))
                 .color(t.fg_3)
                 .a11y_hidden(),
         );
@@ -99,12 +92,7 @@ fn command<S: 'static>(
 
 fn heading(t: &Theme, title: &str) -> El {
     text(title.to_owned())
-        .font(rune::TextStyle {
-            size: 12.0,
-            weight: 500.0,
-            line_height: 12.0,
-            ..font::BODY
-        })
+        .font(font::LABEL_XS)
         .color(t.fg_3)
         .pt(6.0)
         .pb(4.0)

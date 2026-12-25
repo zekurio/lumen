@@ -216,11 +216,7 @@ impl ListRow {
             let style = if self.compact {
                 font::num(font::SMALL)
             } else {
-                font::num(
-                    rune::TextStyle::new(20.0, 650.0)
-                        .family(font::HEAD)
-                        .lh(20.0),
-                )
+                font::num(font::tight(font::HEAD_M))
             };
             el_row = el_row.child(
                 row()
@@ -262,14 +258,10 @@ impl ListRow {
         }
 
         let library = matches!(self.lead, Lead::Poster(_));
-        let title_style = if library {
-            rune::TextStyle::new(17., 650.).family(font::TEXT).lh(22.)
-        } else if self.compact {
+        let title_style = if self.compact && !library {
             font::STRONG
         } else {
-            rune::TextStyle::new(15.0, 650.0)
-                .family(font::TEXT)
-                .lh(15.0 * 1.3)
+            font::TILE
         };
         let sub_style = if library { font::BODY } else { font::SMALL };
         let mut txt = col().grow(1.0).shrink().min_w(0.0).a11y_hidden().child(
@@ -307,11 +299,7 @@ impl ListRow {
             });
         }
 
-        let end_style = font::num(
-            rune::TextStyle::new(13.0, 400.0)
-                .family(font::TEXT)
-                .lh(13.0 * 1.45),
-        );
+        let end_style = font::num(font::SMALL);
         if self.left.is_some() || !self.end.is_empty() {
             let mut end = col()
                 .w(if self.compact { 96.0 } else { 120.0 })
@@ -321,10 +309,7 @@ impl ListRow {
             if let Some(left) = &self.left {
                 end = end.child(
                     text(left.clone())
-                        .font(rune::TextStyle {
-                            weight: 650.0,
-                            ..end_style
-                        })
+                        .font(font::strong(end_style))
                         .color(t.accent_text),
                 );
                 lines.next();

@@ -169,10 +169,7 @@ pub fn copy(s: &State, item: &Item, t: &Theme, m: &Metrics, rev: u64, cx: &mut C
 
         // The line under the title: the episode for an episode.
         if let (Some(long), Kind::Episode) = (item.episode_long(), item.kind) {
-            let quiet = TextStyle {
-                weight: 500.0,
-                ..m.line_font
-            };
+            let quiet = font::medium(m.line_font);
             body = body.child(
                 row()
                     .key("home-hero-episode")
@@ -211,10 +208,7 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
             )
             .child(
                 text(format::remaining(left))
-                    .font(TextStyle {
-                        weight: 650.,
-                        ..style
-                    })
+                    .font(font::strong(style))
                     .color(t.fg),
             )
             .child(
@@ -252,7 +246,8 @@ fn facts(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
 
 /// Play, the secondary button and More.
 fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
-    let size = if m.short { Size::Lg } else { Size::Xl };
+    // The size of the buttons on a title's own page.
+    let size = Size::Lg;
     let info = info_target(c, item);
     let mut buttons = row()
         .key("home-hero-actions")

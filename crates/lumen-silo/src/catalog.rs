@@ -6,14 +6,50 @@ mod home;
 pub use home::{Home, Remaining};
 
 use serde::Deserialize;
+use serde_json::json;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::{Client, Error, Result};
 use crate::{Change, FAVOURITES, WATCHLIST};
 use lumen_catalog::{
-    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Id, ImageRef, Item, Kind,
-    Marker, MediaVersion, PictureRef, Rating, ShowStatus, SubtitleTrack, UserData, VideoRange,
+    AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Filter, Id, ImageRef, Item,
+    Kind, Marker, MediaVersion, PictureRef, Rating, ShowStatus, Span, SubtitleTrack, UserData,
+    VideoRange,
 };
+
+/// The languages of the audio tracks and of the subtitles in a list.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Languages {
+    #[serde(rename = "audio_languages")]
+    pub audio: Vec<String>,
+    #[serde(rename = "subtitle_languages")]
+    pub subtitles: Vec<String>,
+}
+
+/// Says in `query` which titles belong to `list`, and returns the library they are in when
+/// there is only one.
+fn scope<'a>(list: &'a str, query: &mut Vec<(&str, &'a str)>) -> &'a str {
+    match list {
+        WATCHLIST => query.push(("source", "watchlist")),
+        FAVOURITES => query.push(("source", "favorites")),
+        "" => {}
+        _ => {
+            let library = match Span::parse(list) {
+                Some(span) => {
+                    query.push(("type", span.kind.as_str()));
+                    span.library.unwrap_or_default()
+                }
+                None => list,
+            };
+            if !library.is_empty() {
+                query.push(("library_id", library));
+            }
+            return library;
+        }
+    }
+    ""
+}
 
 #[derive(Deserialize)]
 struct Rows<T> {
@@ -67,6 +103,7 @@ struct Card {
     last_air_date: Option<String>,
     show_status: Option<String>,
     content_rating: Option<String>,
+    original_language: Option<String>,
     overview: Option<String>,
     original_title: Option<String>,
     tagline: Option<String>,
@@ -297,6 +334,7 @@ impl Card {
                 .map(|d| d.year);
         }
         item.content_rating = self.content_rating.filter(|v| !v.is_empty());
+        item.original_language = self.original_language.filter(|v| !v.is_empty());
         item.overview = self.overview.filter(|v| !v.is_empty());
         item.original_title = self
             .original_title
@@ -498,6 +536,8 @@ impl Client {
         Ok((person, items))
     }
 
+    /// One page of a library, of a personal list, or of a list that spans libraries, or of the
+    /// part of one that has the tracks a [`Filter`] asks for.
     pub fn browse(
         &self,
 
@@ -516,21 +556,24 @@ impl Client {
         if let Some(cursor) = cursor {
             query.push(("cursor", cursor));
         }
-        let library = match library {
-            WATCHLIST => {
-                query.push(("source", "watchlist"));
-                ""
-            }
-            FAVOURITES => {
-                query.push(("source", "favorites"));
-                ""
-            }
-            "" => "",
-            _ => {
-                query.push(("library_id", library));
-                library
-            }
-        };
+        let (list, audio, subtitles) = Filter::split_list(library);
+        let library = scope(list, &mut query);
+        // One language can have several tags on the server.
+        let groups: Vec<_> = [("audio_language", audio), ("subtitle_language", subtitles)]
+            .into_iter()
+            .filter_map(|(field, tags)| {
+                let rules: Vec<_> = tags?
+                    .split(',')
+                    .map(|tag| json!({"field": field, "op": "is", "value": tag}))
+                    .collect();
+                Some(json!({"match": "any", "rules": rules}))
+            })
+            .collect();
+        let any = !groups.is_empty();
+        let groups = json!(groups).to_string();
+        if any {
+            query.push(("groups", &groups));
+        }
         let page: Rows<Card> = self.get(&["catalog"], &query)?;
         let next = match page.page {
             Some(Page {
@@ -552,6 +595,27 @@ impl Client {
             total: page.total,
             next,
         })
+    }
+
+    /// The languages the files of a list have, as the tags the server filters by.
+    pub fn languages(&self, list: &str) -> Result<Languages> {
+        #[derive(Deserialize)]
+        struct Facets {
+            #[serde(default)]
+            technical: Languages,
+        }
+        let mut query = Vec::new();
+        scope(list, &mut query);
+        let mut found = self
+            .get::<Facets>(&["catalog", "filters"], &query)?
+            .technical;
+        // Old scans can leave behind whatever a file said.
+        let is_tag = |tag: &String| {
+            !tag.is_empty() && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        };
+        found.audio.retain(is_tag);
+        found.subtitles.retain(is_tag);
+        Ok(found)
     }
 
     /// Recommendations are profile-scoped, may span libraries and are
@@ -717,7 +781,6 @@ impl Client {
 mod tests {
     use super::*;
     use crate::test_server::Server;
-    use serde_json::json;
 
     #[test]
     fn person_loads_biography_and_all_pages_for_the_current_profile() {
@@ -747,6 +810,77 @@ mod tests {
         assert!(person.photo.is_some());
         assert_eq!(person.titles, ["a", "b"]);
         assert_eq!(items.len(), 2);
+    }
+
+    #[test]
+    fn a_list_across_libraries_asks_for_its_kind() {
+        let server = Server::new(|target, _, _| {
+            let has = |wanted: &str| target.contains(wanted);
+            let id = match (has("type=movie"), has("library_id=7")) {
+                (true, true) => "part",
+                (true, false) => "all",
+                (false, _) => "library",
+            };
+            let body = json!({"items":[{"content_id":id,"title":"Film","type":"movie"}]});
+            (200, serde_json::to_vec(&body).unwrap())
+        });
+        let client = Client::for_test(&server.url(), "device".into())
+            .unwrap()
+            .as_profile("viewer", None);
+        let part = Span::part(lumen_catalog::MOVIES, "7");
+        for (list, id, library) in [
+            (lumen_catalog::MOVIES, "all", ""),
+            (&part, "part", "7"),
+            ("7", "library", "7"),
+        ] {
+            let found = client.browse(list, None, None).unwrap().items;
+            assert_eq!((&*found[0].id, &*found[0].library_id), (id, library));
+        }
+    }
+
+    #[test]
+    fn a_language_narrows_a_list_on_the_server() {
+        let server = Server::new(|target, _, _| {
+            let url = reqwest::Url::parse(&format!("http://silo{target}")).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            assert_eq!(query["type"], "movie");
+            assert_eq!(query["library_id"], "7");
+            let body = if url.path().ends_with("/filters") {
+                json!({"genres":[],"technical":{"resolutions":[],
+                    "audio_languages":["de","pt-br","Deutsch (5.1)"],"subtitle_languages":["en"]}})
+            } else {
+                let groups: serde_json::Value = serde_json::from_str(&query["groups"]).unwrap();
+                let is = |field, tag| json!({"field":field,"op":"is","value":tag});
+                assert_eq!(
+                    groups,
+                    json!([
+                        {"match":"any","rules":[is("audio_language","de"),is("audio_language","ger")]},
+                        {"match":"any","rules":[is("subtitle_language","en")]},
+                    ])
+                );
+                json!({"items":[{"content_id":"a","title":"Film","type":"movie",
+                    "original_language":"ko"}]})
+            };
+            (200, serde_json::to_vec(&body).unwrap())
+        });
+        let client = Client::for_test(&server.url(), "device".into())
+            .unwrap()
+            .as_profile("viewer", None);
+        let part = Span::part(lumen_catalog::MOVIES, "7");
+        let found = client.languages(&part).unwrap();
+        assert_eq!(found.audio, ["de", "pt-br"]);
+        assert_eq!(found.subtitles, ["en"]);
+        let filter = Filter {
+            audio: Some("de,ger".into()),
+            subtitles: Some("en".into()),
+            ..Filter::default()
+        };
+        let film = &client
+            .browse(&filter.list(&part), None, None)
+            .unwrap()
+            .items[0];
+        assert_eq!(film.original_language.as_deref(), Some("ko"));
+        assert_eq!(film.library_id, "7");
     }
 
     #[test]

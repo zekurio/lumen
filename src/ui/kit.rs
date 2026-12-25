@@ -19,6 +19,7 @@ use crate::theme::Theme;
 pub mod badge;
 pub mod button;
 pub mod progress;
+pub mod qr;
 pub mod request;
 
 pub mod brand;

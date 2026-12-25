@@ -245,18 +245,13 @@ impl<'a> Button<'a> {
     pub fn build(self, t: &Theme) -> El {
         let look = look(t, self.kind, self.on_art, self.disabled);
         let size = self.size.on(t);
-        let (pad, gap, type_size, glyph) = match size {
-            Size::Sm => (space::S3, 6.0, 13.0, 14.0),
-            Size::Md => (14.0, space::S2, 14.0, 16.0),
-            Size::Lg => (20.0, space::S2, 16.0, 20.0),
-            Size::Xl => (space::S5, space::S2, 18., 22.),
+        let (pad, gap, style, glyph) = match size {
+            Size::Sm => (space::S3, 6.0, font::LABEL_S, 14.0),
+            Size::Md => (14.0, space::S2, font::LABEL_M, 16.0),
+            Size::Lg => (20.0, space::S2, font::LABEL_L, 20.0),
+            Size::Xl => (space::S5, space::S2, font::LABEL_XL, 22.),
         };
-        let style = rune::TextStyle {
-            size: type_size,
-            line_height: type_size,
-            tracking: type_size * 0.005,
-            ..font::STRONG
-        };
+        let style = font::strong(style);
         let glyph = |i: &'static Icon| {
             icon(i, glyph)
                 .color(look.ink)
@@ -281,7 +276,8 @@ impl<'a> Button<'a> {
                 .a11y_hidden(),
         );
         if let Some(i) = self.trailing {
-            el = el.child(glyph(i));
+            // An icon has room around it, which the padding would add to.
+            el = el.child(glyph(i).mr(-3.0));
         }
         dress(el, t, &look, self.disabled)
     }

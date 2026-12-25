@@ -1,12 +1,15 @@
 //! Home and as many places as fit beside search. Below 960, a single
 //! button names the current place and opens the complete list.
+//!
+//! Films and series each have one place, however many libraries hold them. The page behind it
+//! filters by library.
 
-use rune::{Current, Cx, El, Icon, Tx, col, el, icon, row, text};
+use rune::{Current, Cx, El, Icon, Tx, el, icon, row, text};
 
 use super::bar::{self, Look};
 use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
-use crate::model::{Library, LibraryKind};
+use crate::model::{Library, LibraryKind, LibraryText, MOVIES, SHOWS};
 use crate::theme::{
     Theme,
     tok::{motion, radius, size},
@@ -46,16 +49,31 @@ fn route(id: &str) -> Route {
     }
 }
 
-/// Everything after Home, as its id, its name and its icon: the libraries, then Requests where
-/// the server takes them.
+/// What the header leads to after Home: all films, all series, the libraries that hold anything
+/// else, and the two personal lists.
+pub fn destinations(s: &State) -> impl Iterator<Item = &Library> {
+    let spans = [MOVIES, SHOWS]
+        .into_iter()
+        .filter_map(|id| s.catalog.library(id));
+    let others = libraries(s).iter().filter(|lib| {
+        let spanned = matches!(
+            lib.kind,
+            LibraryKind::Movies | LibraryKind::Series | LibraryKind::Mixed
+        );
+        !spanned || lib.id.starts_with("lumen:")
+    });
+    spans.chain(others)
+}
+
+/// Everything after Home, as its id, its name and its icon. Requests are among them where the
+/// server takes them.
 fn places(s: &State) -> Vec<(&str, &str, &'static Icon)> {
     let requests = s
         .requests
         .available()
         .then(|| (REQUESTS, tr("requests.title"), &icons::REQUEST));
-    libraries(s)
-        .iter()
-        .map(|l| (l.id.as_str(), l.name.as_str(), library_icon(&l.kind)))
+    destinations(s)
+        .map(|l| (l.id.as_str(), l.label(), library_icon(&l.kind)))
         .chain(requests)
         .collect()
 }
@@ -63,8 +81,8 @@ fn places(s: &State) -> Vec<(&str, &str, &'static Icon)> {
 /// How wide a place's name sets in 16 point Sofia Sans, from the average advance of its
 /// letters. Rune has no way to measure text before layout, so the fit is an estimate that
 /// errs wide.
-fn text_width(name: &str, on: bool) -> f32 {
-    let per = if on { 8.45 } else { 8.2 };
+fn text_width(name: &str) -> f32 {
+    let per = 8.45;
     name.chars()
         .map(|c| match c {
             'i' | 'l' | 'j' | 't' | 'f' | 'r' | ' ' | 'I' => per * 0.62,
@@ -75,36 +93,35 @@ fn text_width(name: &str, on: bool) -> f32 {
         .sum()
 }
 
-/// A place link's width: its name and 10 points either side.
-fn link_width(name: &str, on: bool) -> f32 {
-    text_width(name, on) + 20.0
+/// The padding either side of a place's name.
+const PAD: f32 = 12.0;
+/// Between the mark and the first place.
+const AFTER_MARK: f32 = 8.0;
+
+/// A place link's width: its name and the padding either side.
+fn link_width(name: &str) -> f32 {
+    text_width(name) + 2.0 * PAD
 }
 
 /// How many library names fit in a bar this wide, beside `right` points of search, bell,
 /// avatar and window buttons. `None` below 960, where the places fold into one button.
-pub fn shown_with_leading(
-    width: f32,
-    left_pad: f32,
-    names: &[(&str, bool)],
-    home_on: bool,
-    right: f32,
-) -> Option<usize> {
+pub fn shown_with_leading(width: f32, left_pad: f32, names: &[&str], right: f32) -> Option<usize> {
     if width < size::COMPACT_BELOW {
         return None;
     }
     // With the mark: leading padding, the mark's press target less the 4 it reaches past the
-    // margin, a gap, and the nav's own 14. Without it (macOS): leading padding directly.
+    // margin, a gap, and the nav's own margin. Without it (macOS): leading padding directly.
     let left = if bar::SHOW_MARK {
-        left_pad + 28.0 + 4.0 + 14.0
+        left_pad + 28.0 + 4.0 + AFTER_MARK
     } else {
         left_pad
     };
-    let more = text_width(tr("common.more"), false) + 4.0 + 16.0 + 20.0 + 2.0;
-    let room = width - left - link_width(tr("common.home"), home_on) - 2.0 - 16.0 - right;
+    let more = text_width(tr("common.more")) + 4.0 + 16.0 + 2.0 * PAD + 2.0;
+    let room = width - left - link_width(tr("common.home")) - 2.0 - 16.0 - right;
     let mut used = 0.;
     let mut with_menu = 0;
-    for (name, on) in names {
-        used += link_width(name, *on) + 2.0;
+    for name in names {
+        used += link_width(name) + 2.0;
         if used > room {
             // A single, exceptionally wide name can use the folded selector.
             // Otherwise "More" should always offer a choice of destinations.
@@ -172,19 +189,9 @@ fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
 pub fn shown_now(s: &State, cx: &Cx<State>) -> Option<usize> {
     let width = cx.window_width();
     let left_pad = bar::leading_pad(width, cx.chrome_insets());
-    let current = super::current_place(s);
-    let names: Vec<(&str, bool)> = places(s)
-        .into_iter()
-        .map(|(id, name, _)| (name, current.as_deref() == Some(id)))
-        .collect();
+    let names: Vec<&str> = places(s).into_iter().map(|(_, name, _)| name).collect();
     let right = bar::right_width(s, cx, true);
-    shown_with_leading(
-        width,
-        left_pad,
-        &names,
-        current.as_deref() == Some(HOME),
-        right,
-    )
+    shown_with_leading(width, left_pad, &names, right)
 }
 
 /// The places in the bar: names and More, or the folded button.
@@ -209,10 +216,7 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
             current == Some(HOME),
         ));
     if bar::SHOW_MARK {
-        nav = nav.ml(14.0);
-    } else if cx.chrome_insets().leading == 0.0 {
-        // Align the Home label flush with the page margin when traffic lights are absent (full screen).
-        nav = nav.ml(-10.0);
+        nav = nav.ml(AFTER_MARK);
     }
     for (id, name, _) in &places[..n] {
         nav = nav.child(link(t, look, id, name, current == Some(*id)));
@@ -225,88 +229,83 @@ pub(super) fn nav(s: &State, t: &Theme, cx: &Cx<State>, look: Look) -> El {
     nav
 }
 
-/// The type of a place: 500 16 on a 20 point line, 650 for the current one.
-fn place_style(on: bool) -> rune::TextStyle {
-    rune::TextStyle {
-        size: 16.0,
-        line_height: 20.0,
-        weight: if on { 650.0 } else { 500.0 },
-        ..font::BODY
-    }
+/// The type of a place. The current one has the pill and the stronger ink, and no other weight,
+/// which would shift every name after it.
+const PLACE: rune::TextStyle = font::LABEL_L.lh(20.0);
+
+/// A place's name. Its key keeps it the same element when the pill comes in under it. Rune would
+/// otherwise fade the name out and in again.
+fn label(name: &str, look: Look, on: bool) -> El {
+    text(name.to_owned())
+        .key("name")
+        .font(PLACE)
+        .color(if on { look.ink } else { look.quiet })
+        .group_color(look.ink)
+        .a11y_hidden()
 }
 
-/// Only the active link mounts this marker. Rune matches its removal and
-/// insertion across links to slide it from the previous selection.
-fn marker(t: &Theme) -> El {
+/// The current place paints before the others, so that its ground slides under their names.
+const UNDER: i16 = -1;
+
+/// The ground of the current place, as in the settings and on a television. Only the active link
+/// mounts it. Rune matches its removal and insertion across links to slide it from the previous
+/// selection.
+fn ground(look: Look) -> El {
     el().key("active-place")
-        .size(18.0, 3.0)
-        .mt(4.0)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
         .radius(radius::FULL)
-        .fill(t.accent)
+        .fill(look.current)
+        .animated_changes()
         .matched("active-place")
         .matched_in_place()
         .matched_motion(motion::SETTLE)
         .a11y_hidden()
 }
 
-/// A press target in the bar with the look of `.k-nav a`.
-fn press_target(el: El, t: &Theme) -> El {
+/// A press target in the bar.
+fn press_target(el: El, t: &Theme, look: Look) -> El {
     kit::focus_ring(
         el.h(36.0)
             .radius(radius::FULL)
             .focusable(true)
             .no_window_drag()
             .hover_group()
+            .hover_fill(look.wash)
+            .press_fill(look.press)
             .hover_motion(motion::SNAP, motion::SNAP),
         t,
     )
 }
 
 fn link(t: &Theme, look: Look, id: &str, name: &str, on: bool) -> El {
-    let ink = if on { look.ink } else { look.quiet };
-    let mut link = col()
+    let mut link = row()
         .key(key(id))
-        .px(10.0)
-        .pt(8.0)
+        .px(PAD)
         .items_center()
         .role("link")
         .label(name.to_owned())
-        .child(
-            text(name.to_owned())
-                .font(place_style(on))
-                .color(ink)
-                .group_color(look.ink)
-                .a11y_hidden(),
-        )
-        .children(on.then(|| marker(t)));
+        .children(on.then(|| ground(look)))
+        .child(label(name, look, on));
     if on {
-        link = link.current(Current::Page);
+        link = link.current(Current::Page).paint_order(UNDER);
     }
     let route = route(id);
-    press_target(link, t).on_press(move |s: &mut State| bar::go(s, route.clone()))
+    press_target(link, t, look).on_press(move |s: &mut State| bar::go(s, route.clone()))
 }
 
 fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
     let open = s.menus.is(MORE_MENU);
-    let label = col()
-        .pt(8.0)
-        .items_center()
-        .child(
-            text(tr("common.more"))
-                .font(place_style(behind))
-                .color(if behind || open { look.ink } else { look.quiet })
-                .group_color(look.ink)
-                .a11y_hidden(),
-        )
-        .children(behind.then(|| marker(t)));
     let button = row()
         .key(MORE)
-        .px(10.0)
-        .items_start()
+        .px(PAD)
+        .items_center()
         .gap(4.0)
         .role("button")
         .label(tr("header.more_places"))
-        .child(label)
+        .children(behind.then(|| ground(look)))
+        .child(label(tr("common.more"), look, behind || open))
         .child(
             icon(
                 if open {
@@ -318,10 +317,14 @@ fn more(s: &State, t: &Theme, look: Look, shown: usize, behind: bool) -> El {
             )
             .color(if open { look.ink } else { look.faint })
             .group_color(look.ink)
-            .mt(10.0)
             .a11y_hidden(),
         );
-    menu::trigger(press_target(button, t), MORE_MENU, open).on_press(move |s: &mut State| {
+    let button = if behind {
+        button.paint_order(UNDER)
+    } else {
+        button
+    };
+    menu::trigger(press_target(button, t, look), MORE_MENU, open).on_press(move |s: &mut State| {
         let entries = more_entries(s, shown);
         s.menus.toggle(MORE_MENU, &entries);
     })
@@ -335,7 +338,7 @@ fn place_name(s: &State, current: Option<&str>) -> String {
         (Some(id), _) => s
             .catalog
             .library(id)
-            .map_or_else(|| tr("common.home").into(), |l| l.name.clone()),
+            .map_or_else(|| tr("common.home").into(), |l| l.label().to_owned()),
         (None, Route::Settings(_)) => tr("common.settings").into(),
         (None, Route::SignIn) => tr("common.sign_in").into(),
         _ => tr("common.home").into(),
@@ -357,7 +360,7 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
         .help(tr("header.go_to"))
         .child(
             text(name)
-                .font(place_style(true))
+                .font(PLACE)
                 .color(if open { look.ink } else { look.quiet })
                 .group_color(look.ink)
                 .a11y_hidden(),
@@ -378,7 +381,7 @@ fn folded(s: &State, t: &Theme, look: Look, current: Option<&str>) -> El {
     if bar::SHOW_MARK {
         button = button.ml(12.0);
     }
-    menu::trigger(press_target(button, t), PLACES_MENU, open).on_press(|s: &mut State| {
+    menu::trigger(press_target(button, t, look), PLACES_MENU, open).on_press(|s: &mut State| {
         let entries = place_entries(s);
         s.menus.toggle(PLACES_MENU, &entries);
     })

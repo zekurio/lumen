@@ -75,15 +75,7 @@ impl<'a> Avatar<'a> {
         if self.pixels.as_ref().is_none_or(|p| p.size().0 == 0) {
             circle = circle.child(
                 text(self.initials)
-                    .font(if side > size::AVATAR {
-                        rune::TextStyle {
-                            size: side * 0.36,
-                            line_height: side * 0.36,
-                            ..font::STRONG
-                        }
-                    } else {
-                        font::STRONG
-                    })
+                    .font(font::initials(side))
                     .color(ink)
                     .a11y_hidden(),
             );

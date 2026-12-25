@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{Edge, El, Key, KeyEvent, Mods, TextEdit, Transition, Tx, col, el, row, text};
 
-use crate::app::{Route, Session, State};
+use crate::app::{Route, Session, State, keys::Act};
 use crate::i18n::{self, tr};
 use crate::theme::{
     Theme,
@@ -386,6 +386,10 @@ pub fn capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         submit(s, &field, tx);
         return true;
     }
+    if s.connection.pressed(Act::Keyboard, ev, tx) {
+        s.tv.keyboard = None;
+        return true;
+    }
     if !plain(ev.mods) {
         return false;
     }
@@ -393,7 +397,7 @@ pub fn capture(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Left | Key::Right | Key::Up | Key::Down => board.step(&ev.key),
         Key::Enter => press(s, tx),
         Key::Backspace | Key::ContextMenu => delete(s, tx),
-        Key::Escape | Key::BrowserBack | Key::Function(8) => s.tv.keyboard = None,
+        Key::Escape | Key::BrowserBack => s.tv.keyboard = None,
         _ => return false,
     }
     true
@@ -438,13 +442,14 @@ pub fn attach(frame: El, field: Rc<Field>) -> El {
                 submit(s, &field, tx);
                 return true;
             }
-            if !plain(ev.mods) {
+            let opens = s.connection.pressed(Act::Keyboard, ev, tx);
+            if !opens && !plain(ev.mods) {
                 return false;
             }
             match ev.key {
                 // Whoever typed on a real keyboard sends the text with it too.
                 Key::Enter if s.tv.by_hand => return false,
-                Key::Enter | Key::Function(8) => {
+                _ if opens || ev.key == Key::Enter => {
                     if !tx.key_repeat() {
                         open(s, &field);
                     }
@@ -594,11 +599,12 @@ pub fn panel(s: &State, t: &Theme, height: f32) -> Option<El> {
             .gap(space::S2)
             .fill(t.surface_1)
             .border_sides([1., 0., 0., 0.], t.line_2)
-            .child(line)
+            .child(line.instant_changes())
             .items_center()
-            .child(el().size(WIDTH, KEYS_H).children(caps))
+            .child(el().size(WIDTH, KEYS_H).instant_changes().children(caps))
             .inert()
-            .transition(Transition::move_edge(Edge::Bottom))
+            .animated_changes()
+            .transition(Transition::move_edge(Edge::Bottom).fade_last(0.01))
             .transition_motion(motion::SETTLE, motion::SNAP),
     )
 }

@@ -379,10 +379,7 @@ pub fn reader<S: 'static>(
 /// What a [`reader`] is set in.
 pub fn prose(t: &Theme, words: &str) -> El {
     text(words.to_owned())
-        .font(rune::TextStyle {
-            weight: 400.,
-            ..font::SETTING.lh(27.)
-        })
+        .font(font::quiet(font::SETTING).lh(27.))
         .color(t.fg_2)
         .w_full()
         .wrap()
@@ -479,7 +476,7 @@ pub fn drawer<S: 'static>(
             .h_full()
             .fill(t.surface_1)
             .border_sides([0., 0., 0., 1.], t.line_2)
-            .children(content)
+            .children(content.into_iter().map(El::instant_changes))
             .directional_focus()
             .modal(true, close)
             .on_key(move |s: &mut S, ev: &KeyEvent, _: &mut Tx| {
@@ -505,6 +502,7 @@ pub fn drawer<S: 'static>(
                     tx.focus(line, true);
                 }
             })
+            .animated_changes()
             .transition(Transition::move_edge(Edge::Trailing))
             .transition_motion(motion::SETTLE, motion::SNAP),
         t,
@@ -519,6 +517,5 @@ pub fn drawer<S: 'static>(
         .h_full()
         .justify_end()
         .fill(t.scrim.alpha(0.6))
-        .transition_motion(motion::SETTLE, motion::SNAP)
         .child(panel)
 }

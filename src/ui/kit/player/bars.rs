@@ -102,10 +102,7 @@ pub fn top_bar_with_insets<S: 'static>(
     if !p.episode.is_empty() {
         title = title.child(
             text(p.episode.clone())
-                .font(rune::TextStyle {
-                    line_height: 14.0 * 1.2,
-                    ..font::BODY
-                })
+                .font(font::BODY.lh(17.0))
                 .color(t.on_ink_2),
         );
     }
@@ -256,7 +253,10 @@ pub fn chrome_with_insets<S: 'static>(
     let bar_y = h - INSET - BAR_H;
     let alpha = if c.visible { 1.0 } else { 0.0 };
     let fade = |el: El| {
-        let el = el.opacity(alpha).opacity_motion(motion::SETTLE);
+        let el = el
+            .animated_changes()
+            .opacity(alpha)
+            .opacity_motion(motion::SETTLE);
         if c.visible { el } else { el.inert() }
     };
     let activity = on.clone();
@@ -308,8 +308,7 @@ pub fn chrome_with_insets<S: 'static>(
             .max_h(room)
             .key("player-list")
             .focus_group()
-            .focus_group_axis(rune::FocusGroupAxis::Vertical)
-            .transition_motion(motion::SETTLE, motion::SNAP);
+            .focus_group_axis(rune::FocusGroupAxis::Vertical);
         // Bottom edge 16 points above the bar; the column grows upwards from there.
         root = root.child(
             col()

@@ -1,7 +1,7 @@
 //! Artwork tiles: poster, still and square. Square because you look at them: radius `R3`, no
 //! border. Hover is a hairline and a slight scale, keyboard focus the focus ring.
 
-use rune::{Anim, El, TextStyle, col, el, icon, row, text};
+use rune::{Anim, El, col, el, icon, row, text};
 
 use super::caption;
 use super::grid::Lane;
@@ -12,7 +12,7 @@ use crate::theme::{
     tok::{motion, radius},
 };
 use crate::ui::picture::Picture;
-use crate::ui::{font, icons, kit};
+use crate::ui::{icons, kit};
 
 /// The shape of a tile's artwork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,11 +252,11 @@ impl Tile {
         }
         if !self.badges.is_empty() {
             frame = frame.child(
-                col()
-                    .absolute(INSET, INSET)
-                    .items_start()
-                    .gap(2.)
-                    .children(self.badges.iter().map(|b| over_art_badge(t, b))),
+                col().absolute(INSET, INSET).items_start().gap(2.).children(
+                    self.badges
+                        .iter()
+                        .map(|b| kit::Badge::new(b).on_tile().build(t)),
+                ),
             );
         }
         if let Some(mark) = self.mark.as_ref().filter(|m| m.leads()) {
@@ -343,32 +343,6 @@ impl Tile {
     }
 }
 
-/// A technical badge over artwork: `kit::Badge` in its over-artwork look, on the scrim.
-pub fn over_art_badge(t: &Theme, label: &str) -> El {
-    row()
-        .h(if t.tv { 21. } else { 17. })
-        .px(6.)
-        .max_w(96.)
-        .center()
-        .radius(radius::FULL)
-        .fill(t.ink.alpha(0.72))
-        .border(1., t.on_ink.alpha(0.2))
-        .child(
-            text(label.to_owned())
-                .font(TextStyle {
-                    tracking: 0.65,
-                    ..TextStyle::new(if t.tv { 14. } else { 11. }, 600.)
-                        .family(font::TEXT)
-                        .lh(if t.tv { 17. } else { 14. })
-                })
-                .color(t.on_ink)
-                .truncate()
-                .shrink()
-                .min_w(0.),
-        )
-        .a11y_hidden()
-}
-
 /// The play affordance inside a larger press target. The target still
 /// handles keyboard focus and the rest of the artwork opens the item.
 pub fn play_button(t: &Theme, small: bool) -> El {
@@ -391,7 +365,7 @@ pub fn play_button(t: &Theme, small: bool) -> El {
 pub fn more_button(t: &Theme) -> El {
     icon(&icons::MORE_34, 34.)
         .color(t.on_ink)
-        .radius(radius::R3)
+        .radius(radius::FULL)
         .fill(t.ink.alpha(0.64))
         .hover_fill(t.ink.alpha(0.90))
         .hover_motion(motion::SNAP, motion::SNAP)

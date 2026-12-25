@@ -38,14 +38,23 @@ impl<'a> Switch<'a> {
     }
 
     pub fn build(self, t: &Theme) -> El {
+        let disabled = self.disabled;
+        let el = self.face(t);
+        if disabled {
+            return el.opacity(0.4);
+        }
+        kit::focus_ring(el.focusable(true), t)
+    }
+
+    /// Only what it looks like, for a line that is the switch.
+    pub fn face(self, t: &Theme) -> El {
         let (track, knob) = if self.on {
             (t.accent, t.on_accent)
         } else {
             (t.surface_3, t.fg_2)
         };
         let x = if self.on { W - KNOB - INSET } else { INSET };
-        let el = el()
-            .size(W, H)
+        el().size(W, H)
             .radius(radius::FULL)
             .fill(track)
             .role("switch")
@@ -58,12 +67,9 @@ impl<'a> Switch<'a> {
                     .radius(radius::FULL)
                     .fill(knob)
                     .absolute(x, INSET)
+                    .animated_changes()
                     .frame_motion(motion::SNAP)
                     .a11y_hidden(),
-            );
-        if self.disabled {
-            return el.opacity(0.4);
-        }
-        kit::focus_ring(el.focusable(true), t)
+            )
     }
 }

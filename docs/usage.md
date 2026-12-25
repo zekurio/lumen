@@ -12,7 +12,7 @@ lumen --server https://media.example.org
 
 Lumen uses whichever sign-in method your server offers.
 
-- **Browser sign-in.** Compare the eight digits shown in Lumen with the code on the approval page, or type the code on another signed-in device.
+- **Browser sign-in.** Compare the eight digits shown in Lumen with the code on the approval page, or type the code on another signed-in device. In TV mode, scan the QR code with your phone instead.
 - **Password sign-in.** Enter your username and password directly when the server enables password login.
 
 After sign-in, pick a profile and enter its PIN if it is locked. You can switch profiles later from **Avatar → Switch profile** or **Settings → Profiles**. Switching from the avatar reloads the household list, including any profiles added since sign-in.
@@ -28,7 +28,7 @@ Home follows the section order configured for your profile. Scroll vertically an
 </p>
 
 - **Search.** Press **Ctrl+K** (**⌘K** on macOS) (or click the search field in the header) to search across all libraries.
-- **Libraries.** Open a library from the header to filter by genre or year, change sort order, or switch between grid and list views.
+- **Movies and Shows.** Each lists everything your server has, whichever library it is in. **Filter** narrows them by genre, year, rating, age rating, language or library. What you set shows next to the title, and a click takes it off again. You can also change the sort order, or switch between grid and list.
 - **Cards.** Click a poster or Continue Watching card to open details, or click the round play button over the artwork to start immediately. With a card focused, **Enter** opens details, **P** starts playback, and **Shift+F10** (**Control+Return** on macOS) opens the same menu as a right-click.
 - **Details.** Add or remove from your watchlist, toggle favourite or watched state, switch files with **Change version**, and browse seasons and episodes horizontally. The episode row opens near your current episode. Select a cast or crew portrait to see that person’s biography and titles in your library when Silo supplies a person ID.
 - **Notifications.** The bell opens your profile’s inbox. The check marks one notification as read. **Mark all read** applies to the inbox snapshot you opened. The × marks an unread entry as read and hides it on this device. Once the inbox is read, **Dismiss read** hides all displayed entries on this device. Other devices keep the entries.
@@ -36,7 +36,7 @@ Home follows the section order configured for your profile. Scroll vertically an
 
 ## Request films and series
 
-When your server takes media requests and your profile may make them, **Requests** appears next to your libraries. It starts with what you asked for, followed by the server’s rows of films, series, studios, networks and genres.
+When your server takes media requests and your profile may make them, **Requests** appears in the header. It starts with what you asked for, followed by the server’s rows of films, series, studios, networks and genres.
 
 - **Find a title.** Search as usual. Titles your library doesn’t have are listed under **Not in your library**. **See all** opens everything that was found.
 - **Request.** Open a title and press **Request**. For a series, Lumen selects the seasons that have aired. Change the selection or press a season’s poster to ask for just that one. For a series in your library, **More → Request more seasons** leads there.
@@ -128,7 +128,7 @@ Close the panel to browse while staying in the room. Open a movie or series and 
 
 ## Keyboard shortcuts
 
-In **Settings → Shortcuts**, select a playback letter and press a new one. Choosing an assigned letter swaps the two actions. Press **Esc** to cancel or choose **Restore defaults** to reset all eight letters. The table shows the default bindings.
+In **Settings → Shortcuts**, select a key and press the new one, with modifiers if you like. If another action has it, the two swap. **Backspace** removes the key, **Esc** cancels and **Restore defaults** brings all of them back. `Esc`, `Enter`, `Space`, `Tab`, the arrows and the digits are fixed, and so are the system's own shortcuts. The table shows the defaults.
 
 | Action | Shortcut |
 | --- | --- |
@@ -145,6 +145,9 @@ In **Settings → Shortcuts**, select a playback letter and press a new one. Cho
 | Audio tracks | `A` |
 | Subtitles | `C` |
 | Skip intro or credits | `S` |
+| TV mode | `F9` |
+| Sidebar in TV mode | `F2` |
+| On-screen keyboard in TV mode | `F8` |
 | Previous or next episode | `Shift+P` / `Shift+N` |
 | Playback speed | `<` / `>` |
 | Jump to 0% through 90% | `0` to `9` |

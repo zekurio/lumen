@@ -6,8 +6,6 @@ use rune::{Align, El, col, el, row, text};
 use crate::theme::Theme;
 use crate::ui::font;
 
-use super::ui;
-
 /// One setting. The label column is 320 points wide by default.
 #[must_use]
 pub struct SettingRow<'a> {
@@ -15,6 +13,7 @@ pub struct SettingRow<'a> {
     help: Option<&'a str>,
     label_width: Option<f32>,
     end: bool,
+    compact: bool,
     rule: bool,
 }
 
@@ -25,13 +24,14 @@ impl<'a> SettingRow<'a> {
             help: None,
             label_width: Some(320.0),
             end: false,
+            compact: false,
             rule: true,
         }
     }
 
-    /// One line of help under the name. It wraps when the label column is narrow.
-    pub fn help(mut self, help: &'a str) -> Self {
-        self.help = Some(help);
+    /// One line of help under the name, where the name does not say it all. It wraps when the label column is narrow.
+    pub fn help(mut self, help: impl Into<Option<&'a str>>) -> Self {
+        self.help = help.into();
         self
     }
 
@@ -46,6 +46,12 @@ impl<'a> SettingRow<'a> {
     /// segmented control does.
     pub fn end(mut self, end: bool) -> Self {
         self.end = end;
+        self
+    }
+
+    /// A lower row, for a long list.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 
@@ -76,8 +82,8 @@ impl<'a> SettingRow<'a> {
         let mut r = row()
             .w_full()
             .gap(24.0)
-            .min_h(76.)
-            .py(16.)
+            .min_h(if self.compact { 48. } else { 76. })
+            .py(if self.compact { 8. } else { 16. })
             .items_center()
             .child(label)
             .child(ctl);
@@ -97,7 +103,7 @@ impl<'a> SettingRow<'a> {
 /// The value beside a slider, such as "25°", "Subtle" or "0.15": 52 wide, right-aligned.
 pub fn value(t: &Theme, value: impl Into<String>) -> El {
     text(value.into())
-        .font(font::num(ui(16., 500.)))
+        .font(font::num(font::LABEL_L))
         .color(t.fg_2)
         .w(52.0)
         .align(Align::End)

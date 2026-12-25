@@ -3,7 +3,10 @@
 use rune::{El, icon, row, text};
 
 use crate::i18n::{tr, trf};
-use crate::theme::{Theme, tok::radius};
+use crate::theme::{
+    Theme,
+    tok::{radius, space},
+};
 use crate::ui::{
     font, icons,
     kit::request::{self, Tone},
@@ -45,25 +48,21 @@ impl Mark {
     }
 }
 
-/// The seen pill, `.k-seen`: 24 points high, round, on the scrim or on the accent for a count.
+/// The mark in a tile's corner, 24 points high, on the scrim or on the accent for a count. A
+/// disc holds only an icon. Words and counts are square, because they are not to be pressed.
 /// It reads the night roles, because it always sits on a picture.
 pub fn seen(t: &Theme, mark: &Mark) -> El {
-    let style = rune::TextStyle {
-        size: 13.,
-        weight: 700.0,
-        line_height: 16.,
-        tracking: 0.0,
-        ..font::num(font::MICRO)
-    };
+    let style = font::num(font::strong(font::LABEL_S));
     let pill = row()
         .h(24.)
         .min_w(24.)
         .center()
-        .radius(radius::FULL)
+        .radius(radius::R2)
         .a11y_hidden();
     match mark {
         Mark::Watched => pill
             .w(24.)
+            .radius(radius::FULL)
             .fill(t.accent)
             .child(icon(&icons::CHECK, 16.).color(t.on_accent)),
         Mark::Unplayed(n) => pill
@@ -71,7 +70,7 @@ pub fn seen(t: &Theme, mark: &Mark) -> El {
             .fill(t.accent)
             .child(text(n.to_string()).font(style).color(t.on_accent)),
         Mark::Label(word) => pill
-            .px(10.)
+            .px(space::S2)
             .fill(t.scrim)
             .child(text(word.clone()).font(style).color(t.on_ink)),
         Mark::Request(tone, _) => request::disc(t, *tone, 24.),

@@ -5,10 +5,6 @@
 //! `kit.rs`. The ones with several press targets take their handler as an argument:
 //! `impl Fn(&mut State, T, &mut Tx) + 'static`, where `T` is what was chosen.
 
-use rune::TextStyle;
-
-use crate::ui::font;
-
 mod avatar;
 mod chip;
 mod field;
@@ -27,18 +23,6 @@ pub use kbd::Kbd;
 pub use segmented::Segmented;
 pub use setting::{SettingRow, value};
 pub use sidenav::SideNav;
-pub use slider::{Slider, Track};
+pub use slider::{RangeSlider, Slider, Track};
 pub use switch::Switch;
 pub use well::{ThemeSwatch, Well};
-
-/// Text in the controls' own sizes: Sofia Sans with a line as tall as the type, as the kit's
-/// `font: <weight> <size>/1` rules set it.
-pub(crate) const fn ui(size: f32, weight: f32) -> TextStyle {
-    TextStyle {
-        size,
-        weight,
-        line_height: size,
-        tracking: 0.0,
-        ..font::BODY
-    }
-}
