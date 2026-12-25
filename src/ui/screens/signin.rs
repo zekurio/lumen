@@ -12,6 +12,7 @@ use crate::i18n::tr;
 use crate::model::{Catalog, Profile};
 use crate::ui::kit::overlay::Toast;
 
+mod tv;
 mod view;
 
 struct Pending {
@@ -38,6 +39,12 @@ pub struct Screen {
     choosing: bool,
     locked: Option<Profile>,
     pin: TextEdit,
+    /// On a television the code comes first. The viewer asked for the password instead.
+    with_password: bool,
+    /// The viewer types the PIN on the keyboard, because it is more than digits.
+    letters: bool,
+    /// The profile whose PIN was asked for last.
+    tried: Option<String>,
 }
 
 impl Screen {
@@ -48,6 +55,9 @@ impl Screen {
         self.locked = None;
         self.profiles.clear();
         self.choosing = false;
+        self.with_password = false;
+        self.letters = false;
+        self.tried = None;
         self.problem = None;
         self.busy = false;
         self.missing = Missing::default();
@@ -66,6 +76,7 @@ pub struct Missing {
     pub address: bool,
 }
 
+pub(super) use tv::view as tv;
 pub(super) use view::{form, problem_note};
 
 pub fn connect(s: &mut State, address: String) {
@@ -140,7 +151,7 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
         let pin = std::mem::take(&mut page.pin);
         if pin.text.is_empty() || pin.text.len() > 72 {
             page.problem = Some(tr("signin.pin_help").into());
-            tx.focus("signin-pin-input", true);
+            focus_pin(s, tx);
             return;
         }
         page.busy = true;
@@ -150,7 +161,7 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
                 Ok(client) => enter(s, client),
                 Err(error) => {
                     s.screens.signin.fail(error);
-                    tx.focus("signin-pin-input", true);
+                    focus_pin(s, tx);
                 }
             },
         );
@@ -187,9 +198,43 @@ pub fn submit(s: &mut State, tx: &mut Tx) {
         move || client.login(&name, &password.text),
         |s, result, tx| match result {
             Ok(login) => authenticated(s, login.accept(), tx, true),
-            Err(error) => s.screens.signin.fail(error),
+            Err(error) => {
+                s.screens.signin.fail(error);
+                if s.tv_mode() {
+                    tx.focus("signin-password-input", true);
+                }
+            }
         },
     );
+}
+
+/// Where a wrong PIN is corrected.
+fn focus_pin(s: &State, tx: &mut Tx) {
+    let pad = s.tv_mode() && !s.screens.signin.letters;
+    tx.focus(if pad { tv::PAD } else { "signin-pin-input" }, true);
+}
+
+/// Adds to the PIN from the pad on a television.
+fn type_pin(s: &mut State, typed: &str) {
+    let page = &mut s.screens.signin;
+    page.problem = None;
+    if page.pin.text.len() + typed.len() <= 72 {
+        page.pin.insert(typed);
+    }
+}
+
+fn delete_pin(s: &mut State) {
+    let pin = &mut s.screens.signin.pin;
+    pin.key(&Key::Backspace.into(), None);
+}
+
+/// Back from the password to the code.
+fn with_code(s: &mut State) {
+    let page = &mut s.screens.signin;
+    page.with_password = false;
+    page.password = TextEdit::default();
+    page.missing = Missing::default();
+    page.problem = None;
 }
 
 fn authenticated(s: &mut State, client: Client, _tx: &mut Tx, save: bool) {
@@ -286,6 +331,7 @@ pub fn select(s: &mut State, id: &str) {
     s.clear_profile();
     s.route = Route::SignIn;
     s.screens.signin.pin = TextEdit::default();
+    s.screens.signin.letters = false;
     s.screens.signin.problem = None;
     if profile.has_pin {
         s.artwork = Some(Artwork::new(&client));
@@ -400,7 +446,7 @@ pub fn cancel_connect(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    let escape = key.key == Key::Escape
+    let escape = matches!(key.key, Key::Escape | Key::BrowserBack)
         && !(key.mods.ctrl || key.mods.cmd || key.mods.alt || key.mods.shift || key.mods.logo);
     if !escape && !crate::ui::kit::controls::kbd::is_back_shortcut(key) {
         return false;
@@ -410,12 +456,29 @@ pub fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             return false;
         }
         cancel_connect(s, tx);
+    } else if s.tv_mode() && s.screens.signin.letters {
+        s.screens.signin.letters = false;
+    } else if s.tv_mode() && s.screens.signin.with_password {
+        if s.screens.signin.busy {
+            return false;
+        }
+        with_code(s);
     } else if matches!(s.session, Session::Pairing(_)) {
         cancel_code(s);
+        if s.tv_mode() {
+            // The code is the first step there, so nothing of this server is left to see.
+            leave(s);
+        }
     } else if s.screens.signin.locked.is_some() && !s.screens.signin.busy {
         s.screens.signin.locked = None;
         s.screens.signin.pin = TextEdit::default();
         s.screens.signin.problem = None;
+    } else if s.tv_mode()
+        && s.screens.signin.profiles.is_empty()
+        && !s.client.as_ref().is_some_and(Client::signed_in)
+    {
+        // Also while the code is on its way.
+        leave(s);
     } else if !s.screens.signin.profiles.is_empty()
         || s.client.as_ref().is_some_and(Client::signed_in)
         || s.screens.signin.busy

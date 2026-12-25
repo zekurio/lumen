@@ -415,6 +415,8 @@ pub struct Item {
     pub season_id: Option<Id>,
     /// What Silo picked for a series, even before its episodes are fetched.
     pub play_content_id: Option<Id>,
+    /// What TMDB calls the title. Media requests go by it.
+    pub tmdb_id: Option<i64>,
     pub user: UserData,
     pub summary_badges: Vec<Badge>,
     /// Resolution and audio from Silo's card projection, before files load.
@@ -462,6 +464,7 @@ impl Item {
             episode_number: None,
             season_id: None,
             play_content_id: None,
+            tmdb_id: None,
             user: UserData::default(),
             summary_badges: Vec::new(),
             card_quality: Vec::new(),

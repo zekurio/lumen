@@ -13,7 +13,7 @@ const LABEL: TextStyle = TextStyle::new(12.0, 500.0).lh(12.0);
 const CAP: TextStyle = TextStyle::new(11.0, 600.0).lh(11.0);
 
 /// How every `.help(..)` tooltip in the window looks. Call `cx.help_look(help_look(&t))` in the
-/// root view on every run. Tooltips show after half a second, at once on keyboard focus, and
+/// root view on every run. Tooltips show after half a second, at once on keyboard focus except on a television, and
 /// at once while the pointer moves along a row of buttons.
 pub fn help_look(t: &Theme) -> HelpLook {
     let shadow = |y: f32, blur: f32, color: Color| Shadow {
@@ -40,7 +40,8 @@ pub fn help_look(t: &Theme) -> HelpLook {
         .margin(8.0)
         .delay(0.5)
         .skip_delay(0.3)
-        .on_focus(true)
+        // A television names every control on the control itself.
+        .on_focus(!t.tv)
         .fade(0.12, 0.08, 0.96)
         .shadows([shadow(2.0, 6.0, t.shadow_near)])
         // Rune's key caps take a fill and no outline. A faint wash stands in for the CSS

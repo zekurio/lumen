@@ -24,12 +24,24 @@ const POSTER: (f32, f32) = (40., 60.);
 #[derive(Default)]
 pub struct Notifications {
     pub unread: u32,
-    inbox: Inbox,
-    error: Option<String>,
-    loading: bool,
+    pub(crate) inbox: Inbox,
+    pub(crate) error: Option<String>,
+    pub(crate) loading: bool,
     next_count: f64,
     counting: bool,
     generation: u64,
+    /// What was chosen while another call was on its way.
+    waiting: Vec<Change>,
+}
+
+/// Something to mark as read.
+struct Change {
+    /// One notification, or all of them.
+    id: Option<String>,
+    /// Hides it here as well.
+    hide: bool,
+    /// What was on screen when it was chosen. Anything newer stays unread.
+    through: String,
 }
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
@@ -75,7 +87,7 @@ pub fn toggle(s: &mut State) {
     }
 }
 
-fn load(s: &mut State) {
+pub(crate) fn load(s: &mut State) {
     let Some(client) = s.client.clone() else {
         return;
     };
@@ -90,8 +102,14 @@ fn load(s: &mut State) {
         |s, result, tx| {
             let n = &mut s.shell.notifications;
             n.loading = false;
+            if result.is_err() {
+                n.waiting.clear();
+            }
             match result {
-                Ok(inbox) => n.inbox = inbox,
+                Ok(inbox) => {
+                    n.inbox = inbox;
+                    next(s);
+                }
                 Err(error @ (crate::backend::Error::Expired | crate::backend::Error::Locked)) => {
                     online::error(s, error, tx)
                 }
@@ -110,7 +128,19 @@ fn scope(s: &State) -> Option<String> {
     ))
 }
 
-fn dismiss(s: &mut State, ids: impl IntoIterator<Item = String>) {
+/// The notifications this device still shows.
+pub(crate) fn shown(s: &State) -> Vec<&lumen_silo::Notification> {
+    let hidden = scope(s).and_then(|key| s.connection.dismissed.get(&key));
+    s.shell
+        .notifications
+        .inbox
+        .items
+        .iter()
+        .filter(|e| !hidden.is_some_and(|ids| ids.contains(&e.id)))
+        .collect()
+}
+
+pub(crate) fn dismiss(s: &mut State, ids: impl IntoIterator<Item = String>) {
     let Some(scope) = scope(s) else {
         return;
     };
@@ -121,15 +151,34 @@ fn dismiss(s: &mut State, ids: impl IntoIterator<Item = String>) {
     s.connection.save();
 }
 
-fn mark(s: &mut State, id: Option<String>, hide: bool) {
+/// Goes on with what waited. False when nothing did.
+fn next(s: &mut State) -> bool {
+    let waiting = &mut s.shell.notifications.waiting;
+    if waiting.is_empty() {
+        return false;
+    }
+    let change = waiting.remove(0);
+    send(s, change);
+    true
+}
+
+pub(crate) fn mark(s: &mut State, id: Option<String>, hide: bool) {
+    let n = &mut s.shell.notifications;
+    let through = n.inbox.read_cutoff.clone();
+    let change = Change { id, hide, through };
+    if n.loading {
+        n.waiting.push(change);
+    } else {
+        send(s, change);
+    }
+}
+
+fn send(s: &mut State, change: Change) {
     let Some(client) = s.client.clone() else {
         return;
     };
+    let Change { id, hide, through } = change;
     let n = &mut s.shell.notifications;
-    if n.loading {
-        return;
-    }
-    let through = n.inbox.read_cutoff.clone();
     let dismissed = if hide { id.clone() } else { None };
     n.loading = true;
     n.generation += 1;
@@ -144,8 +193,13 @@ fn mark(s: &mut State, id: Option<String>, hide: bool) {
             let n = &mut s.shell.notifications;
             n.loading = false;
             n.next_count = 0.;
+            if result.is_err() {
+                // One message covers what waited behind it.
+                n.waiting.clear();
+            }
             match result {
-                Ok(()) if s.menus.is(bar::BELL_MENU) => load(s),
+                Ok(()) if next(s) => {}
+                Ok(()) if s.menus.is(bar::BELL_MENU) || s.route == Route::Inbox => load(s),
                 Ok(()) => {}
                 Err(reason) => online::error(s, reason, tx),
             }
@@ -167,13 +221,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                 .role("heading")
                 .grow(1.),
         );
-    let hidden = scope(s).and_then(|key| s.connection.dismissed.get(&key));
-    let entries: Vec<_> = n
-        .inbox
-        .items
-        .iter()
-        .filter(|e| !hidden.is_some_and(|ids| ids.contains(&e.id)))
-        .collect();
+    let entries = shown(s);
     if !n.inbox.read_cutoff.is_empty()
         && (n.unread > 0 || entries.iter().any(|e| e.read_at.is_none()))
     {
@@ -246,7 +294,6 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     for entry in entries {
         let id = entry.id.clone();
         let unread = entry.read_at.is_none();
-        let series = entry.series_id.clone().filter(|id| !id.is_empty());
         let words = col()
             .grow(1.)
             .shrink()
@@ -266,9 +313,9 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
             .min_w(0.)
             .gap(space::S3)
             .items_center()
-            .child(picture(s, t, entry))
+            .child(picture(s, t, entry, POSTER))
             .child(words);
-        if let Some(series) = series {
+        if let Some(route) = target(s, entry) {
             let read = id.clone();
             content = content
                 .role("link")
@@ -278,7 +325,7 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
                     if unread {
                         mark(s, Some(read.clone()), false);
                     }
-                    bar::go(s, Route::Detail(series.clone()));
+                    bar::go(s, route.clone());
                 });
         }
         let mut item = row()
@@ -329,9 +376,23 @@ pub fn view(s: &State, t: &Theme, h: f32) -> El {
     body.child(list)
 }
 
+/// The page a notice leads to. A title that is not in the library has only its request page,
+/// which goes away with the server's requests.
+pub(crate) fn target(s: &State, entry: &lumen_silo::Notification) -> Option<Route> {
+    if let Some(id) = entry.series_id.clone().filter(|id| !id.is_empty()) {
+        return Some(Route::Detail(id));
+    }
+    let (media, id) = entry.requested()?;
+    s.requests.available().then_some(Route::Request(media, id))
+}
+
 /// The poster of the title a notification is about, or a bell when it is about none.
-fn picture(s: &State, t: &Theme, entry: &lumen_silo::Notification) -> El {
-    let (w, h) = POSTER;
+pub(crate) fn picture(
+    s: &State,
+    t: &Theme,
+    entry: &lumen_silo::Notification,
+    (w, h): (f32, f32),
+) -> El {
     let frame = el().size(w, h).clip_rounded(radius::R1).a11y_hidden();
     let Some(title) = entry.title() else {
         return frame
@@ -345,7 +406,7 @@ fn picture(s: &State, t: &Theme, entry: &lumen_silo::Notification) -> El {
     frame.child(s.poster(&source).el(t, w, h))
 }
 
-trait NotificationText {
+pub(crate) trait NotificationText {
     fn event(&self) -> String;
     fn title(&self) -> Option<&str>;
     fn label(&self) -> String;
@@ -409,6 +470,7 @@ impl NotificationText for lumen_silo::Notification {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::requests::{Media, Requests};
     use rune::{Env, Runtime};
 
     fn open(inbox: serde_json::Value) -> Runtime<State> {
@@ -440,6 +502,30 @@ mod tests {
             left(&rt, "Notifications"),
             left(&rt, "No notifications to show.")
         );
+    }
+
+    #[test]
+    fn a_notice_about_a_request_opens_its_title() {
+        let notice = |kind: &str, series: &str| -> lumen_silo::Notification {
+            serde_json::from_value(serde_json::json!({
+                "id": "1", "type": kind, "series_id": series, "created_at": "",
+                "reason_flags": {"request_id": "7", "tmdb_id": 949, "media_type": "movie",
+                    "title": "Heat", "poster_path": "/heat.jpg"},
+            }))
+            .unwrap()
+        };
+        let mut s = State::default();
+        let declined = notice("request.declined", "");
+        assert_eq!(target(&s, &declined), None);
+        s.requests = Requests::sample();
+        let request = Route::Request(Media::Movie, 949);
+        assert_eq!(target(&s, &declined), Some(request.clone()));
+        assert_eq!(target(&s, &notice("request.approved", "")), Some(request));
+        assert_eq!(
+            target(&s, &notice("request.fulfilled", "heat")),
+            Some(Route::Detail("heat".into()))
+        );
+        assert_eq!(target(&s, &notice("issue.resolved", "")), None);
     }
 
     #[test]

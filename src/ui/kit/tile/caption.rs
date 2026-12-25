@@ -9,7 +9,16 @@ use crate::ui::font;
 const TITLE_LINE: f32 = 20.;
 const SUB_LINE: f32 = 18.;
 const TOP: f32 = space::S2;
-pub const HEIGHT: f32 = TOP + 2. * TITLE_LINE + SUB_LINE;
+
+/// Where the caption starts. Under the remote a tile and its ring reach further down.
+fn top(t: &Theme) -> f32 {
+    if t.tv { space::S4 } else { TOP }
+}
+
+/// Up to two title lines and a line for metadata.
+pub fn height(t: &Theme) -> f32 {
+    top(t) + 2. * TITLE_LINE + SUB_LINE
+}
 
 /// The lines under the artwork, for the tile to stack below it.
 pub fn caption(t: &Theme, title: &str, meta: Option<&str>, width: f32) -> Vec<El> {
@@ -19,7 +28,7 @@ pub fn caption(t: &Theme, title: &str, meta: Option<&str>, width: f32) -> Vec<El
         .color(t.fg)
         .w(width)
         .max_lines(2)
-        .mt(TOP)
+        .mt(top(t))
         .help_when_truncated(title.to_owned())
         .a11y_hidden();
     let meta = meta.map(|meta| {
@@ -50,7 +59,7 @@ pub fn queue(t: &Theme, title: &str, meta: Option<&str>, status: &str, width: f3
         TextStyle::new(16., 600.).family(font::TEXT).lh(21.),
         t.fg,
     );
-    let mut lines = vec![title.mt(space::S2)];
+    let mut lines = vec![title.mt(top(t))];
     for value in [meta.unwrap_or_default(), status]
         .into_iter()
         .filter(|v| !v.is_empty())

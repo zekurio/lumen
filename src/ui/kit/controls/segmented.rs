@@ -26,6 +26,7 @@ pub struct Segmented<'a> {
     items: Vec<(Option<&'static Icon>, &'a str)>,
     selected: usize,
     tight: bool,
+    large: bool,
     on_select: Option<OnSelect>,
 }
 
@@ -38,6 +39,7 @@ impl<'a> Segmented<'a> {
             items: items.iter().map(|l| (None, *l)).collect(),
             selected,
             tight: false,
+            large: false,
             on_select: None,
         }
     }
@@ -53,6 +55,11 @@ impl<'a> Segmented<'a> {
     /// 10 points of padding instead of 12, as in the library's filter row.
     pub fn tight(mut self, tight: bool) -> Self {
         self.tight = tight;
+        self
+    }
+
+    pub fn large(mut self) -> Self {
+        self.large = true;
         self
     }
 
@@ -74,13 +81,19 @@ impl<'a> Segmented<'a> {
             .role("radiogroup")
             .label(self.label)
             .focus_group()
+            .focus_group_axis(rune::FocusGroupAxis::Horizontal)
+            .focus_group_wrap(false)
             .focus_follows();
         for (i, (glyph, label)) in self.items.into_iter().enumerate() {
             let on = i == self.selected;
             let ink = if on { t.fg } else { t.fg_3 };
             let mut seg = row()
                 .key(format!("{}-{i}", self.key))
-                .h(size::CONTROL - 4.)
+                .h(if self.large {
+                    size::CONTROL_LG - 4.
+                } else {
+                    size::CONTROL - 4.
+                })
                 .px(if self.tight { 10.0 } else { 12.0 })
                 .gap(6.0)
                 .items_center()
@@ -111,7 +124,10 @@ impl<'a> Segmented<'a> {
             }
             seg = seg.child(
                 text(label)
-                    .font(ui(14., if on { 650.0 } else { 500.0 }))
+                    .font(ui(
+                        if self.large { 16. } else { 14. },
+                        if on { 650.0 } else { 500.0 },
+                    ))
                     .color(ink)
                     .group_color(t.fg_2)
                     .a11y_hidden(),

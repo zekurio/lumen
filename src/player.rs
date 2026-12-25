@@ -68,6 +68,7 @@ pub enum Command {
     Volume(f32, bool),
     Speed(f32),
     SubtitleScale(f32),
+    SubtitleStyle(SubtitleStyle),
     SubtitlePosition(u8),
     Seek(f64),
     Plan(Replan),
@@ -244,6 +245,52 @@ impl Player {
             Ok(result) => result,
             Err(_) => Err(Problem::WorkerStopped),
         }
+    }
+}
+
+/// The far end of a player without a decoder: what it was sent, and what it hears back.
+#[cfg(test)]
+pub struct Bench {
+    commands: Receiver<Input>,
+    pub updates: Sender<Update>,
+}
+
+#[cfg(test)]
+impl Bench {
+    pub fn sent(&self) -> Vec<Command> {
+        self.commands
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::Control(command) => Some(command),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+impl Player {
+    pub fn bench(id: &str, info: Info) -> (Self, Bench) {
+        let (commands, received) = mpsc::channel();
+        let (send, updates) = mpsc::channel();
+        let player = Self {
+            profile_generation: 0,
+            id: id.into(),
+            surface: NativeSurface::new(),
+            commands,
+            updates,
+            info: Some(info),
+            error: None,
+            loading: false,
+            buffered: 0.,
+            subtitle_position: 100,
+            worker: Some(thread::spawn(|| Ok(()))),
+        };
+        let bench = Bench {
+            commands: received,
+            updates: send,
+        };
+        (player, bench)
     }
 }
 

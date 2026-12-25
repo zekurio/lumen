@@ -236,6 +236,7 @@ impl Catalog {
                 item.season_id = item.season_id.or_else(|| old.season_id.clone());
                 item.series_id = item.series_id.or_else(|| old.series_id.clone());
                 item.series_title = item.series_title.or_else(|| old.series_title.clone());
+                item.tmdb_id = item.tmdb_id.or(old.tmdb_id);
                 if item.card_quality.is_empty() {
                     item.card_quality.clone_from(&old.card_quality);
                 }

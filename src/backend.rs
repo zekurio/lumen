@@ -8,9 +8,9 @@ pub use crate::artwork::{Artwork, Image};
 use crate::i18n::{tr, trf};
 pub use lumen_silo::{
     Candidate, Change, Client, DeviceLogin, DeviceStatus, Error, FAVOURITES, Grants, Inbox,
-    Previews, Result, SearchResults, WATCHLIST, dashboard, party, playback,
+    Previews, Rejection, Result, SearchResults, WATCHLIST, dashboard, party, playback, requests,
 };
-use lumen_silo::{KeyringError, Rejection, SignIn};
+use lumen_silo::{KeyringError, SignIn, requests::Quota};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -109,8 +109,25 @@ impl ErrorMessage for Error {
                 Rejection::Protocol => tr("player_error.protocol"),
                 Rejection::Quality => tr("player_error.quality"),
                 Rejection::RefreshedPin => tr("server_error.refreshed_pin"),
+                Rejection::RefreshedRequest => tr("server_error.refreshed_request"),
                 Rejection::RefreshedSubtitle => tr("server_error.refreshed_subtitle"),
                 Rejection::RefusedAfterRefresh => tr("server_error.refused_after_refresh"),
+                Rejection::RequestConflict => tr("server_error.request_conflict"),
+                Rejection::RequestInvalid => tr("server_error.request_invalid"),
+                Rejection::RequestQuota(None) => tr("server_error.request_quota"),
+                Rejection::RequestQuota(Some(Quota {
+                    used,
+                    limit,
+                    days: 1,
+                })) => {
+                    return trf!("server_error.request_quota_day", used, limit);
+                }
+                Rejection::RequestQuota(Some(Quota { used, limit, days })) => {
+                    return trf!("server_error.request_quota_days", used, limit, days);
+                }
+                Rejection::RequestUnconfirmed => tr("server_error.request_unconfirmed"),
+                Rejection::RequestsBlocked => tr("server_error.requests_blocked"),
+                Rejection::RequestsOff => tr("server_error.requests_off"),
                 Rejection::RoutesFailed => tr("player_error.routes_failed"),
                 Rejection::SignInDeclined => tr("server_error.sign_in_declined"),
                 Rejection::StreamAuth => tr("player_error.stream_auth"),

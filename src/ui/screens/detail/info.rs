@@ -108,7 +108,7 @@ pub fn info(
 }
 
 /// Give the icon one line of height even when the value wraps.
-fn fact(t: &Theme, glyph: &'static rune::Icon, line: String) -> El {
+pub(super) fn fact(t: &Theme, glyph: &'static rune::Icon, line: String) -> El {
     let style = font::num(TextStyle::new(15., 450.).family(font::TEXT).lh(22.));
     row()
         .w_full()

@@ -332,7 +332,7 @@ fn display_dir_windows(dir: &str, appdata: Option<&str>, userprofile: Option<&st
 
 fn heading(t: &Theme, title: &str) -> El {
     text(title.to_owned())
-        .font(font::HEAD_S)
+        .font(font::HEAD_L)
         .color(t.fg)
         .role("heading")
 }
@@ -341,7 +341,7 @@ fn heading(t: &Theme, title: &str) -> El {
 fn section(t: &Theme, first: bool, body: El) -> El {
     let mut sec = col().w_full().child(body);
     if !first {
-        sec = sec.mt(14.0).pt(14.0).child(
+        sec = sec.mt(space::S5).pt(space::S5).child(
             el().absolute(0.0, 0.0)
                 .w_full()
                 .h(1.0)
@@ -354,7 +354,7 @@ fn section(t: &Theme, first: bool, body: El) -> El {
 
 /// The width of the label column for the width of the settings column.
 fn label_width(column_width: f32) -> f32 {
-    (column_width * 0.43).round().clamp(180.0, 320.0)
+    (column_width * 0.43).round().clamp(180.0, 480.0)
 }
 
 pub(super) fn pane(s: &State, t: &Theme, column_width: f32) -> El {
@@ -362,10 +362,23 @@ pub(super) fn pane(s: &State, t: &Theme, column_width: f32) -> El {
     col()
         .key("settings-appearance")
         .w_full()
-        .child(section(t, true, themes(s, t)))
+        .child(
+            SettingRow::new(tr("settings.tv"))
+                .help(tr("settings.tv_help"))
+                .label_width(None)
+                .first()
+                .build(
+                    t,
+                    Switch::new(s.tv_mode(), tr("settings.tv"))
+                        .build(t)
+                        .key("settings-tv")
+                        .on_press(State::toggle_tv),
+                ),
+        )
+        .child(language(s, t))
+        .child(section(t, false, themes(s, t, column_width)))
         .child(section(t, false, colours(s, t, lw)))
         .child(section(t, false, switches(s, t)))
-        .child(section(t, false, language(s, t)))
         .child(section(t, false, files(s, t)))
 }
 
@@ -446,7 +459,7 @@ fn add(_: &mut State, tx: &mut Tx) {
     );
 }
 
-fn themes(s: &State, t: &Theme) -> El {
+fn themes(s: &State, t: &Theme, width: f32) -> El {
     let mode = match s.appearance.mode {
         Mode::System => 0,
         Mode::Dark => 1,
@@ -461,7 +474,6 @@ fn themes(s: &State, t: &Theme) -> El {
         .child(heading(t, tr("appearance.themes")).grow(1.))
         .child(
             Button::new(tr("appearance.create"))
-                .sm()
                 .icon(&icons::PALETTE)
                 .disabled(screen.saving)
                 .build(t)
@@ -475,7 +487,6 @@ fn themes(s: &State, t: &Theme) -> El {
         )
         .child(
             Button::new(tr("appearance.add"))
-                .sm()
                 .icon(&icons::PLUS)
                 .disabled(screen.saving)
                 .build(t)
@@ -490,6 +501,7 @@ fn themes(s: &State, t: &Theme) -> El {
                 &[tr("common.system"), tr("common.dark"), tr("common.light")],
                 mode,
             )
+            .large()
             .on_select(|s: &mut State, i: usize, _tx: &mut Tx| {
                 s.appearance.mode = match i {
                     1 => Mode::Dark,
@@ -538,7 +550,34 @@ fn themes(s: &State, t: &Theme) -> El {
                 ),
         );
     }
-    // Keep an edited copy in its original card so dragging never moves the sliders.
+    let entries = cards(s);
+    let columns = ((width / 245.).floor() as usize).clamp(2, 4);
+    let mut cards = col().key("settings-swatches").w_full().gap(space::S2);
+    for (r, group) in entries.chunks(columns).enumerate() {
+        let mut line = row()
+            .key(format!("settings-swatches-{columns}-{r}"))
+            .w_full()
+            .gap(space::S2);
+        for (j, &(def, choice)) in group.iter().enumerate() {
+            let i = r * columns + j;
+            let key = if i == s.themes.len() {
+                "settings-swatch-custom".to_owned()
+            } else {
+                format!("settings-swatch-{i}")
+            };
+            line = line.child(theme_card(s, t, def, choice, &key));
+        }
+        for _ in group.len()..columns {
+            line = line.child(el().flex_basis(0.).grow(1.));
+        }
+        cards = cards.child(line);
+    }
+    body.child(cards)
+}
+
+/// Every theme, and the choice of it when it is in use. An edited copy takes the place of the
+/// theme it came from, so that dragging a slider never moves the sliders.
+fn cards(s: &State) -> Vec<(&ThemeDef, Option<&ThemeChoice>)> {
     let mut entries: Vec<_> = s.themes.iter().map(|def| (def, None)).collect();
     for choice in std::iter::once(&s.appearance.primary).chain(&s.appearance.light_override) {
         if let Some(entry) = entries
@@ -550,24 +589,62 @@ fn themes(s: &State, t: &Theme) -> El {
             entries.push((&choice.theme, Some(choice)));
         }
     }
-    let mut cards = col().key("settings-swatches").w_full().gap(space::S2);
-    for (r, group) in entries.chunks(3).enumerate() {
-        let mut line = row().w_full().gap(space::S2);
-        for (j, &(def, choice)) in group.iter().enumerate() {
-            let i = r * 3 + j;
-            let key = if i == s.themes.len() {
-                "settings-swatch-custom".to_owned()
-            } else {
-                format!("settings-swatch-{i}")
-            };
-            line = line.child(theme_card(s, t, def, choice, &key));
+    entries
+}
+
+/// One palette a television offers.
+pub(super) struct Palette {
+    card: String,
+    variant: usize,
+    pub name: String,
+    pub preview: Theme,
+    pub on: bool,
+}
+
+/// The palettes for the brightness the window has now, one line each instead of the cards.
+pub(super) fn palettes(s: &State) -> Vec<Palette> {
+    let dark = s.appearance.mode.dark(s.system_dark.get());
+    let mut out = Vec::new();
+    for (def, choice) in cards(s) {
+        let card = choice.map_or(def.name.as_str(), ThemeChoice::card);
+        let mut variants: Vec<_> = (0..def.variants.len())
+            .filter(|&i| def.variants[i].dark() == dark)
+            .collect();
+        if variants.is_empty() {
+            variants.push(def.index(dark, ""));
         }
-        for _ in group.len()..3 {
-            line = line.child(el().flex_basis(0.).grow(1.));
+        let several = variants.len() > 1;
+        for index in variants {
+            let variant = &def.variants[index];
+            out.push(Palette {
+                card: card.to_owned(),
+                variant: index,
+                name: if several {
+                    format!("{} {}", def.name, variant.name)
+                } else {
+                    def.name.clone()
+                },
+                preview: theme::resolve(variant, dark, server_accent(s)),
+                on: s.appearance.choice(dark).card() == card && s.appearance.index(dark) == index,
+            });
         }
-        cards = cards.child(line);
     }
-    body.child(cards)
+    out
+}
+
+impl Palette {
+    /// Uses the theme for light and dark, and this palette for the one the window has now.
+    pub(super) fn pick(&self, s: &mut State) {
+        let Some(choice) = card_choice(s, &self.card) else {
+            return;
+        };
+        s.appearance.select_theme(choice.clone());
+        if self.variant < choice.theme.variants.len() {
+            s.appearance.select_variant(choice, self.variant);
+        }
+        s.screens.settings.hex.focused = false;
+        sync_hex(s);
+    }
 }
 
 fn card_choice(s: &State, name: &str) -> Option<ThemeChoice> {
@@ -617,7 +694,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
         };
         let mut previews = row()
             .w_full()
-            .h(80.)
+            .h(98.)
             .pt(4.)
             .gap(gap)
             .center()
@@ -668,7 +745,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
             .gap(space::S1)
             .child(
                 text(def.name.clone())
-                    .font(ui(14., 650.))
+                    .font(ui(16., 650.))
                     .color(t.fg)
                     .grow(1.)
                     .shrink()
@@ -995,10 +1072,10 @@ fn language(s: &State, t: &Theme) -> El {
     SettingRow::new(tr("common.language"))
         .help(tr("appearance.language_help"))
         .label_width(None)
-        .first()
         .build(
             t,
             Segmented::new("settings-language", tr("common.language"), &names, selected)
+                .large()
                 .on_select(move |s: &mut State, i: usize, _tx: &mut Tx| {
                     s.connection.set_language(codes[i]);
                     // Pages keep some names they loaded, such as Watchlist.

@@ -145,7 +145,7 @@
             strictDeps = true;
 
             nativeBuildInputs = [ pkgs.pkg-config ] ++ pkgs.lib.optionals isLinux [ pkgs.makeWrapper ];
-            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux linuxLibraries;
+            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
 
             env.LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";
           };
@@ -289,7 +289,7 @@
                 ]
               );
 
-            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux linuxLibraries;
+            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
             env =
               {
                 LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";

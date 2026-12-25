@@ -1,6 +1,6 @@
 # Using Lumen
 
-[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
+[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Request](#request-films-and-series) · [TV mode](#tv-mode) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
 
 ## Sign in
 
@@ -34,6 +34,59 @@ Home follows the section order configured for your profile. Scroll vertically an
 - **Notifications.** The bell opens your profile’s inbox. The check marks one notification as read. **Mark all read** applies to the inbox snapshot you opened. The × marks an unread entry as read and hides it on this device. Once the inbox is read, **Dismiss read** hides all displayed entries on this device. Other devices keep the entries.
 - **Pinned title bar.** As you scroll down a detail page, the title and **Play** or **Resume** button stay pinned under the header. Click the title to jump back to the top, or use the back arrow, **Alt+Left**, or **Escape** to return to the previous page.
 
+## Request films and series
+
+When your server takes media requests and your profile may make them, **Requests** appears next to your libraries. It starts with what you asked for, followed by the server’s rows of films, series, studios, networks and genres.
+
+- **Find a title.** Search as usual. Titles your library doesn’t have are listed under **Not in your library**. **See all** opens everything that was found.
+- **Request.** Open a title and press **Request**. For a series, Lumen selects the seasons that have aired. Change the selection or press a season’s poster to ask for just that one. For a series in your library, **More → Request more seasons** leads there.
+- **Follow along.** The title’s page shows how far your request is: requested, approved, downloading, in the library. **My requests** lists everything your account asked for, with what didn’t work out first.
+- **Take it back.** **Cancel request** withdraws a request while nothing has been downloaded. **Remove request** clears one that failed.
+- **Notify me** appears on titles someone else already asked for. Silo then tells you when they arrive.
+
+A sign on a poster shows the state of a request: a clock while it waits for approval, an arrow while it downloads, a check once it is in the library, and an exclamation mark when it was declined or failed. Whether a request needs approval, and how many you can make, is up to the server.
+
+## TV mode
+
+Turn on **Settings → Appearance → TV mode** or press **F9**. Lumen remembers the choice on this device. Launch with `lumen --tv` to use TV mode for one session. Full screen is a separate control.
+
+| Action | Keyboard | Controller (Xbox layout) |
+| --- | --- | --- |
+| Move focus | Arrow keys | D-pad or left stick |
+| Select | Enter | A |
+| Close or go back | Esc | B |
+| Jump between the sidebar and the page | F2 | Start |
+| Search | Ctrl+K or ⌘K | Y |
+| Open a title’s actions | Menu or Shift+F10 | X |
+| Move between groups | Shift+Tab or Tab | Left or right bumper |
+| Open the on-screen keyboard in a field | Enter or F8 | A |
+| Delete a character | Backspace | X |
+| Toggle full screen | F11 | Select / View |
+
+Move left from the first card in a row to reach the sidebar, which opens over the page. Press right to return to the same card. From top to bottom it has your profile, Search, Movies, Shows, Favourites and Requests, with Settings at the bottom. Your profile leads to notifications, your watchlist, Watch Party, switching profiles and signing out.
+
+Press **Esc** or **B** to get from any of these pages back to Home. Settings return to the page you came from. If the server has more libraries than the sidebar shows, open **Libraries** at the top of a library to choose another one.
+
+In a library, move up from the first row to reach **Sort and filter**. Sorted by title, a long library has its letters along the right edge. Move right from the last column and up or down to jump. On a title’s page, **Details** opens the full synopsis, the credits and the media information. A title you can request has it too, with the synopsis.
+
+Menus open as a list along the right edge. Press left or **B** to close one.
+
+**Settings** lists its pages on the left and shows each one as you pass it. Press right or **A** to go into a page, and left or **B** to come back. A setting with several choices opens them in a sheet. **Settings → Controls** shows what each button does. Making themes and adding theme files need the desktop layout.
+
+To type with a remote or a controller, open the keyboard in a field, move to a character and press **A**. Select **Shift** once for one capital and twice to keep them on. **&?!** shows the other characters. **X** deletes, **B** closes the keyboard, and **Start** submits the text. The keyboard has umlauts when Lumen is in German. A real keyboard types into the same field and closes it.
+
+**Search** has its own keyboard and shows titles as you type. Move right from its last column to reach them, and left to come back. **Notifications** are in the profile menu. **Enter** opens a title and marks the notification as read, and **X** offers to mark or dismiss it.
+
+### During playback
+
+The picture is alone until you press something. **A** or **Enter** pauses and brings up the controls, up or down brings them up without pausing, and left and right skip by the intervals in **Settings → Playback**. The controls go away again a few seconds after the last press while the video plays.
+
+On the seek bar, left and right move the marker and show where it is. Hold the arrow to move faster. **A** or **Enter** plays from there, and **B** or **Esc** puts the marker back. **More** holds the episodes, speed, chapters, subtitle search, watch party and playback info.
+
+**B** or **Esc** closes what is on top, a list first and then the controls, and leaves the player when nothing is left. When **Skip intro** or the next episode is offered, it is ready to press. **Stay here** keeps you on this episode.
+
+**X** or **Start** toggles playback, **Y** opens subtitles, and the bumpers skip back or forward. Controller input is active only while the TV window has focus.
+
 ## Settings
 
 - **Appearance** applies changes immediately. Click a card to set both palettes or a circle to change only its light or dark palette. Neither changes the mode. **System** follows your desktop using the selected light and dark variants. The colour controls edit only the current variant. **Create theme** saves all variants in a named copy. **Add theme** imports a TOML file. **Language** switches between English and German, or follows your desktop with **System**.
@@ -63,6 +116,8 @@ On Windows, and without a suitable GPU driver, video is SDR at up to 1920×1080.
 ## Watch parties
 
 When your Silo server supports Watch Together, open **Watch Party** using the people icon next to the bell. Paste a room code or an invite link from the same server and choose **Join**. To invite others, choose **Host a party** or **Create a vote room**, then copy the room code or invite link.
+
+In [TV mode](#tv-mode), open **Watch Party** from the profile menu. The room code is shown large enough to read out, and **Join with a code** takes one from someone else.
 
 Close the panel to browse while staying in the room. Open a movie or series and choose **More → Watch Party**. For a specific episode, use the people icon on its thumbnail.
 

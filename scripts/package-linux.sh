@@ -42,7 +42,7 @@ cat > "$pkg/INSTALL.txt" <<EOF
 Lumen v${version} (Linux x86_64)
 
 Requirements:
-- libmpv (libmpv.so.2), xdg-utils, fontconfig, D-Bus, and Vulkan/Wayland or X11 libraries.
+- libmpv (libmpv.so.2), libudev, xdg-utils, fontconfig, D-Bus, and Vulkan/Wayland or X11 libraries.
 
 User-local install:
   cp -r bin share ~/.local/

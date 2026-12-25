@@ -3,7 +3,7 @@
 mod empty;
 mod hero;
 mod layout;
-mod shelves;
+pub mod shelves;
 
 use rune::{Cx, El, KeyEvent, Tx, col};
 
@@ -21,8 +21,9 @@ use layout::Metrics;
 pub struct Screen;
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
-    let (w, h) = cx.window_size();
-    let m = Metrics::new(w, h);
+    let w = shell::content_width(s, cx);
+    let h = cx.window_height();
+    let m = Metrics::on(t, w, h);
     let c = &s.catalog;
     let Some(hero) = hero::item(c) else {
         // Nothing at all to show: say so under a solid header.
@@ -54,6 +55,16 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             .hero(m.hero_h)
             .overlays(menus),
     )
+}
+
+/// Where the remote starts on a television.
+pub fn enter(s: &State, tx: &mut Tx) {
+    let start = if hero::item(&s.catalog).is_some() {
+        "home-hero-actions"
+    } else {
+        "home-empty"
+    };
+    tx.focus(start, true);
 }
 
 /// Keys no focused control took while this page is open. True when the key was used.

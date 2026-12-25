@@ -1,6 +1,7 @@
 use super::*;
 use crate::backend::party::{Message, Transport};
 use crate::ui::kit::player::Action as Control;
+use crate::ui::tv::testing::Remote;
 use lumen_silo::test_server::Server;
 use rune::{Env, Runtime};
 use serde_json::{Value, json};
@@ -351,4 +352,232 @@ fn reconnect_waits_for_the_socket_and_respects_a_deliberate_back() {
         snapshot(s, replacement, true, tx);
         assert!(s.screens.party.active);
     });
+}
+
+/// A room of `people`, the first of them this viewer. `host` runs it.
+pub(crate) fn gather(s: &mut State, host: bool, voting: bool, people: &[&str]) {
+    let mut caps = Capabilities::default();
+    caps.staged_selection = true;
+    caps.lobby_ready = true;
+    caps.selection_mode_switch = true;
+    caps.stop_playback = true;
+    caps.party_upgrades = true;
+    open(s);
+    let p = &mut s.screens.party;
+    p.checked = true;
+    p.caps = Some(caps);
+    p.connected = true;
+    p.room = Some(Box::new(Room {
+        room_id: "room".into(),
+        code: "UBUFMBWC".into(),
+        phase: "lobby".into(),
+        selection_mode: if voting { "vote" } else { "host" }.into(),
+        self_can_manage_room: host,
+        members: people
+            .iter()
+            .enumerate()
+            .map(|(i, name)| crate::backend::party::Member {
+                display_name: (*name).into(),
+                is_self: i == 0,
+                is_host: (i == 0) == host && i < 2,
+                connected: true,
+                lobby_ready: i == 2,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }));
+}
+
+pub(crate) fn suggest(s: &mut State, titles: &[&str]) {
+    s.screens.party.suggestions = titles
+        .iter()
+        .enumerate()
+        .map(|(i, title)| Suggestion {
+            id: i.to_string(),
+            title: (*title).into(),
+            voted_by_me: i == 0,
+            vote_count: 3 - i as u32,
+        })
+        .collect();
+}
+
+pub(crate) fn stage(s: &mut State, title: &str) {
+    let p = &mut s.screens.party;
+    p.room.as_mut().unwrap().selected_content_id = Some("film".into());
+    p.title = Some(title.into());
+}
+
+fn television(route: Route) -> Runtime<State> {
+    Remote::new(State {
+        session: Session::SignedIn,
+        route,
+        ..State::default()
+    })
+    .rt
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    for _ in 0..4 {
+        rt.frame(0.1);
+    }
+}
+
+fn press(rt: &mut Runtime<State>, key: rune::Key) {
+    rt.key(key.into());
+    settle(rt);
+}
+
+fn focus(rt: &Runtime<State>) -> String {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.focused && !e.exiting)
+        .and_then(|e| e.key)
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_television_starts_and_joins_a_party_with_the_remote() {
+    use rune::Key;
+    let mut rt = television(Route::Home);
+    rt.update(|s, _| s.screens.party.caps = Some(Default::default()));
+    settle(&mut rt);
+    press(&mut rt, Key::Function(2));
+    press(&mut rt, Key::Up);
+    assert_eq!(focus(&rt), "header-avatar");
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "shell-profile-item-party");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-create");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-code-input");
+    assert!(rt.state.tv.typing());
+    // The field gives the remote back in both directions.
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.tv.typing());
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "party-join");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-code-input", "there is no code yet");
+    assert!(rt.state.tv.typing());
+    press(&mut rt, Key::Escape);
+    press(&mut rt, Key::Escape);
+    assert_eq!(focus(&rt), "party-code-open");
+    assert!(rt.state.screens.party.open);
+    // The Back key of a remote does the same as Escape.
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.tv.typing());
+    press(&mut rt, Key::BrowserBack);
+    assert!(!rt.state.tv.typing());
+    assert_eq!(focus(&rt), "party-code-input");
+    press(&mut rt, Key::BrowserBack);
+    assert_eq!(focus(&rt), "party-code-open");
+    assert!(rt.state.screens.party.open);
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.screens.party.open);
+    assert_eq!(focus(&rt), "header-avatar");
+}
+
+#[test]
+fn a_television_runs_a_room_with_the_remote() {
+    use rune::Key;
+    let mut rt = television(Route::Home);
+    rt.update(|s, _| {
+        gather(s, true, true, &["Alex", "Kim", "Sam"]);
+        suggest(s, &["First", "Second"]);
+    });
+    settle(&mut rt);
+    assert!(rt.find("party-room-code").is_some());
+    assert_eq!(focus(&rt), "vote-0");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-vote-0-item-vote");
+    press(&mut rt, Key::Escape);
+    assert_eq!(focus(&rt), "vote-0");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "party-policy-trigger");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-policy-item-0");
+    // Back from the sheet leads to the room and not out of it.
+    press(&mut rt, Key::Left);
+    assert_eq!(focus(&rt), "party-policy-trigger");
+    assert!(rt.state.screens.party.open);
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "party-mode-trigger");
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "party-leave-line");
+    press(&mut rt, Key::Down);
+    assert_eq!(focus(&rt), "party-leave-line");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-leave-item-stay");
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-leave-line");
+    assert!(rt.state.screens.party.room.is_some());
+    press(&mut rt, Key::Escape);
+    assert!(!rt.state.screens.party.open);
+    assert!(rt.state.screens.party.room.is_some());
+}
+
+#[test]
+fn a_guest_leaves_and_the_page_under_the_party_has_focus() {
+    use rune::Key;
+    let mut rt = television(Route::Settings(crate::app::SettingsPane::Playback));
+    rt.update(|s, _| {
+        gather(s, false, false, &["Alex", "Kim"]);
+        stage(s, "Film");
+        // As when the player closes and the party takes its place.
+        back(s);
+    });
+    settle(&mut rt);
+    assert_eq!(focus(&rt), "party-ready");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert!(rt.state.screens.party.room.is_none());
+    assert!(!rt.state.screens.party.open);
+    assert_eq!(focus(&rt), "settings-nav-1");
+}
+
+/// The room changes under the remote. Focus has to stay on something that is there.
+#[test]
+fn a_line_that_goes_away_leaves_focus_in_the_room() {
+    use rune::Key;
+    let mut rt = television(Route::Home);
+    rt.update(|s, _| {
+        gather(s, true, false, &["Alex", "Kim"]);
+        stage(s, "Film");
+    });
+    settle(&mut rt);
+    assert_eq!(focus(&rt), "party-start-all");
+    rt.update(|s, _| {
+        s.screens.party.room.as_mut().unwrap().selected_content_id = None;
+    });
+    settle(&mut rt);
+    assert!(rt.find("party-start-all").is_none());
+    assert_eq!(focus(&rt), "party-policy-trigger");
+    rt.update(|s, _| {
+        s.screens.party.room.as_mut().unwrap().selection_mode = "vote".into();
+        suggest(s, &["First"]);
+    });
+    settle(&mut rt);
+    press(&mut rt, Key::Up);
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-vote-0-item-vote");
+    rt.update(|s, _| s.screens.party.suggestions.clear());
+    settle(&mut rt);
+    assert!(rt.state.menus.menu.is_none());
+    assert_eq!(focus(&rt), "party-policy-trigger");
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Down);
+    press(&mut rt, Key::Enter);
+    assert_eq!(focus(&rt), "party-leave-item-stay");
+    // Someone else ends the party.
+    rt.update(exit);
+    settle(&mut rt);
+    assert!(rt.state.menus.menu.is_none());
+    assert_ne!(focus(&rt), "");
 }

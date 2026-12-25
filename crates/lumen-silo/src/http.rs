@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::auth::Credentials;
+use super::requests::{self, Quota};
 
 // Different logins for the same address have different Login locks. Keep
 // compare-and-replace atomic even when a previous sign-out is still running.
@@ -524,7 +525,7 @@ impl Client {
         drop(login);
         let Some(bearer) = bearer? else { return Ok(()) };
         let url = self.endpoint(&["auth", "logout"])?;
-        check(self.site.http.post(url).bearer_auth(bearer).send()?)?;
+        check(self.site.http.post(url).bearer_auth(bearer).send()?, false)?;
         Ok(())
     }
 
@@ -580,6 +581,7 @@ impl Client {
         if !self.same_site(&url) {
             return Err(Error::Address);
         }
+        let once = requests::once(&method, &url);
         let send = |bearer: Option<&str>| -> Result<Response> {
             let mut req = self
                 .site
@@ -615,8 +617,18 @@ impl Client {
                     _ => 20,
                 };
                 req = req.timeout(Duration::from_secs(seconds));
+            } else if let Some(seconds) = requests::patience(&method, &url) {
+                req = req.timeout(Duration::from_secs(seconds));
             }
-            check(req.send()?)
+            let response = req.send().map_err(|error| {
+                // Without a connection nothing was sent.
+                if once && !error.is_connect() {
+                    Error::Rejected(Rejection::RequestUnconfirmed)
+                } else {
+                    error.into()
+                }
+            })?;
+            check(response, once)
         };
         let token = self.bearer(None)?;
         let response = send(token.as_deref());
@@ -636,6 +648,9 @@ impl Client {
                 // This contacts a provider on every call, even if the same
                 // subtitle is already stored. Its contract forbids replay.
                 return Err(Error::Rejected(crate::Rejection::RefreshedSubtitle));
+            }
+            if once {
+                return Err(Error::Rejected(Rejection::RefreshedRequest));
             }
             return match send(renewed.as_deref()) {
                 Err(Error::Status(401, _)) => {
@@ -678,7 +693,7 @@ impl Client {
         let response = if self.same_site(&url) {
             self.request(Method::GET, url, None)?
         } else if url.scheme() == "https" && url.username().is_empty() && url.password().is_none() {
-            check(self.site.http.get(url).send()?)?
+            check(self.site.http.get(url).send()?, false)?
         } else {
             return Err(Error::Address);
         };
@@ -702,7 +717,9 @@ pub(crate) fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
     serde_json::from_slice(&read(response, 32 * 1024 * 1024)?).map_err(|_| Error::Response)
 }
 
-fn check(response: Response) -> Result<Response> {
+/// `once` marks a call that must not be sent again. A gateway that answers for the server
+/// leaves the outcome of one open.
+fn check(response: Response, once: bool) -> Result<Response> {
     let code = response.status();
     if code.is_success() {
         return Ok(response);
@@ -712,7 +729,8 @@ fn check(response: Response) -> Result<Response> {
         .get("retry-after")
         .and_then(|h| h.to_str().ok()?.parse().ok());
     let status = code.as_u16();
-    if matches!(status, 403 | 409 | 410)
+    let requests = requests::call(response.url()).is_some();
+    if (requests || matches!(status, 403 | 409 | 410))
         && let Ok(bytes) = read(response, 64 * 1024)
         && let Ok(problem) = serde_json::from_slice::<Value>(&bytes)
     {
@@ -724,8 +742,15 @@ fn check(response: Response) -> Result<Response> {
             (403, Some("profile_verification_required")) => return Err(Error::Locked),
             (409, Some("installation_changed")) => return Err(Error::InstallationChanged),
             (410, Some("playback_session_paused_timeout")) => return Err(Error::PausedTimeout),
+            (_, Some(kind)) if requests => {
+                let detail = problem["detail"].as_str().unwrap_or_default();
+                return Err(requests::refusal(status, retry, kind, detail));
+            }
             _ => {}
         }
+    }
+    if once && matches!(status, 502..=504) {
+        return Err(Error::Rejected(Rejection::RequestUnconfirmed));
     }
     Err(Error::Status(status, retry))
 }
@@ -986,8 +1011,21 @@ pub enum Rejection {
     Protocol,
     Quality,
     RefreshedPin,
+    /// The login was renewed. The request was refused before that and not sent again.
+    RefreshedRequest,
     RefreshedSubtitle,
     RefusedAfterRefresh,
+    /// The title already has a request, or the request has moved on.
+    RequestConflict,
+    RequestInvalid,
+    /// The account used up its requests. Silo does not always give the numbers.
+    RequestQuota(Option<Quota>),
+    /// The call was sent and its answer never came.
+    RequestUnconfirmed,
+    /// This profile or account may not request the title.
+    RequestsBlocked,
+    /// The server takes no requests.
+    RequestsOff,
     RoutesFailed,
     SignInDeclined,
     StreamAuth,

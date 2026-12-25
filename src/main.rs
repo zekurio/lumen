@@ -85,10 +85,13 @@ fn trim(s: &mut State, _: &mut rune::Tx) -> bool {
 
 /// How the window draws, scrolls and frames itself. The live benchmark opens the same window.
 fn configure(app: App<State>) -> App<State> {
-    app.wheel_curve(theme::tok::motion::WHEEL)
+    app.media_keys()
+        .wheel_curve(theme::tok::motion::WHEEL)
         .present_mode(rune::wgpu::PresentMode::Mailbox)
         .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
         .prewarm_effects(rune::PrewarmEffects::ISOLATION | rune::PrewarmEffects::BACKDROP_BLUR)
+        .on_focus(app::controller::on_focus)
+        .on_key_capture(ui::tv::keyboard::capture)
         .on_memory_warning(trim)
         .on_rest(trim)
         .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))

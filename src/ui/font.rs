@@ -39,6 +39,10 @@ pub const DISPLAY_M: TextStyle = role(DISPLAY, 44.0, 750.0, 0.95, 0.0);
 /// The smallest display size. The wordmark.
 pub const DISPLAY_S: TextStyle = role(DISPLAY, 32.0, 700.0, 1.0, 0.002);
 
+/// The active settings pane.
+pub const PANE: TextStyle = role(HEAD, 34., 700., 1.1, 0.);
+pub const SETTING: TextStyle = role(TEXT, 18., 650., 1.3, 0.);
+
 /// A page title.
 pub const HEAD_L: TextStyle = role(HEAD, 24.0, 650.0, 1.1, 0.002);
 /// A shelf title.

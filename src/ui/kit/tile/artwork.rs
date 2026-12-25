@@ -58,6 +58,8 @@ const RING: f32 = 1.0;
 /// How far each side of the artwork moves out under the pointer. In whole points, so the grown
 /// edges are as sharp as the ones at rest.
 const GROW: f32 = 2.0;
+/// How much larger a tile gets under the remote. Its shelf leaves this much room, see `Shelf`.
+const TV_GROW: f32 = 1.05;
 /// The play button in the middle of the artwork.
 const PLAY: f32 = 44.;
 
@@ -237,7 +239,8 @@ impl Tile {
         if let Some(key) = anchor {
             frame = frame.key(key);
         }
-        if self.reveal.is_some() || more.is_some() {
+        // A remote cannot reach a button inside a tile, so there it has none.
+        if !t.tv && (self.reveal.is_some() || more.is_some()) {
             frame = frame.children(reveal(t, w, h, hovered, self.reveal, more));
         }
         if let Some(p) = self.progress {
@@ -279,24 +282,27 @@ impl Tile {
             .border(RING, t.fg.alpha(0.35))
             .a11y_hidden();
         let ring = if hovered {
-            ring
+            Some(ring)
+        } else if t.tv {
+            None
         } else {
-            ring.group_opacity(0.0, 1.0)
+            Some(ring.group_opacity(0.0, 1.0))
         };
 
+        let (width, gap) = kit::ring(t);
         let mut art = el()
             .size(w, h)
             .radius(radius::R3)
             .child(frame)
-            .child(ring)
-            .focus_ring(2.0, 2.0, t.accent_text)
-            .focus_ring_radius(radius::R3 + 4.0);
+            .children(ring)
+            .focus_ring(width, gap, t.accent_text)
+            .focus_ring_radius(radius::R3 + width + gap);
         // Rune rounds each edge to a pixel by itself, and lets go of the rounding while a scale
         // moves. Growing by a few pixels, the picture would drift off its centre and settle again
         // a moment after it stopped. A tile lies on whole points, so it is sharp without the
         // rounding. On a display with a fractional scale it isn't, and keeps it.
         art = art.pixel_snap(t.scale.fract() != 0.0);
-        let grown = 1.0 + 2.0 * GROW / w;
+        let grown = if t.tv { TV_GROW } else { 1.0 + 2.0 * GROW / w };
         art = if hovered {
             art.scale(grown)
         } else {
@@ -311,10 +317,16 @@ impl Tile {
             .role("button")
             .label(label)
             .focusable(true)
-            .hover_group_pointer()
             .hover_motion(motion::SETTLE, motion::SETTLE)
             .press_scale(0.98)
             .child(art);
+        // At a desk the keyboard's focus is a ring alone, because the buttons a pointer
+        // brings up are not its to press.
+        let tile = if t.tv {
+            tile.hover_group()
+        } else {
+            tile.hover_group_pointer()
+        };
         match self.caption {
             Caption::Below => {
                 tile.children(caption::caption(t, &self.title, self.meta.as_deref(), w))
@@ -334,7 +346,7 @@ impl Tile {
 /// A technical badge over artwork: `kit::Badge` in its over-artwork look, on the scrim.
 pub fn over_art_badge(t: &Theme, label: &str) -> El {
     row()
-        .h(17.)
+        .h(if t.tv { 21. } else { 17. })
         .px(6.)
         .max_w(96.)
         .center()
@@ -345,7 +357,9 @@ pub fn over_art_badge(t: &Theme, label: &str) -> El {
             text(label.to_owned())
                 .font(TextStyle {
                     tracking: 0.65,
-                    ..TextStyle::new(11., 600.).family(font::TEXT).lh(14.)
+                    ..TextStyle::new(if t.tv { 14. } else { 11. }, 600.)
+                        .family(font::TEXT)
+                        .lh(if t.tv { 17. } else { 14. })
                 })
                 .color(t.on_ink)
                 .truncate()
@@ -423,6 +437,20 @@ fn reveal(
 pub fn on_hover(el: El) -> El {
     el.group_opacity(0., 1.)
         .group_motion(Anim::INSTANT, Anim::INSTANT)
+}
+
+/// The look of a picture whose card is under the remote: it grows and gets the ring, and the
+/// words below stay as they are. The card is the hover group.
+pub fn on_remote(picture: El, t: &Theme) -> El {
+    let (width, gap) = kit::ring(t);
+    // On the picture itself its rounded corners would cut the ring off.
+    col()
+        .items_start()
+        .radius(radius::R3)
+        .child(picture)
+        .focus_ring(width, gap, t.accent_text)
+        .focus_ring_radius(radius::R3 + width + gap)
+        .group_scale(TV_GROW)
 }
 
 /// A card, `.k-card`: a raised panel with a hairline edge, radius `R3`. It holds what a tile

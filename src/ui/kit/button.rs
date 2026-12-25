@@ -32,6 +32,15 @@ pub enum Size {
 }
 
 impl Size {
+    /// Every control is a size larger on a television.
+    fn on(self, t: &Theme) -> Self {
+        match self {
+            _ if !t.tv => self,
+            Size::Sm | Size::Md => Size::Lg,
+            Size::Lg | Size::Xl => Size::Xl,
+        }
+    }
+
     fn height(self) -> f32 {
         match self {
             Size::Sm => size::CONTROL_SM,
@@ -147,6 +156,7 @@ fn dress(el: El, t: &Theme, look: &Look, disabled: bool) -> El {
         .press_scale(0.98)
         .hover_motion(motion::SNAP, motion::SNAP)
         .focusable(true);
+    let el = if t.tv { el.hover_scale(1.05) } else { el };
     kit::focus_ring(el, t)
 }
 
@@ -234,7 +244,8 @@ impl<'a> Button<'a> {
 
     pub fn build(self, t: &Theme) -> El {
         let look = look(t, self.kind, self.on_art, self.disabled);
-        let (pad, gap, type_size, glyph) = match self.size {
+        let size = self.size.on(t);
+        let (pad, gap, type_size, glyph) = match size {
             Size::Sm => (space::S3, 6.0, 13.0, 14.0),
             Size::Md => (14.0, space::S2, 14.0, 16.0),
             Size::Lg => (20.0, space::S2, 16.0, 20.0),
@@ -253,7 +264,7 @@ impl<'a> Button<'a> {
                 .a11y_hidden()
         };
         let mut el = row()
-            .h(self.size.height())
+            .h(size.height())
             .px(pad)
             .gap(gap)
             .center()
@@ -354,8 +365,9 @@ impl<'a> IconButton<'a> {
             look.ink = ink;
             look.hover_ink = ink;
         }
-        let side = self.size.height();
-        let glyph = match self.size {
+        let size = self.size.on(t);
+        let side = size.height();
+        let glyph = match size {
             Size::Xl => 24.,
             Size::Lg => 22.,
             Size::Md => 18.,

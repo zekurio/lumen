@@ -19,8 +19,9 @@ mod lists;
 mod seek;
 
 pub use bars::{BAR_H, back_alone, chrome, chrome_with_insets};
+pub use controls::speed_label;
 pub use lists::SPEEDS;
-pub use seek::seek_bar;
+pub use seek::{seek_bar, track};
 
 /// Below this width the bars fold: the right-hand cluster becomes one "more" button and the
 /// end time goes.

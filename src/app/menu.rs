@@ -16,6 +16,7 @@ use crate::ui::shell;
 
 const ICON_PNG: &[u8] = include_bytes!("../../assets/logo/lumen-icon-256.png");
 const HOME_PLACE: &str = "home";
+const REQUESTS_PLACE: &str = "requests";
 
 /// Tracks the live `AppHandle` and the last pushed menu snapshot so `set_menu` runs only when
 /// something visible in the menu bar changes.
@@ -73,6 +74,8 @@ pub(crate) struct Snapshot {
     themes: Vec<String>,
     active_place: Option<String>,
     libraries: Vec<(String, String)>,
+    /// The server takes requests from this profile.
+    requests: bool,
     profiles: Vec<(String, String, bool)>,
     playback: Option<MenuInfo>,
 }
@@ -92,6 +95,7 @@ impl Default for Snapshot {
                 .collect(),
             active_place: None,
             libraries: Vec::new(),
+            requests: false,
             profiles: Vec::new(),
             playback: None,
         }
@@ -105,6 +109,7 @@ impl Snapshot {
         let active_place = match &s.route {
             Route::Home => Some(HOME_PLACE.to_owned()),
             Route::Library(id) => Some(id.clone()),
+            Route::Requests | Route::MyRequests => Some(REQUESTS_PLACE.to_owned()),
             _ => None,
         };
         let libraries = if signed_in {
@@ -147,6 +152,7 @@ impl Snapshot {
             themes,
             active_place,
             libraries,
+            requests: signed_in && s.requests.available(),
             profiles,
             playback: watch::menu_info(s),
         }
@@ -426,6 +432,17 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
                 .keys_first();
         }
         items.push(item);
+    }
+    if snap.requests {
+        items.push(
+            MenuItem::with_action(tr("requests.title"), |s: &mut State, tx: &mut Tx| {
+                leave_player_if_active(s, tx);
+                shell::navigate(s, Route::Requests);
+            })
+            .id("go-requests")
+            .menu(tr("menu.go"))
+            .checked(snap.active_place.as_deref() == Some(REQUESTS_PLACE)),
+        );
     }
     items.push(MenuItem::separator().menu(tr("menu.go")));
     items.push(

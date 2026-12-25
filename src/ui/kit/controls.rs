@@ -22,7 +22,7 @@ mod well;
 
 pub use avatar::{Avatar, AvatarLook};
 pub use chip::Chip;
-pub use field::TextField;
+pub use field::{EditAccess, TextField};
 pub use kbd::Kbd;
 pub use segmented::Segmented;
 pub use setting::{SettingRow, value};

@@ -14,6 +14,7 @@ mod notifications;
 pub use notifications::{Inbox, Notification};
 pub mod party;
 pub mod playback;
+pub mod requests;
 mod subtitles;
 pub use subtitles::{Candidate, SearchResults};
 mod trickplay;

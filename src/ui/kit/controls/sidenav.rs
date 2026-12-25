@@ -46,37 +46,43 @@ impl<'a> SideNav<'a> {
     pub fn build(self, t: &Theme) -> El {
         let mut list = col()
             .key(self.key)
-            .gap(2.0)
+            .gap(6.)
             .role("navigation")
             .label(tr("common.settings"))
             .focus_group()
+            .focus_group_active(format!("{}-{}", self.key, self.current))
+            .focus_group_axis(rune::FocusGroupAxis::Vertical)
+            .focus_group_wrap(false)
             .focus_follows();
         for (i, (glyph, label)) in self.items.iter().enumerate() {
             let on = i == self.current;
             let mut entry = row()
                 .key(format!("{}-{i}", self.key))
-                .h(32.0)
+                .h(crate::theme::tok::size::CONTROL_XL)
                 .px(12.0)
-                .gap(10.0)
+                .gap(12.)
                 .items_center()
                 .radius(radius::FULL)
                 .role("link")
                 .label(*label)
                 .focusable(true)
                 .child(
-                    icon(glyph, 16.0)
+                    icon(glyph, 21.)
                         .color(if on { t.accent_text } else { t.fg_3 })
                         .a11y_hidden(),
                 )
                 .child(
                     text(*label)
-                        .font(ui(14.0, if on { 650.0 } else { 500.0 }))
+                        .font(ui(17., if on { 650.0 } else { 500.0 }))
                         .color(if on { t.fg } else { t.fg_2 })
                         .group_color(t.fg)
                         .a11y_hidden(),
                 );
             entry = if on {
-                entry.fill(t.surface_2).current(Current::Page)
+                entry
+                    .fill(t.accent_tint)
+                    .focus_selected(true)
+                    .current(Current::Page)
             } else {
                 entry
                     .hover_group()

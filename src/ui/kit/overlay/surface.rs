@@ -45,6 +45,7 @@ pub fn popover<S: 'static>(
         .key(key.to_owned())
         .role("dialog")
         .label(label.to_owned())
+        .directional_focus()
         .modal(true, dismiss)
         .focus_return(anchor.to_owned())
         .anchored(anchor.to_owned(), Side::Bottom, Align::Start, space::S2)
@@ -56,25 +57,30 @@ pub fn popover<S: 'static>(
 /// and a row of buttons, on `surface-2` with radius `R4`. For still renders; [`dialog`] is the
 /// real thing.
 pub fn dialog_card(t: &Theme, title: &str, body: &str, buttons: El) -> El {
+    let (width, padding, head, words) = if t.tv {
+        (560., space::S6, font::HEAD_L, font::BODY_L)
+    } else {
+        (420., space::S5, font::HEAD_M, font::BODY)
+    };
     pop(
         col()
-            .w(420.0)
+            .w(width)
             .max_w_full()
-            .padding(space::S5)
+            .padding(padding)
             .gap(space::S3)
             .radius(radius::R4)
             .fill(t.surface_2)
             .border(1.0, t.line_2)
             .child(
                 text(title.to_owned())
-                    .font(font::HEAD_M)
+                    .font(head)
                     .color(t.fg)
                     .wrap()
                     .role("heading"),
             )
             .child(
                 text(body.to_owned())
-                    .font(font::BODY)
+                    .font(words)
                     .color(t.fg_2)
                     .wrap()
                     .w_full(),
@@ -107,12 +113,13 @@ pub fn dialog<S: 'static>(
         .w_full()
         .h_full()
         .center()
-        .fill(t.scrim.alpha(0.5))
+        .fill(t.scrim.alpha(if t.tv { 0.6 } else { 0.5 }))
         .transition_motion(motion::SETTLE, motion::SNAP)
         .child(
             card.key(key.to_owned())
                 .role("dialog")
                 .label(label)
+                .directional_focus()
                 .modal(true, dismiss)
                 .focus_return(return_to.to_owned()),
         )

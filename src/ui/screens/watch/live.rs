@@ -6,7 +6,7 @@ use crate::model::PlayMethodText;
 use rune::{Cx, El, SurfaceFit, Tx, col, el, row, text};
 use std::time::Duration;
 
-use super::{Action, Playback, corner, drag_band, finish, leave, player, routed};
+use super::{Action, Playback, corner, drag_band, finish, leave, player, remote, routed};
 use crate::app::{State, online};
 use crate::backend::{Error, playback::Replan};
 use crate::i18n::{tr, trf};
@@ -59,7 +59,7 @@ pub(crate) fn retire_finished(s: &mut State, tx: &mut Tx) -> bool {
         p.profile_generation != s.profile_generation || Some(p.id.as_str()) != routed(s)
     }) {
         retire(s);
-        if routed(s).is_none() && s.screens.watch.take_fullscreen() {
+        if routed(s).is_none() && !s.tv_mode() && s.screens.watch.take_fullscreen() {
             tx.set_full_screen(false);
         }
     }
@@ -151,6 +151,8 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 let w = &mut s.screens.watch;
                 if w.id.as_deref() != Some(&id) {
                     *w = w.for_item(&item);
+                    // On a television the picture starts alone.
+                    w.chrome.visible = !(s.tv.launch || s.connection.tv_mode);
                     w.last_activity = now;
                 }
                 w.audio = info.audio;
@@ -211,7 +213,10 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 break;
             }
             Update::End => {
-                if !s.screens.party.active && s.connection.playback.next_episode {
+                if !s.screens.party.active
+                    && s.connection.playback.next_episode
+                    && !s.screens.watch.remote.stays()
+                {
                     finish(s, &id, tx);
                 } else {
                     leave(s, tx);
@@ -220,7 +225,9 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             }
         }
     }
-    if s.screens.watch.chrome.open == Some(super::Panel::Subtitles) {
+    if s.screens.watch.chrome.open == Some(super::Panel::Subtitles)
+        || s.screens.watch.remote.leads_to_search()
+    {
         super::subtitles::check_providers(s);
     }
     if s.jobs.wake.is_none() && s.player.as_ref().is_some_and(|p| p.error.is_none()) {
@@ -319,6 +326,9 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     }
     let mut body = col().size(w, h).center().gap(space::S4).px(space::S5);
     let error = current.and_then(|p| p.error.as_deref());
+    if t.tv {
+        return Some(remote::pending(s, t, cx, error, w, h));
+    }
     let insets = cx.chrome_insets();
     let mut arrow = None;
     if let Some(reason) = error {
@@ -382,7 +392,7 @@ pub(super) fn picture(p: &Player, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32)
                 .key("watch-buffering")
                 .size(w, h)
                 .center()
-                .child(kit::brand::loader(t, cx, 32.)),
+                .child(kit::brand::loader(t, cx, if t.tv { 56. } else { 32. })),
         );
     }
     picture

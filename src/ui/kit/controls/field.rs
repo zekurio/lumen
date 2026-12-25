@@ -12,15 +12,14 @@ use rune::{Align, Color, El, InputMode, Tx, icon, row, text_input};
 use crate::app::State;
 use crate::i18n::tr;
 use crate::theme::{Theme, tok::radius};
-use crate::ui::{font, icons};
+use crate::ui::tv::keyboard::{self, OnText};
+use crate::ui::{font, icons, kit};
 
 use super::{Kbd, slider::ring, ui};
 
 /// Finds a field's `TextEdit` in the app state. A plain `fn`, so the field can hand it to
 /// several handlers.
 pub type EditAccess = fn(&mut State) -> &mut rune::TextEdit;
-
-type OnText = Rc<dyn Fn(&mut State, &mut Tx)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -48,6 +47,7 @@ pub struct TextField<'a> {
     focused: bool,
     on_change: Option<OnText>,
     on_submit: Option<OnText>,
+    action: Option<&'a str>,
 }
 
 impl<'a> TextField<'a> {
@@ -72,6 +72,7 @@ impl<'a> TextField<'a> {
             focused: false,
             on_change: None,
             on_submit: None,
+            action: None,
         }
     }
 
@@ -151,7 +152,28 @@ impl<'a> TextField<'a> {
         self
     }
 
-    pub fn build(self, t: &Theme) -> El {
+    /// What submitting does, for the key of the on-screen keyboard that does it.
+    pub fn action(mut self, action: &'a str) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    pub fn build(mut self, t: &Theme) -> El {
+        if t.tv {
+            self.height = self.height.max(kit::tv::LINE);
+        }
+        let remote = (t.tv && !self.disabled).then(|| {
+            Rc::new(keyboard::Field {
+                key: self.key.to_owned(),
+                label: self.label.to_owned(),
+                hint: self.placeholder.to_owned(),
+                secret: self.secret,
+                access: self.access,
+                change: self.on_change.clone(),
+                submit: self.on_submit.clone(),
+                action: self.action.map(str::to_owned),
+            })
+        });
         let focused = !self.disabled && (self.focused || self.edit.focused);
         let (fill, edge, ink, hint) = if self.on_art {
             (
@@ -168,7 +190,14 @@ impl<'a> TextField<'a> {
         let edge = if focused { t.accent_text } else { edge };
         let mut style = rune::TextStyle {
             line_height: 20.0,
-            ..ui(if self.height >= 36. { 16. } else { 14. }, 400.0)
+            ..ui(
+                match self.height {
+                    _ if t.tv => 18.,
+                    36.0.. => 16.,
+                    _ => 14.,
+                },
+                400.0,
+            )
         };
         if self.numeric {
             style = font::num(style);
@@ -202,8 +231,17 @@ impl<'a> TextField<'a> {
         }
         if !self.disabled {
             input = input.on_edit(move |s: &mut State| access(s));
-            if let Some(f) = self.on_change {
-                input = input.on_input_change(move |s: &mut State, tx: &mut Tx| f(s, tx));
+            let change = self.on_change;
+            if change.is_some() || t.tv {
+                let tv = t.tv;
+                input = input.on_input_change(move |s: &mut State, tx: &mut Tx| {
+                    if tv {
+                        keyboard::typed(s);
+                    }
+                    if let Some(f) = &change {
+                        f(s, tx);
+                    }
+                });
             }
             if let Some(f) = self.on_submit {
                 input = input.on_submit(move |s: &mut State, tx: &mut Tx| f(s, tx));
@@ -216,7 +254,7 @@ impl<'a> TextField<'a> {
         let mut frame = row()
             .key(self.key)
             .h(self.height)
-            .px(if search { 12.0 } else { 10.0 })
+            .px(if search || t.tv { 12.0 } else { 10.0 })
             .gap(8.0)
             .items_center()
             .radius(if search { radius::FULL } else { radius::R2 })
@@ -227,7 +265,12 @@ impl<'a> TextField<'a> {
             None => frame.w_full().shrink(),
         };
         if focused {
-            frame = frame.box_shadow(ring(3.0, t.accent.alpha(0.25)));
+            let glow = if t.tv {
+                t.accent_text
+            } else {
+                t.accent.alpha(0.25)
+            };
+            frame = frame.box_shadow(ring(3.0, glow));
         }
         if search {
             frame = frame.child(
@@ -240,11 +283,17 @@ impl<'a> TextField<'a> {
         if let Some(keys) = self.shortcut {
             frame = frame.child(Kbd::new(keys).on_art(self.on_art).build(t).pt(2.));
         }
-        if !self.disabled {
-            frame = frame.on_focus_within_change(move |s: &mut State, on: bool, _tx: &mut Tx| {
-                access(s).focused = on;
-            });
+        if self.disabled {
+            return frame;
         }
-        frame
+        if let Some(field) = &remote {
+            frame = keyboard::attach(frame, field.clone());
+        }
+        frame.on_focus_within_change(move |s: &mut State, on: bool, _tx: &mut Tx| {
+            access(s).focused = on;
+            if let Some(field) = &remote {
+                keyboard::focus(s, on, field);
+            }
+        })
     }
 }

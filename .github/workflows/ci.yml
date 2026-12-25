@@ -164,6 +164,7 @@ jobs:
           sudo apt-get install --yes --no-install-recommends \
             pkg-config \
             libmpv-dev \
+            libudev-dev \
             libdbus-1-dev \
             libfontconfig1-dev \
             libx11-dev \
