@@ -2,7 +2,7 @@
 //! synopsis, while compact windows stack the file below both.
 
 use crate::model::{AudioTrackText, CatalogText, MediaVersionText};
-use rune::{El, TextStyle, col, el, icon, memo, row, spacer, text};
+use rune::{El, col, el, icon, memo, row, spacer, text};
 
 use super::Target;
 use super::actions::VERSION_MENU;
@@ -109,7 +109,7 @@ pub fn info(
 
 /// Give the icon one line of height even when the value wraps.
 pub(super) fn fact(t: &Theme, glyph: &'static rune::Icon, line: String) -> El {
-    let style = font::num(TextStyle::new(15., 450.).family(font::TEXT).lh(22.));
+    let style = font::num(font::BODY_L.lh(22.));
     row()
         .w_full()
         .gap(space::S3)

@@ -2,13 +2,13 @@
 //! in the arrow-key grid, with shortcuts for the two hover actions.
 
 use crate::model::ItemText;
-use rune::{Align, Cx, El, Key, KeyEvent, PointerPress, Side, Tx};
+use rune::{Align, Cx, El, KeyEvent, PointerPress, Side, Tx};
 
 use super::library;
-use crate::app::{Route, State, curation, online};
+use crate::app::{Route, State, curation, keys::Act, online};
 use crate::backend::Change;
 use crate::i18n::{tr, trf};
-use crate::model::{Availability, Catalog, Id, Item, Kind};
+use crate::model::{Availability, Id, Item, Kind};
 use crate::theme::Theme;
 use crate::ui::{
     icons,
@@ -43,14 +43,23 @@ fn open(s: &mut State, id: &str, route: Route, tx: &mut Tx) {
     }
 }
 
-pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t: &Theme) -> El {
-    let target = catalog.play_id(item);
+/// What a title's play button says when the pointer rests on it.
+pub(super) fn play_help(s: &State, item: &Item) -> String {
+    match s.connection.keys_label(Act::PlayTitle) {
+        Some(keys) => format!("{} ({keys})", item.play_label()),
+        None => item.play_label().to_owned(),
+    }
+}
+
+pub(super) fn build(mut tile: Tile, s: &State, item: &Item, key: &str, t: &Theme) -> El {
+    let target = s.catalog.play_id(item);
+    let play_key = s.connection.keys_label(Act::PlayTitle);
     if let Some(play) = target.clone() {
         let id = item.id.clone();
         tile = tile.reveal(
             play_button(t, false)
                 .key(format!("{key}-play"))
-                .help(format!("{} (P)", item.play_label()))
+                .help(play_help(s, item))
                 .focusable(false)
                 .on_press(move |s: &mut State, tx: &mut Tx| {
                     open(s, &id, Route::Player(play.clone()), tx)
@@ -77,10 +86,9 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
             "LibraryTitle",
             if target.is_some() { "play" } else { "details" },
         )
-        .description(if target.is_some() {
-            trf!("actions.play_hint", keys = menu_hint)
-        } else {
-            trf!("actions.more_hint", keys = menu_hint)
+        .description(match play_key.filter(|_| target.is_some()) {
+            Some(play) => trf!("actions.play_hint", play, keys = menu_hint),
+            None => trf!("actions.more_hint", keys = menu_hint),
         })
         .on_secondary_press(move |s: &mut State, at: PointerPress, _: &mut Tx| {
             context.show(s, Some([at.x, at.y]))
@@ -90,11 +98,7 @@ pub(super) fn build(mut tile: Tile, catalog: &Catalog, item: &Item, key: &str, t
                 choice.show(s, None);
                 return true;
             }
-            if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo {
-                return false;
-            }
-            if !ev.mods.shift
-                && matches!(&ev.key, Key::Text(k) if k == "p")
+            if s.connection.pressed(Act::PlayTitle, ev, tx)
                 && let Some(play) = &target
             {
                 open(s, &choice.id, Route::Player(play.clone()), tx);
@@ -392,7 +396,7 @@ pub(super) fn poster(s: &State, item: &Item, t: &Theme, (lane, i): (Lane, usize)
             .meta(meta)
             .progress(item.progress())
             .mark(mark(item)),
-        &s.catalog,
+        s,
         item,
         key,
         t,
@@ -452,7 +456,7 @@ mod tests {
         State {
             session: Session::SignedIn,
             route: Route::Detail("show".into()),
-            catalog: Catalog::new(vec![], items, vec![], vec![]),
+            catalog: crate::model::Catalog::new(vec![], items, vec![], vec![]),
             ..State::default()
         }
     }

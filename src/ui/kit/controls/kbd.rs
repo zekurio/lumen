@@ -3,39 +3,30 @@
 use rune::{Color, El, Key, KeyEvent, row, text};
 
 use crate::theme::{Theme, tok::radius};
-
-use super::ui;
+use crate::ui::font;
 
 const MACOS: bool = cfg!(target_os = "macos");
 
-/// Primary search shortcut label (`⌘K` on macOS, `Ctrl K` elsewhere).
-pub const SEARCH_SHORTCUT: &str = search_shortcut(MACOS);
-/// Primary search shortcut split into individual tooltip key caps.
-pub const SEARCH_SHORTCUT_KEYS: [&str; 2] = search_shortcut_keys(MACOS);
-/// Back-navigation shortcut label for the Settings Shortcuts table.
-pub const BACK_SHORTCUT: &str = back_shortcut(MACOS);
-/// Fullscreen shortcut label for the Settings Shortcuts table.
-pub const FULLSCREEN_SHORTCUT: &str = fullscreen_shortcut(MACOS);
+/// What closes something or goes back, for the Settings Shortcuts table.
+pub const BACK_SHORTCUTS: &[&str] = back_shortcuts(MACOS);
+/// The system's own keys for full screen, for the same table.
+pub const FULLSCREEN_SHORTCUTS: &[&str] = fullscreen_shortcuts(MACOS);
 /// Context-menu shortcut description for focused media cards.
 pub const CONTEXT_MENU_SHORTCUT: &str = context_menu_shortcut(MACOS);
 
-pub const fn search_shortcut(macos: bool) -> &'static str {
-    if macos { "⌘K" } else { "Ctrl K" }
-}
-
-pub const fn search_shortcut_keys(macos: bool) -> [&'static str; 2] {
-    if macos { ["⌘", "K"] } else { ["Ctrl", "K"] }
-}
-
-pub const fn back_shortcut(macos: bool) -> &'static str {
-    if macos { "⌘[ / ⌘←" } else { "Alt ←" }
-}
-
-pub const fn fullscreen_shortcut(macos: bool) -> &'static str {
+pub const fn back_shortcuts(macos: bool) -> &'static [&'static str] {
     if macos {
-        "F / ⌃⌘F"
+        &["Esc", "⌘[", "⌘←"]
     } else {
-        "F / F11 / Alt Enter"
+        &["Esc", "Alt+←"]
+    }
+}
+
+pub const fn fullscreen_shortcuts(macos: bool) -> &'static [&'static str] {
+    if macos {
+        &["⌃⌘F"]
+    } else {
+        &["F11", "Alt+Enter"]
     }
 }
 
@@ -135,7 +126,7 @@ impl<'a> Kbd<'a> {
             .label(self.keys)
             .child(
                 text(self.keys)
-                    .font(ui(12.0, 600.0))
+                    .font(font::strong(font::LABEL_XS))
                     .color(ink)
                     .a11y_hidden(),
             )
@@ -150,14 +141,10 @@ mod tests {
 
     #[test]
     fn platform_shortcut_labels_match_macos_and_other_targets() {
-        assert_eq!(search_shortcut(true), "⌘K");
-        assert_eq!(search_shortcut(false), "Ctrl K");
-        assert_eq!(search_shortcut_keys(true), ["⌘", "K"]);
-        assert_eq!(search_shortcut_keys(false), ["Ctrl", "K"]);
-        assert_eq!(back_shortcut(true), "⌘[ / ⌘←");
-        assert_eq!(back_shortcut(false), "Alt ←");
-        assert_eq!(fullscreen_shortcut(true), "F / ⌃⌘F");
-        assert_eq!(fullscreen_shortcut(false), "F / F11 / Alt Enter");
+        assert_eq!(back_shortcuts(true), ["Esc", "⌘[", "⌘←"]);
+        assert_eq!(back_shortcuts(false), ["Esc", "Alt+←"]);
+        assert_eq!(fullscreen_shortcuts(true), ["⌃⌘F"]);
+        assert_eq!(fullscreen_shortcuts(false), ["F11", "Alt+Enter"]);
         assert_eq!(context_menu_shortcut(true), "Control+Return");
         assert_eq!(context_menu_shortcut(false), "Shift+F10");
     }

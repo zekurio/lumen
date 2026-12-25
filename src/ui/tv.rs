@@ -1,7 +1,7 @@
 //! Living-room navigation: where the remote goes when a page opens, closes or ends. Rune handles
 //! spatial movement, modal boundaries and Return.
 use super::shell::sidebar;
-use crate::app::{Route, Session, State, controller::Controller};
+use crate::app::{Route, Session, State, controller::Controller, keys::Act};
 use rune::{Cx, El, Key, KeyEvent, Spring, Tx};
 use std::cell::Cell;
 
@@ -302,7 +302,12 @@ pub fn enter(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn preview(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !s.tv_mode() || ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo || ev.mods.shift {
+    if !s.tv_mode() {
+        return false;
+    }
+    let plays = s.connection.pressed(Act::PlayTitle, ev, tx);
+    let plain = !(ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo || ev.mods.shift);
+    if !plays && !plain {
         return false;
     }
     // A field would only let go of the focus, and the remote would be nowhere.
@@ -314,8 +319,7 @@ pub fn preview(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     // The sheet of a card can open its page as well.
-    let opens = matches!(&ev.key, Key::Enter | Key::ContextMenu)
-        || matches!(&ev.key, Key::Text(s) if s == "p");
+    let opens = plays || matches!(&ev.key, Key::Enter | Key::ContextMenu);
     if opens
         && s.menus.menu.is_none()
         && !s.screens.party.open
@@ -329,20 +333,22 @@ pub fn preview(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn shortcut(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo || ev.mods.shift {
-        return false;
-    }
-    if ev.key == Key::Function(9) && !tx.key_repeat() {
+    if s.connection.pressed(Act::TvMode, ev, tx) && !tx.key_repeat() {
         s.toggle_tv(tx);
         return true;
     }
     if !s.tv_mode() {
         return false;
     }
+    let sidebar = s.connection.pressed(Act::Sidebar, ev, tx);
+    let plain = !(ev.mods.ctrl || ev.mods.cmd || ev.mods.alt || ev.mods.logo || ev.mods.shift);
+    if !sidebar && !plain {
+        return false;
+    }
     match ev.key {
         Key::Function(11) => tx.set_full_screen(!s.fullscreen.get()),
         _ if matches!(s.route, Route::Player(_)) => return false,
-        Key::Function(2) if s.session == Session::SignedIn => {
+        _ if sidebar && s.session == Session::SignedIn => {
             if tx.focus_within(sidebar::KEY) {
                 resume_page(s, tx);
             } else {
@@ -460,7 +466,7 @@ pub(crate) mod tests {
         let mut rt = Runtime::new(s, ui::view, (1920., 1080.), Env::default());
         rt.configure(rune::runtime::api::RuntimeConfig {
             on_focus: Some(app::controller::on_focus),
-            on_key_capture: Some(keyboard::capture),
+            on_key_capture: Some(app::on_key_capture),
             ..Default::default()
         });
         rt.set_media_keys(true);
@@ -854,7 +860,7 @@ pub(crate) mod tests {
     fn a_new_search_replaces_the_one_before() {
         let mut rt = window(Route::Home);
         for word in ["film 1", "film 2"] {
-            press(&mut rt, Key::Command('k'));
+            press(&mut rt, crate::app::keys::PAD_SEARCH);
             assert_eq!(rt.state.route, Route::Search);
             for c in word.chars() {
                 press(&mut rt, Key::Text(c.to_string()));
@@ -953,7 +959,7 @@ pub(crate) mod tests {
     #[test]
     fn search_from_the_pad() {
         let mut rt = window(Route::Home);
-        press(&mut rt, Key::Command('k'));
+        press(&mut rt, crate::app::keys::PAD_SEARCH);
         assert_eq!(rt.state.route, Route::Search);
         assert_eq!(focus(&rt), "search-key-a");
         // With nothing typed there are the newest titles to go to.
@@ -966,7 +972,7 @@ pub(crate) mod tests {
         press(&mut rt, Key::Escape);
         assert_eq!(rt.state.route, Route::Home);
         // The page is for a television only.
-        press(&mut rt, Key::Command('k'));
+        press(&mut rt, crate::app::keys::PAD_SEARCH);
         press(&mut rt, Key::Function(9));
         assert!(!rt.state.tv_mode());
         assert_eq!(rt.state.route, Route::Home);
@@ -1235,7 +1241,7 @@ pub(crate) mod tests {
         assert_eq!(focus(&rt), "play");
         press(&mut rt, Key::Right);
         assert_eq!(focus(&rt), "back10");
-        press(&mut rt, Key::Function(7));
+        press(&mut rt, crate::app::keys::PAD_SUBTITLES);
         assert_eq!(focus(&rt), "track-off");
         // The sheet, then the controls, then the player.
         press(&mut rt, Key::Escape);

@@ -1,30 +1,180 @@
-//! The library bar, `.sc-lib-bar`: the name and count, the filter chips, the sort menu and the
-//! grid or list switch. Wide windows set it on one line. Narrower ones put the chips on a
-//! second line that scrolls sideways, so the bar never grows past two lines.
+//! The library bar, `.sc-lib-bar`: the name and count, the filters that are set, and the buttons
+//! for the filters, the sort order and the grid or list. It is one line on every page, whatever is
+//! set, so nothing under it moves.
 
 use crate::model::{SortByText, SortOrderText};
-use rune::{Align, Cx, El, Side, Tx, col, row, text};
+use rune::{Align, Cx, El, Side, Tx, row, text};
 
-use super::{Kept, SCROLL, edit, here};
-use crate::app::State;
-use crate::i18n::{tr, trf};
-use crate::model::{Library, LibraryKind, SortBy, SortOrder, format};
-use crate::theme::{Theme, tok::space};
+use super::{Kept, SCROLL, edit, filters, here, relist, shown};
+use crate::app::{State, keys::Act};
+use crate::i18n::{self, later, tr, trf};
+use crate::model::{Filter, Library, LibraryKind, LibraryText, SortBy, SortOrder, Span, format};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
 use crate::ui::kit::Button;
-use crate::ui::kit::controls::{Chip, Kbd, Segmented};
+use crate::ui::kit::controls::{Kbd, Segmented};
 use crate::ui::kit::overlay::{Entry, Item, Lens, Menu, Open, menu};
 use crate::ui::shell;
 use crate::ui::{font, icons};
 
 /// The sort menu.
 pub const SORT: &str = "library-sort";
-/// The genre chip's menu.
-pub const GENRE: &str = "library-genre";
-/// The year chip's menu.
-pub const YEAR: &str = "library-year";
+/// The list of libraries, on a page that spans several.
+pub const SOURCE: &str = "library-source";
+/// The scores. A television picks from the list, and the panel has a slider.
+pub(super) const SCORE: &str = "library-score";
+/// The item that takes a pick back.
+pub(super) const ANY: &str = "any";
 
-/// From this width the bar fits on one line.
-const ONE_LINE_FROM: f32 = 1160.;
+/// A filter that is on or off.
+pub(super) struct Toggle {
+    pub key: &'static str,
+    pub name: fn() -> &'static str,
+    pub on: fn(&Filter) -> bool,
+    pub flip: fn(&mut Filter),
+}
+
+/// The filters without a list, in order.
+pub(super) const TOGGLES: [Toggle; 3] = [
+    Toggle {
+        key: "library-unwatched",
+        name: || tr("library.unwatched"),
+        on: |f| f.unwatched,
+        flip: |f| f.unwatched ^= true,
+    },
+    Toggle {
+        key: "library-4k",
+        name: || "4K",
+        on: |f| f.uhd,
+        flip: |f| f.uhd ^= true,
+    },
+    Toggle {
+        key: "library-favourites",
+        name: || tr("common.favourites"),
+        on: |f| f.favourite,
+        flip: |f| f.favourite ^= true,
+    },
+];
+
+/// A filter that picks one value from a list.
+pub(super) struct Choice {
+    /// Its menu, whose items this makes the ids of.
+    pub menu: &'static str,
+    /// The text key of its name.
+    name: &'static str,
+    /// The value by itself does not say what it is about.
+    named: bool,
+    /// What is picked.
+    pub value: fn(&Filter) -> Option<String>,
+    /// The heading, "any", and the values.
+    pub entries: fn(&State) -> Vec<Entry>,
+    pub pick: fn(&mut State, &str, &mut Tx),
+}
+
+/// The filters with a list, in order.
+pub(super) const CHOICES: [Choice; 7] = [
+    Choice {
+        menu: "library-genre",
+        name: later("library.genre"),
+        named: false,
+        value: |f| f.genre.clone(),
+        entries: genre_entries,
+        pick: |s, id, tx| pick(s, tx, |f| f.genre = value(id)),
+    },
+    Choice {
+        menu: "library-year",
+        name: later("library.year"),
+        named: false,
+        value: |f| f.years.map(year_label),
+        entries: year_entries,
+        pick: |s, id, tx| {
+            let decade = value(id).and_then(|d| d.parse::<u16>().ok());
+            pick(s, tx, |f| f.years = decade.map(|d| (d, d + 9)));
+        },
+    },
+    Choice {
+        menu: SCORE,
+        name: later("library.score"),
+        named: true,
+        value: |f| f.score.map(score_label),
+        entries: score_entries,
+        pick: |s, id, tx| {
+            let from = value(id).and_then(|n| n.parse().ok());
+            pick(s, tx, |f| f.score = from.map(|from| (from, TOP_SCORE)));
+        },
+    },
+    Choice {
+        menu: "library-age",
+        name: later("library.age"),
+        named: false,
+        value: |f| f.content_rating.clone(),
+        entries: age_entries,
+        pick: |s, id, tx| pick(s, tx, |f| f.content_rating = value(id)),
+    },
+    Choice {
+        menu: "library-original",
+        name: later("library.original"),
+        named: true,
+        value: |f| f.original_language.as_deref().map(format::language_tag),
+        entries: original_entries,
+        pick: |s, id, tx| pick(s, tx, |f| f.original_language = value(id)),
+    },
+    Choice {
+        menu: "library-audio",
+        name: later("library.audio"),
+        named: true,
+        value: |f| f.audio.as_deref().map(tags_name),
+        entries: audio_entries,
+        pick: |s, id, tx| {
+            relist(s, |kept| kept.query.filter.audio = value(id));
+            to_top(tx);
+        },
+    },
+    Choice {
+        menu: "library-subtitles",
+        name: later("library.subtitles"),
+        named: true,
+        value: |f| f.subtitles.as_deref().map(tags_name),
+        entries: subtitle_entries,
+        pick: |s, id, tx| {
+            relist(s, |kept| kept.query.filter.subtitles = value(id));
+            to_top(tx);
+        },
+    },
+];
+
+impl Choice {
+    pub fn name(&self) -> &'static str {
+        tr(self.name)
+    }
+
+    /// What the bar says once something is picked.
+    pub fn label(&self, f: &Filter) -> Option<String> {
+        let value = (self.value)(f)?;
+        Some(if self.named {
+            trf!("library.named", name = self.name(), value)
+        } else {
+            value
+        })
+    }
+
+    /// Whether there is something to pick, or something picked to take back.
+    pub fn offered(&self, s: &State, f: &Filter) -> bool {
+        (self.value)(f).is_some() || (self.entries)(s).len() > 2
+    }
+}
+
+/// The value an item of a [`Choice`] stands for. "Any" has none.
+fn value(id: &str) -> Option<String> {
+    id.strip_prefix("v:").map(str::to_owned)
+}
+
+fn pick(s: &mut State, tx: &mut Tx, f: impl FnOnce(&mut Filter)) {
+    edit(s, |kept| f(&mut kept.query.filter));
+    to_top(tx);
+}
 
 /// The key of the element that opens `menu`.
 pub fn trigger_key(menu: &str) -> String {
@@ -33,12 +183,7 @@ pub fn trigger_key(menu: &str) -> String {
 
 /// The count shares the name’s baseline and uses tabular figures.
 fn count_style() -> rune::TextStyle {
-    rune::TextStyle {
-        size: 16.,
-        weight: 450.,
-        line_height: 20.,
-        ..font::num(font::BODY)
-    }
+    font::num(font::BODY_L).lh(20.)
 }
 
 /// What the library's items are called, for the spoken count.
@@ -86,7 +231,7 @@ pub(super) fn title(t: &Theme, library_name: &str, kind: &LibraryKind, count: u3
 
 /// The name of a library with nothing in it, without the count or the controls.
 pub fn heading(t: &Theme, library_name: &str, m: f32) -> El {
-    row().w_full().pt(20.0).pb(18.0).px(m).child(
+    row().w_full().pt(16.0).pb(12.0).px(m).child(
         text(library_name.to_owned())
             .font(font::DISPLAY_S)
             .truncate()
@@ -96,34 +241,38 @@ pub fn heading(t: &Theme, library_name: &str, m: f32) -> El {
     )
 }
 
-/// The label of the year chip: "Year", "2010s" or "1998 to 2004".
-pub(super) fn year_label(years: Option<(u16, u16)>) -> String {
-    match years {
-        None => tr("library.year").to_owned(),
-        Some((a, b)) if a % 10 == 0 && b == a + 9 => trf!("library.decade", decade = a),
-        Some((a, b)) => format::year_range(a, Some(b)),
+/// A range of years: "2010s" or "1998 to 2004".
+fn year_label((from, to): (u16, u16)) -> String {
+    if from % 10 == 0 && to == from + 9 {
+        trf!("library.decade", decade = from)
+    } else {
+        format::year_range(from, Some(to))
     }
 }
 
-/// The names of the filters that are set, in the bar's order, for the empty state.
+/// The best score, in tenths.
+pub(super) const TOP_SCORE: u8 = 100;
+
+/// A score in tenths: "7" or "6.5".
+pub(super) fn score_name(tenths: u8) -> String {
+    i18n::decimal(f32::from(tenths) / 10.)
+}
+
+/// A range of scores: "6.5 to 8".
+fn score_label((from, to): (u8, u8)) -> String {
+    trf!(
+        "library.score_range",
+        from = score_name(from),
+        to = score_name(to)
+    )
+}
+
+/// The names of the filters that are set, in order, for the empty state.
 pub fn filter_names(kept: &Kept) -> Vec<String> {
     let f = &kept.query.filter;
-    let mut out = Vec::new();
-    if f.unwatched {
-        out.push(tr("library.unwatched").to_owned());
-    }
-    if f.uhd {
-        out.push("4K".to_owned());
-    }
-    if f.favourite {
-        out.push(tr("common.favourites").to_owned());
-    }
-    if let Some(g) = &f.genre {
-        out.push(g.clone());
-    }
-    if f.years.is_some() {
-        out.push(year_label(f.years));
-    }
+    let toggles = TOGGLES.iter().filter(|toggle| (toggle.on)(f));
+    let mut out: Vec<String> = toggles.map(|toggle| (toggle.name)().to_owned()).collect();
+    out.extend(CHOICES.iter().filter_map(|choice| choice.label(f)));
     if let Some(text) = &f.text {
         out.push(format!("\u{201c}{text}\u{201d}"));
     }
@@ -131,62 +280,16 @@ pub fn filter_names(kept: &Kept) -> Vec<String> {
 }
 
 /// After the query changes the grid starts again at the top.
-fn to_top(tx: &mut Tx) {
+pub(super) fn to_top(tx: &mut Tx) {
     tx.scroll_to_y(SCROLL, 0.0);
 }
 
-/// The filter chips.
-fn chips(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
-    let f = &kept.query.filter;
-    let toggle = |label: &str, key: &str, on: bool, flip: fn(&mut Kept)| {
-        Chip::new(label)
-            .on(on)
-            .build(t)
-            .key(key.to_owned())
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                edit(s, flip);
-                to_top(tx);
-            })
-    };
-    let genre = Chip::new(f.genre.as_deref().unwrap_or(tr("library.genre")))
-        .on(f.genre.is_some())
-        .trailing(&icons::CHEVRON_DOWN)
-        .build(t)
-        .key(trigger_key(GENRE))
-        .on_press(|s: &mut State| {
-            let entries = genre_entries(s);
-            s.menus.toggle(GENRE, &entries);
-        });
-    let years = year_label(f.years);
-    let year = Chip::new(&years)
-        .on(f.years.is_some())
-        .trailing(&icons::CHEVRON_DOWN)
-        .build(t)
-        .key(trigger_key(YEAR))
-        .on_press(|s: &mut State| {
-            let entries = year_entries(s);
-            s.menus.toggle(YEAR, &entries);
-        });
-    vec![
-        toggle(
-            tr("library.unwatched"),
-            "library-unwatched",
-            f.unwatched,
-            |k| k.query.filter.unwatched ^= true,
-        ),
-        toggle("4K", "library-4k", f.uhd, |k| k.query.filter.uhd ^= true),
-        toggle(
-            tr("common.favourites"),
-            "library-favourites",
-            f.favourite,
-            |k| k.query.filter.favourite ^= true,
-        ),
-        menu::trigger(genre, GENRE, s.menus.is(GENRE)),
-        menu::trigger(year, YEAR, s.menus.is(YEAR)),
-    ]
+/// The library the page is narrowed to.
+pub(super) fn picked<'a>(s: &'a State, id: &str, kept: &Kept) -> Option<&'a Library> {
+    s.catalog.library(&Span::part(id, kept.library.as_deref()?))
 }
 
-/// The sort button and the layout switch.
+/// The filter and sort buttons and the layout switch.
 fn tools(s: &State, t: &Theme, kept: &Kept) -> El {
     let open = s.menus.is(SORT);
     let mut sort = Button::new(kept.query.sort.label())
@@ -217,13 +320,14 @@ fn tools(s: &State, t: &Theme, kept: &Kept) -> El {
     row()
         .gap(8.0)
         .items_center()
+        .child(filters::button(s, t))
         .child(menu::trigger(sort, SORT, open))
         .child(layout)
 }
 
-/// Use only the gap the filters leave. The hints never move the controls
+/// Use only the gap the bar leaves. The hints never move the controls
 /// when focus changes, or replace the title on a narrow window.
-fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
+fn shortcuts(s: &State, t: &Theme, cx: &Cx<State>) -> El {
     const SLOT: &str = "library-shortcut-space";
     let slot = row().key(SLOT).w(0.).grow(1.).center().clip_x().inert();
     let Some(action) = cx.key_context_value("LibraryTitle") else {
@@ -249,58 +353,43 @@ fn shortcuts(t: &Theme, cx: &Cx<State>) -> El {
         .group_opacity(0., 1.)
         .group_focus_within("library-page")
         .child(hint("Enter", tr("library.details")));
-    if action == "play" {
-        hints = hints.child(hint("P", tr("common.play")).key("library-play-shortcut"));
+    if action == "play"
+        && let Some(keys) = s.connection.keys_label(Act::PlayTitle)
+    {
+        hints = hints.child(hint(&keys, tr("common.play")).key("library-play-shortcut"));
     }
     slot.child(hints)
 }
 
-/// The whole bar, with a second row for filters in narrower windows.
+/// The whole bar.
 pub fn bar(s: &State, t: &Theme, library: &Library, kept: &Kept, count: u32, cx: &Cx<State>) -> El {
     let w = shell::content_width(s, cx);
     let m = t.margin(w);
-    let name = title(t, &library.name, &library.kind, count);
-    if w >= ONE_LINE_FROM {
-        return row()
-            .key("library-bar")
-            .w_full()
-            .pt(20.0)
-            .pb(18.0)
-            .px(m)
-            .gap(8.0)
-            .items_center()
-            .fill(t.bg)
-            .child(name.mr(20.0))
-            .children(chips(s, t, kept))
-            .child(shortcuts(t, cx))
-            .child(tools(s, t, kept));
-    }
-    let top = row()
+    let mut bar = row()
+        .key("library-bar")
         .w_full()
+        .h(16. + size::CONTROL + 12.)
+        .pt(16.0)
+        .pb(12.0)
         .px(m)
         .gap(8.0)
         .items_center()
-        .child(name)
-        .child(shortcuts(t, cx))
-        .child(tools(s, t, kept));
-    // The chips scroll sideways under the name rather than wrap onto a third line.
-    let chips = row().w_full().scroll_x().child(
-        row()
-            .px(m)
-            .py(2.0)
-            .gap(8.0)
-            .items_center()
-            .children(chips(s, t, kept)),
-    );
-    col()
-        .key("library-bar")
-        .w_full()
-        .pt(16.0)
-        .pb(12.0)
-        .gap(12.0)
         .fill(t.bg)
-        .child(top)
-        .child(chips)
+        .child(title(t, library.label(), &library.kind, count));
+    let pills = filters::pills(s, t, library, kept);
+    if !pills.is_empty() {
+        // They give up their room first, and scroll sideways then. The padding is for the ring.
+        bar = bar.child(
+            row()
+                .key("library-pills")
+                .min_w(0.)
+                .shrink_by(1000.)
+                .ml(space::S2)
+                .scroll_x()
+                .child(row().padding(2.).gap(6.).items_center().children(pills)),
+        );
+    }
+    bar.child(shortcuts(s, t, cx)).child(tools(s, t, kept))
 }
 
 /// The sort menu's entries for what `kept` sorts by.
@@ -362,66 +451,173 @@ pub(super) fn pick_sort(s: &mut State, id: &str, tx: &mut Tx) {
     to_top(tx);
 }
 
-/// The genre menu: any genre, then the library's genres.
-pub(super) fn genre_entries(s: &State) -> Vec<Entry> {
+/// The library menu: all of them, then each one, in the server's order.
+pub(super) fn source_entries(s: &State) -> Vec<Entry> {
     let Some(id) = here(s) else { return Vec::new() };
-    let current = s.screens.library.kept(id).query.filter.genre;
+    let current = s.screens.library.kept(id).library;
     let mut out = vec![
-        Entry::heading(tr("library.genre")),
-        Item::new("any", tr("library.any_genre"))
+        Entry::heading(tr("common.library")),
+        Item::new(ANY, tr("library.any_library"))
             .checked(current.is_none())
             .into(),
     ];
-    for g in s.catalog.genres(id) {
+    for part in s.catalog.parts(id) {
+        let library = Span::parse(&part.id).and_then(|span| span.library);
         out.push(
-            Item::new(format!("g:{g}"), g)
-                .checked(current.as_deref() == Some(g))
-                .into(),
+            Item::new(
+                format!("l:{}", library.unwrap_or_default()),
+                part.name.clone(),
+            )
+            .checked(current.as_deref() == library)
+            .into(),
         );
     }
     out
 }
 
-pub(super) fn pick_genre(s: &mut State, id: &str, tx: &mut Tx) {
-    let genre = id.strip_prefix("g:").map(str::to_owned);
-    edit(s, |k| k.query.filter.genre = genre);
+pub(super) fn pick_source(s: &mut State, id: &str, tx: &mut Tx) {
+    super::pick_library(s, id.strip_prefix("l:").map(str::to_owned));
     to_top(tx);
 }
 
-/// The year menu: any year, then each decade the library spans, newest first.
-pub(super) fn year_entries(s: &State) -> Vec<Entry> {
-    let Some(id) = here(s) else { return Vec::new() };
-    let current = s.screens.library.kept(id).query.filter.years;
+/// The entries of a [`Choice`]: its name, `any`, and the values with their labels.
+fn entries(
+    name: &str,
+    any: &str,
+    current: Option<&str>,
+    values: impl IntoIterator<Item = (String, String)>,
+) -> Vec<Entry> {
     let mut out = vec![
-        Entry::heading(tr("library.year")),
-        Item::new("any", tr("library.any_year"))
-            .checked(current.is_none())
-            .into(),
+        Entry::heading(name),
+        Item::new(ANY, any).checked(current.is_none()).into(),
     ];
-    if let Some((lo, hi)) = s.catalog.year_span(id) {
-        let mut d = hi / 10 * 10;
-        while d >= lo / 10 * 10 {
-            out.push(
-                Item::new(format!("d:{d}"), trf!("library.decade", decade = d))
-                    .checked(current == Some((d, d + 9)))
-                    .into(),
-            );
-            if d < 10 {
-                break;
-            }
-            d -= 10;
-        }
-    }
+    out.extend(values.into_iter().map(|(value, label)| {
+        let on = current == Some(&value);
+        Item::new(format!("v:{value}"), label).checked(on).into()
+    }));
     out
 }
 
-pub(super) fn pick_year(s: &mut State, id: &str, tx: &mut Tx) {
-    let years = id
-        .strip_prefix("d:")
-        .and_then(|d| d.parse::<u16>().ok())
-        .map(|d| (d, d + 9));
-    edit(s, |k| k.query.filter.years = years);
-    to_top(tx);
+/// What the open page filters by.
+fn filter(s: &State) -> Filter {
+    here(s).map_or_else(Filter::default, |id| {
+        s.screens.library.kept(id).query.filter
+    })
+}
+
+fn genre_entries(s: &State) -> Vec<Entry> {
+    let list = shown(s).unwrap_or_default();
+    let genres = s.catalog.genres(&list).into_iter();
+    entries(
+        tr("library.genre"),
+        tr("library.any_genre"),
+        filter(s).genre.as_deref(),
+        genres.map(|g| (g.to_owned(), g.to_owned())),
+    )
+}
+
+/// Each decade the library spans, newest first.
+fn year_entries(s: &State) -> Vec<Entry> {
+    let span = s.catalog.year_span(&shown(s).unwrap_or_default());
+    let decades = span.into_iter().flat_map(|(first, last)| {
+        (first / 10..=last / 10)
+            .rev()
+            .map(|d| (d * 10).to_string())
+            .map(|d| (d.clone(), trf!("library.decade", decade = d)))
+    });
+    let current = filter(s).years.map(|(from, _)| from.to_string());
+    entries(
+        tr("library.year"),
+        tr("library.any_year"),
+        current.as_deref(),
+        decades,
+    )
+}
+
+fn score_entries(s: &State) -> Vec<Entry> {
+    let current = filter(s).score.filter(|(_, to)| *to == TOP_SCORE);
+    let current = current.map(|(from, _)| from.to_string());
+    let scores = (5..=9)
+        .rev()
+        .map(|n| (n * 10, score_label((n * 10, TOP_SCORE))))
+        .map(|(from, label)| (from.to_string(), label));
+    entries(
+        tr("library.score"),
+        tr("library.any"),
+        current.as_deref(),
+        scores,
+    )
+}
+
+fn age_entries(s: &State) -> Vec<Entry> {
+    let list = shown(s).unwrap_or_default();
+    let ages = s.catalog.content_ratings(&list).into_iter();
+    entries(
+        tr("library.age"),
+        tr("library.any"),
+        filter(s).content_rating.as_deref(),
+        ages.map(|age| (age.to_owned(), age.to_owned())),
+    )
+}
+
+fn original_entries(s: &State) -> Vec<Entry> {
+    let list = shown(s).unwrap_or_default();
+    entries(
+        tr("library.original"),
+        tr("library.any"),
+        filter(s).original_language.as_deref(),
+        languages(s.catalog.original_languages(&list)),
+    )
+}
+
+fn audio_entries(s: &State) -> Vec<Entry> {
+    let found = here(s).and_then(|id| s.online.languages.get(id));
+    let tags = found.map_or(&[][..], |found| &found.audio);
+    entries(
+        tr("library.audio"),
+        tr("library.any"),
+        filter(s).audio.as_deref(),
+        languages(tags.iter().map(String::as_str)),
+    )
+}
+
+fn subtitle_entries(s: &State) -> Vec<Entry> {
+    let found = here(s).and_then(|id| s.online.languages.get(id));
+    let tags = found.map_or(&[][..], |found| &found.subtitles);
+    entries(
+        tr("library.subtitles"),
+        tr("library.any"),
+        filter(s).subtitles.as_deref(),
+        languages(tags.iter().map(String::as_str)),
+    )
+}
+
+/// Languages to pick from, the window's own first and the others by name. Tags that mean the
+/// same language are one value, with commas between them.
+fn languages<'a>(tags: impl IntoIterator<Item = &'a str>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for tag in tags {
+        // Not a language, or none that is known.
+        if matches!(tag, "" | "xx" | "und" | "zxx" | "mul" | "mis") {
+            continue;
+        }
+        let name = format::language_tag(tag);
+        match out.iter_mut().find(|(_, other)| *other == name) {
+            Some((tags, _)) => {
+                tags.push(',');
+                tags.push_str(tag);
+            }
+            None => out.push((tag.to_owned(), name)),
+        }
+    }
+    let own = format::language(i18n::code()).to_owned();
+    out.sort_by_cached_key(|(_, name)| (*name != own, name.to_lowercase()));
+    out
+}
+
+/// The language a value of [`languages`] stands for.
+fn tags_name(tags: &str) -> String {
+    format::language_tag(tags.split(',').next().unwrap_or(tags))
 }
 
 /// Finds the menu state.
@@ -430,7 +626,7 @@ fn lens(s: &mut State) -> &mut Open {
 }
 
 /// The open menu of the bar, if one is open.
-pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
+pub fn menus(s: &State, t: &Theme, library: &Library, kept: &Kept) -> Vec<El> {
     let mut out = Vec::new();
     if s.menus.is(SORT) {
         let entries = sort_entries(kept);
@@ -443,23 +639,6 @@ pub fn menus(s: &State, t: &Theme, kept: &Kept) -> Vec<El> {
                 .build(t, &s.menus, lens as Lens<State, Open>, pick_sort),
         );
     }
-    if s.menus.is(GENRE) {
-        let entries = genre_entries(s);
-        let trigger = trigger_key(GENRE);
-        out.extend(
-            Menu::new(GENRE, &trigger, &entries)
-                .label(tr("library.genre"))
-                .build(t, &s.menus, lens as Lens<State, Open>, pick_genre),
-        );
-    }
-    if s.menus.is(YEAR) {
-        let entries = year_entries(s);
-        let trigger = trigger_key(YEAR);
-        out.extend(
-            Menu::new(YEAR, &trigger, &entries)
-                .label(tr("library.year"))
-                .build(t, &s.menus, lens as Lens<State, Open>, pick_year),
-        );
-    }
+    out.extend(filters::overlay(s, t, library, kept));
     out
 }

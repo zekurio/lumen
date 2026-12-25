@@ -13,7 +13,7 @@ use crate::theme::{
 use crate::ui::font;
 use crate::ui::icons;
 use crate::ui::kit::controls::{
-    Segmented, SettingRow, Slider, Switch, TextField, ThemeSwatch, Track, Well, ui, value,
+    Segmented, SettingRow, Slider, Switch, TextField, ThemeSwatch, Track, Well, value,
 };
 use crate::ui::kit::overlay::{Toast, popover};
 use crate::ui::kit::{Button, IconButton};
@@ -745,7 +745,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
             .gap(space::S1)
             .child(
                 text(def.name.clone())
-                    .font(ui(16., 650.))
+                    .font(font::strong(font::LABEL_L))
                     .color(t.fg)
                     .grow(1.)
                     .shrink()
@@ -823,15 +823,15 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
                 "appearance.accent_from",
                 source = s.active_choice().theme.name
             ),
-            tr("appearance.accent_theme_help"),
+            tr("appearance.accent_help"),
         ),
         (Accent::Fixed(_), _) => (
             tr("appearance.accent_own").to_owned(),
-            tr("appearance.accent_own_help"),
+            tr("appearance.accent_help"),
         ),
         (Accent::Server, Some(server)) if server.accent.is_some() => (
             trf!("appearance.accent_from", source = server.name),
-            tr("appearance.accent_server_help"),
+            tr("appearance.accent_help"),
         ),
         (Accent::Server, Some(_)) => (
             tr("appearance.wheat").to_owned(),
@@ -868,7 +868,7 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         .child(well)
         .child(
             text(source)
-                .font(ui(14.0, 500.0))
+                .font(font::LABEL_M)
                 .color(t.fg_2)
                 .shrink()
                 .min_w(0.0),
@@ -970,12 +970,12 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
                 .justify_between()
                 .child(
                     text(tr("appearance.depth_black"))
-                        .font(ui(12.0, 400.0))
+                        .font(font::quiet(font::LABEL_XS))
                         .color(t.fg_3),
                 )
                 .child(
                     text(tr("appearance.depth_dim"))
-                        .font(ui(12.0, 400.0))
+                        .font(font::quiet(font::LABEL_XS))
                         .color(t.fg_3),
                 )
                 .a11y_hidden(),
@@ -997,7 +997,6 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         )
         .child(
             SettingRow::new(tr("appearance.tint"))
-                .help(tr("appearance.tint_help"))
                 .label_width(Some(lw))
                 .build(
                     t,
@@ -1018,7 +1017,6 @@ fn colours(s: &State, t: &Theme, lw: f32) -> El {
         )
         .children(t.dark.then(|| {
             SettingRow::new(tr("appearance.depth"))
-                .help(tr("appearance.depth_help"))
                 .label_width(Some(lw))
                 .build(
                     t,
@@ -1034,7 +1032,6 @@ fn switches(s: &State, t: &Theme) -> El {
         .w_full()
         .child(
             SettingRow::new(tr(ARTWORK))
-                .help(tr("appearance.artwork_help"))
                 .label_width(None)
                 .first()
                 .build(
@@ -1070,7 +1067,6 @@ fn language(s: &State, t: &Theme) -> El {
         .position(|code| *code == s.connection.language)
         .unwrap_or(0);
     SettingRow::new(tr("common.language"))
-        .help(tr("appearance.language_help"))
         .label_width(None)
         .build(
             t,
@@ -1177,7 +1173,11 @@ fn problems(s: &State, t: &Theme) -> El {
                 .pl(24.0)
                 .gap(2.0)
                 .role("listitem")
-                .child(text(name).font(font::num(ui(13.0, 650.0))).color(t.fg_2))
+                .child(
+                    text(name)
+                        .font(font::num(font::strong(font::LABEL_S)))
+                        .color(t.fg_2),
+                )
                 .child(
                     text(problem.message.clone())
                         .font(font::SMALL)
@@ -1270,7 +1270,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         .gap(space::S3)
         .child(
             text(tr("appearance.accent"))
-                .font(ui(13.0, 650.0))
+                .font(font::strong(font::LABEL_S))
                 .color(t.fg),
         )
         .child(wells)

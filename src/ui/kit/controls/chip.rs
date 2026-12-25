@@ -1,4 +1,4 @@
-//! Filter chips: the pills in a library's filter row. Round, because you press them.
+//! Filter chips: the pills in a library's bar. Round, because you press them.
 
 use rune::{Color, El, Icon, icon, row, text};
 
@@ -7,8 +7,6 @@ use crate::theme::{
     tok::{motion, radius, size},
 };
 use crate::ui::{font, kit};
-
-use super::ui;
 
 /// A filter that is off or on, with an optional leading icon, an optional count and an
 /// optional trailing icon such as the chevron of a chip that opens a menu. Attach
@@ -94,7 +92,7 @@ impl<'a> Chip<'a> {
             text(self.label)
                 .max_w(164.)
                 .truncate()
-                .font(ui(14., 500.))
+                .font(font::LABEL_M)
                 .color(ink)
                 .group_color(hover_ink)
                 .a11y_hidden(),
@@ -102,7 +100,7 @@ impl<'a> Chip<'a> {
         if let Some(n) = self.count {
             el = el.child(
                 text(n.to_string())
-                    .font(font::num(ui(14., 500.)))
+                    .font(font::num(font::LABEL_M))
                     .color(if self.on { ink } else { t.fg_3 })
                     .ml(6.0)
                     .a11y_hidden(),

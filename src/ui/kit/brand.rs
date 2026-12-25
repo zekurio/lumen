@@ -1,7 +1,7 @@
 //! A 28-unit radius disc, centred at (32, 32), split by two parallel gaps.
 //! The three bands share a view box so the loader can pulse them independently.
 
-use rune::{Color, Cx, Cycle, El, Icon, TextStyle, el, icon, row, text};
+use rune::{Color, Cx, Cycle, El, Icon, el, icon, row, text};
 
 use crate::theme::{self, Theme, tok::space};
 use crate::ui::font;
@@ -43,16 +43,7 @@ pub fn mark(t: &Theme, size: f32) -> El {
 }
 
 fn word(ink: Color, size: f32) -> El {
-    text(crate::NAME)
-        .font(
-            TextStyle::new(size, 760.)
-                .family(font::TEXT)
-                .lh(size)
-                .tracking(-0.04 * size),
-        )
-        .color(ink)
-        // Centre the visible cap height against the disc.
-        .offset(0., size * 0.025)
+    text(crate::NAME).font(font::wordmark(size)).color(ink)
 }
 
 pub fn wordmark(t: &Theme, size: f32) -> El {
@@ -120,7 +111,7 @@ pub fn billing(
     } else {
         (t.fg_3, t.fg)
     };
-    let style = TextStyle::new(15., 500.).family(font::TEXT).lh(22.);
+    let style = font::medium(font::BODY_L).lh(22.);
     rune::col()
         .w_full()
         .gap(space::S1)

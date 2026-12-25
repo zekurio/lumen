@@ -28,6 +28,20 @@ impl PlayMethodText for PlayMethod {
     }
 }
 
+pub trait LibraryText {
+    /// The name to show. A library has the server's, and what spans several has Lumen's.
+    fn label(&self) -> &str;
+}
+impl LibraryText for Library {
+    fn label(&self) -> &str {
+        match self.id.as_str() {
+            MOVIES => tr("header.movies"),
+            SHOWS => tr("header.shows"),
+            _ => &self.name,
+        }
+    }
+}
+
 pub trait ItemText {
     /// "S2 E7" for an episode.
     fn episode_code(&self) -> Option<String>;

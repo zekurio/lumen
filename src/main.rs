@@ -83,6 +83,10 @@ fn trim(s: &mut State, _: &mut rune::Tx) -> bool {
     false
 }
 
+/// How tall AppKit makes a traffic light's frame, whose middle the light sits in. It is 16 for
+/// a binary linked against the macOS SDK in Nix (14.4), and 14 from SDK 26.
+const TRAFFIC_LIGHT_FRAME: f32 = 16.0;
+
 /// How the window draws, scrolls and frames itself. The live benchmark opens the same window.
 fn configure(app: App<State>) -> App<State> {
     app.media_keys()
@@ -91,14 +95,14 @@ fn configure(app: App<State>) -> App<State> {
         .gpu_memory_policy(rune::GpuMemoryPolicy::Performance)
         .prewarm_effects(rune::PrewarmEffects::ISOLATION | rune::PrewarmEffects::BACKDROP_BLUR)
         .on_focus(app::controller::on_focus)
-        .on_key_capture(ui::tv::keyboard::capture)
+        .on_key_capture(app::on_key_capture)
         .on_memory_warning(trim)
         .on_rest(trim)
         .window_options(rune::WindowOptions::default().min_size(MIN_SIZE))
         // Keep native macOS traffic lights and Windows caption buttons (including Snap Layouts).
         .titlebar(
             rune::Titlebar::new(ui::shell::HEADER_HEIGHT)
-                .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - 12.0) / 2.0)
+                .traffic_lights(20.0, (ui::shell::HEADER_HEIGHT - TRAFFIC_LIGHT_FRAME) / 2.0)
                 .controls(cfg!(any(target_os = "macos", target_os = "windows")))
                 .own_frame(true),
         )

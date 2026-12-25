@@ -5,19 +5,6 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::later;
-
-pub const SHORTCUTS: &[(&str, &str)] = &[
-    (later("shortcuts.play_pause"), "k"),
-    (later("shortcuts.skip_back"), "j"),
-    (later("shortcuts.skip_forward"), "l"),
-    (later("common.mute"), "m"),
-    (later("common.fullscreen"), "f"),
-    (later("shortcuts.audio_tracks"), "a"),
-    (later("common.subtitles"), "c"),
-    (later("shortcuts.skip_segment"), "s"),
-];
-
 #[derive(Serialize, Deserialize)]
 pub struct Connection {
     #[serde(default)]
@@ -31,6 +18,7 @@ pub struct Connection {
     #[serde(default)]
     pub playback: crate::player::Preferences,
     pub server: Option<String>,
+    /// The shortcuts that were changed, see [`keys`](super::keys). An empty one has no key.
     #[serde(default)]
     pub shortcuts: std::collections::BTreeMap<String, String>,
     #[serde(default)]
@@ -61,35 +49,6 @@ impl Default for Connection {
 }
 
 impl Connection {
-    pub fn binding<'a>(&'a self, default: &'a str) -> &'a str {
-        self.shortcuts.get(default).map_or(default, String::as_str)
-    }
-
-    pub fn shortcut_action<'a>(&'a self, typed: &'a str, shift: bool) -> &'a str {
-        if shift && matches!(typed, "p" | "n") {
-            return typed;
-        }
-        for (_, default) in SHORTCUTS {
-            if self.binding(default) == typed {
-                return default;
-            }
-        }
-        if SHORTCUTS.iter().any(|(_, default)| *default == typed) {
-            ""
-        } else {
-            typed
-        }
-    }
-
-    pub fn bind(&mut self, default: &str, key: String) {
-        let old = self.binding(default).to_owned();
-        if let Some((_, other)) = SHORTCUTS.iter().find(|(_, d)| self.binding(d) == key) {
-            self.shortcuts.insert((*other).into(), old);
-        }
-        self.shortcuts.insert(default.into(), key);
-        self.save();
-    }
-
     pub fn load() -> Self {
         let Some(path) = crate::config::app_dir().map(|dir| dir.join("connection.toml")) else {
             return Self::default();

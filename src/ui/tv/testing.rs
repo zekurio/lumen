@@ -24,7 +24,7 @@ impl Remote {
         let mut rt = Runtime::new(s, view, (1920., 1080.), Env::default());
         rt.configure(rune::runtime::api::RuntimeConfig {
             on_focus: Some(app::controller::on_focus),
-            on_key_capture: Some(keyboard::capture),
+            on_key_capture: Some(app::on_key_capture),
             ..Default::default()
         });
         rt.on_key = Some(app::on_key);

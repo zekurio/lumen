@@ -209,22 +209,14 @@ fn bubble(t: &Theme, p: &Playback, at: f64, x: f32, w: f32) -> El {
     }
     body = body.child(
         text(format_time(at))
-            .font(rune::TextStyle {
-                weight: 700.0,
-                line_height: 14.0,
-                ..font::num(font::STRONG)
-            })
+            .font(font::num(font::strong(font::LABEL_M)))
             .color(t.on_ink),
     );
     if let Some(name) = chapter {
         h += 16.0;
         body = body.child(el().h(4.0)).child(
             text(name)
-                .font(rune::TextStyle {
-                    size: 12.0,
-                    line_height: 12.0,
-                    ..font::BODY
-                })
+                .font(font::quiet(font::LABEL_XS))
                 .color(t.on_ink_2),
         );
     }

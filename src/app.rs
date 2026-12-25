@@ -5,6 +5,7 @@ pub mod connection;
 pub mod controller;
 pub mod curation;
 mod jobs;
+pub mod keys;
 pub mod menu;
 pub mod online;
 pub mod requests;
@@ -457,7 +458,7 @@ impl State {
         self.catalog = Catalog::new(Vec::new(), Vec::new(), Vec::new(), Vec::new());
         self.menus.close();
         self.history.clear();
-        self.shell = Default::default();
+        self.shell.reset();
         self.toasts = Default::default();
         self.search.clear();
         self.screens.detail = Default::default();
@@ -557,12 +558,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     controller::poll(s, tx);
     s.toasts.television = s.tv_mode();
     let tv_changed = crate::ui::tv::poll(s, tx);
-    let waiting = online::page_state(s).is_some();
     let mut changed = jobs::poll(s, tx) || tv_changed;
-    if waiting && online::page_state(s).is_none() {
-        // Rune cuts to whatever a server brings. A page that arrives fades like any other.
-        tx.animated();
-    }
     if s.appearance.tint_with_artwork && matches!(s.route, Route::Detail(_)) {
         changed |= s.artwork.as_ref().is_some_and(|a| a.tint_changed());
     }
@@ -590,6 +586,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     crate::ui::screens::party::sync(s);
     changed |= crate::ui::shell::poll(s, now, tx);
     changed
+}
+
+/// Every key before anything that has the focus.
+pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    crate::ui::screens::settings::record(s, key, tx) || crate::ui::tv::keyboard::capture(s, key, tx)
 }
 
 /// Keys no focused control took. The open page gets them first, then the shell.

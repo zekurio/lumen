@@ -15,6 +15,8 @@ use crate::ui::shell::{self, Chrome, Page};
 use crate::ui::{art, font, icons};
 
 const CARD_WIDTH: f32 = 420.0;
+/// The window height from which the logo fits over the tallest form.
+const LOGO_FROM: f32 = 600.0;
 const INPUT: &str = "signin-address-input";
 
 pub(super) fn backdrop(s: &State, t: &Theme) -> El {
@@ -72,15 +74,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let top = size::HEADER + insets.top;
     let short = h < 460.;
 
-    let lead = if insets.leading > 0. {
-        m.max(insets.leading + 16.)
-    } else {
-        m
-    };
-    let logo = brand::lockup(t, 26.)
-        .key("wordmark")
-        .absolute(lead, insets.top + (size::HEADER - 26.) / 2.);
-
     let mut card = col()
         .key("signin-card")
         .w_full()
@@ -90,6 +83,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .radius(radius::R4)
         .fill(t.surface_1)
         .border(1.0, t.line_2)
+        // In the card, because the words don't read on a server's own picture. A lower window
+        // needs the height for the form.
+        .children((h >= LOGO_FROM).then(|| brand::lockup(t, 26.).key("wordmark").mb(space::S5)))
         .child(match &s.server {
             None => address(s, t, short, cx),
             Some(server) => signin::form(s, t, cx, server, short),
@@ -132,7 +128,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .h(h)
         .fill(t.bg)
         .child(backdrop(s, t))
-        .child(logo)
         .child(
             col()
                 .key("signin-panel")
@@ -170,20 +165,29 @@ fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
         input = input.border(1., t.danger);
     }
 
-    let field = if short {
-        input
+    // While it connects, the status takes the label's place, so that nothing moves.
+    let label = if busy {
+        Some(
+            row()
+                .gap(space::S2)
+                .items_center()
+                .role("status")
+                .child(brand::loader(t, cx, 16.).a11y_hidden())
+                .child(
+                    text(tr("start.connecting"))
+                        .font(font::STRONG)
+                        .color(t.fg_2),
+                ),
+        )
     } else {
-        col()
-            .w_full()
-            .gap(6.)
-            .child(
-                text(tr("start.address"))
-                    .font(font::STRONG)
-                    .color(t.fg_2)
-                    .a11y_hidden(),
-            )
-            .child(input)
+        (!short).then(|| {
+            text(tr("start.address"))
+                .font(font::STRONG)
+                .color(t.fg_2)
+                .a11y_hidden()
+        })
     };
+    let field = col().w_full().gap(6.).children(label).child(input);
 
     let action = if busy {
         Button::new(tr("common.cancel"))
@@ -203,37 +207,18 @@ fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
             .on_press(signin::submit)
     };
 
-    let subtitle = if busy {
-        row()
-            .gap(space::S2)
-            .items_center()
-            .role("status")
-            .child(brand::loader(t, cx, 16.).a11y_hidden())
-            .child(text(tr("start.connecting")).font(font::BODY).color(t.fg_2))
-    } else {
-        text(trf!("start.help", backend = s.connection.backend.name()))
-            .font(font::BODY)
-            .color(t.fg_2)
-            .wrap()
-    };
-
     let mut form = col()
         .w_full()
         .key("signin-address-form")
         .child(
-            text(tr("start.title"))
+            text(trf!("start.title", backend = s.connection.backend.name()))
                 .key("signin-address-heading")
                 .font(heading_style(short))
                 .wrap()
                 .color(t.fg)
                 .role("heading"),
         )
-        .child(
-            subtitle
-                .mt(space::S1)
-                .mb(if short { space::S3 } else { space::S4 }),
-        )
-        .child(field);
+        .child(field.mt(if short { space::S3 } else { space::S4 }));
     if let Some(note) = error.filter(|_| !busy) {
         form = form.child(signin::problem_note(t, note).mt(space::S3).mb(0.));
     }

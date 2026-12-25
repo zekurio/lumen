@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 
-use rune::{Color, Cx, El, Icon, Tx, icon, row, text};
+use rune::{Color, Cx, El, Icon, Transition, Tx, icon, row, text};
 
 use super::{Lens, surface};
 
@@ -200,16 +200,14 @@ pub fn layer<S: 'static>(
             on_action(s, &id, tx);
         }) as Press<S>
     });
-    let card = draw(t, toast, press)
-        .key("toast")
-        .on_hover_change(move |s: &mut S, on: bool, tx: &mut Tx| {
+    let card = draw(t, toast, press).key("toast").on_hover_change(
+        move |s: &mut S, on: bool, tx: &mut Tx| {
             let clock = tx.clock();
             lens(s).hold(on, clock, tx);
-        })
-        .transition_motion(motion::SETTLE, motion::SNAP);
+        },
+    );
     Some(
-        row()
-            .key("toasts")
+        slide(row().key("toasts"), 1.)
             .pin(Some(0.0), None, Some(0.0), Some(space::S6))
             .justify_center()
             .child(card),
@@ -243,8 +241,7 @@ pub fn banner<S>(t: &Theme, toasts: &Toasts, cx: &Cx<S>, [left, right]: [f32; 2]
         .fill(t.surface_3)
         .border(1., t.line_2)
         .role("status")
-        .label(toast.message.clone())
-        .transition_motion(motion::SETTLE, motion::SNAP);
+        .label(toast.message.clone());
     if let Some((i, tone)) = toast.icon {
         card = card.child(icon(i, 24.).color(tone.color(t)).a11y_hidden());
     }
@@ -256,7 +253,7 @@ pub fn banner<S>(t: &Theme, toasts: &Toasts, cx: &Cx<S>, [left, right]: [f32; 2]
             .shrink()
             .a11y_hidden(),
     );
-    let strip = row().key("toasts").justify_center();
+    let strip = slide(row().key("toasts"), if below { 1. } else { -1. }).justify_center();
     let strip = if below {
         strip.pin(Some(left), None, Some(right), Some(TOP))
     } else {
@@ -265,14 +262,21 @@ pub fn banner<S>(t: &Theme, toasts: &Toasts, cx: &Cx<S>, [left, right]: [f32; 2]
     Some(strip.inert().child(surface::pop(card, t)))
 }
 
+/// A toast comes in over the edge of the window it sits at and leaves the same way. `down` is 1
+/// at the bottom and -1 at the top.
+fn slide(strip: El, down: f32) -> El {
+    /// Farther than the tallest toast and its distance from the edge.
+    const AWAY: f32 = 160.;
+    strip
+        .animated_changes()
+        .transition(Transition::offset(0., down * AWAY).fade_last(0.01))
+        .transition_motion(motion::SETTLE, motion::SETTLE)
+}
+
 type Press<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
 fn draw<S: 'static>(t: &Theme, toast: &Toast, press: Option<Press<S>>) -> El {
-    let style = rune::TextStyle {
-        size: 14.0,
-        line_height: 14.0 * 1.3,
-        ..font::BODY
-    };
+    let style = font::BODY.lh(18.0);
     let mut el = row()
         .min_h(40.0)
         .max_w(560.0)
@@ -310,11 +314,7 @@ fn draw<S: 'static>(t: &Theme, toast: &Toast, press: Option<Press<S>>) -> El {
             .label(label.clone())
             .child(
                 text(label.clone())
-                    .font(rune::TextStyle {
-                        size: 14.0,
-                        line_height: 14.0,
-                        ..font::STRONG
-                    })
+                    .font(font::strong(font::LABEL_M))
                     .color(t.accent_text)
                     .a11y_hidden(),
             );

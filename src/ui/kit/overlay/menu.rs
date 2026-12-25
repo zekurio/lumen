@@ -288,6 +288,7 @@ pub struct Menu<'a> {
     label: &'a str,
     subject: Option<&'a str>,
     under: Option<&'a str>,
+    back: Option<&'a str>,
     stays: bool,
     on_art: bool,
     width: Option<f32>,
@@ -305,6 +306,7 @@ impl<'a> Menu<'a> {
             label: "",
             subject: None,
             under: None,
+            back: None,
             stays: false,
             on_art: false,
             width: None,
@@ -330,6 +332,12 @@ impl<'a> Menu<'a> {
     /// covers it, and Back and Left return to that line.
     pub fn under(mut self, menu: &'a str) -> Self {
         self.under = Some(menu);
+        self
+    }
+
+    /// The item that leads back to where the menu came from. Escape and Left choose it too.
+    pub fn back(mut self, item: &'a str) -> Self {
+        self.back = Some(item);
         self
     }
 
@@ -385,6 +393,7 @@ impl<'a> Menu<'a> {
             entries: Rc::new(self.entries.to_vec()),
             pick: Rc::new(on_pick),
             stays: self.stays && t.tv,
+            back: self.back.map(str::to_owned),
         };
         if t.tv {
             return Some(self.sheet(t, open.highlight, &wiring));
@@ -394,8 +403,7 @@ impl<'a> Menu<'a> {
             .draw(t, open.highlight, Some(&wiring))
             .modal(true, move |s: &mut S| lens(s).close())
             .focus_return(self.anchor)
-            .on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx))
-            .transition_motion(motion::SNAP, motion::SNAP);
+            .on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx));
         let gap = space::S1 + 2.0;
         // The `_fit` forms keep the menu inside the window: it goes to the side with more room
         // and is at most that room long. Its items then scroll.
@@ -530,7 +538,7 @@ impl<'a> Menu<'a> {
                     .role("separator")
                     .a11y_hidden(),
                 Entry::Heading(label) => text(label.clone())
-                    .font(rune::TextStyle::new(12.0, 500.0).lh(12.0))
+                    .font(font::LABEL_XS)
                     .color(look.quiet)
                     .px(10.0)
                     .pt(6.0)
@@ -564,12 +572,17 @@ impl<'a> Menu<'a> {
         // A poster-width menu can be narrower than the usual 200 points.
         let width = self.width.unwrap_or(200.);
         let compact = width < 200.;
-        let style = rune::TextStyle {
-            family: if width < 180. { font::HEAD } else { font::TEXT },
-            size: if width < 160. { 13. } else { 14. },
-            line_height: if compact { 16. } else { 14. },
-            ..font::BODY
+        let style = font::quiet(if width < 160. {
+            font::LABEL_S
+        } else {
+            font::LABEL_M
+        });
+        let style = if width < 180. {
+            font::condensed(style)
+        } else {
+            style
         };
+        let style = style.lh(if compact { 16. } else { 14. });
         let lead = match (on, item.icon) {
             (true, _) => Some(&icons::CHECK),
             (false, Some(i)) => Some(i),
@@ -617,11 +630,7 @@ impl<'a> Menu<'a> {
             ),
             End::Hint(hint) => el.child(
                 text(hint.clone())
-                    .font(rune::TextStyle {
-                        size: 12.0,
-                        line_height: 12.0,
-                        ..font::BODY
-                    })
+                    .font(font::quiet(font::LABEL_XS))
                     .color(look.quiet)
                     .ml(space::S4)
                     .a11y_hidden(),
@@ -673,6 +682,7 @@ struct Wiring<S> {
     entries: Rc<Vec<Entry>>,
     pick: Rc<Pick<S>>,
     stays: bool,
+    back: Option<String>,
 }
 
 impl<S> Clone for Wiring<S> {
@@ -683,6 +693,7 @@ impl<S> Clone for Wiring<S> {
             entries: self.entries.clone(),
             pick: self.pick.clone(),
             stays: self.stays,
+            back: self.back.clone(),
         }
     }
 }
@@ -712,6 +723,11 @@ impl<S> Wiring<S> {
         let entries = &self.entries;
         let now = (self.lens)(s).highlight;
         match &ev.key {
+            Key::Escape | Key::Left if self.back.is_some() => {
+                let back = self.back.clone().unwrap_or_default();
+                self.pick(s, &back, tx);
+                true
+            }
             Key::Down => self.highlight(s, step(entries, now, 1), tx),
             Key::Up => self.highlight(s, step(entries, now, -1), tx),
             Key::Home | Key::PageUp => self.highlight(s, first(entries), tx),

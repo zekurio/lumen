@@ -297,7 +297,7 @@ fn a_sheet_does_not_outlive_its_page() {
     press(&mut rt, Key::Enter);
     assert_eq!(focus(&rt), "request-seasons-send");
     // The controller's button for search.
-    press(&mut rt, Key::Command('k'));
+    press(&mut rt, crate::app::keys::PAD_SEARCH);
     assert_eq!(rt.state.route, Route::Search);
     rt.update(|s, _| s.go(Route::Request(Media::Movie, 101)));
     settle(&mut rt);
