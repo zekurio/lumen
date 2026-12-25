@@ -13,7 +13,9 @@ use super::State;
 type Completion = Box<dyn FnOnce(&mut State, &mut Tx) + Send>;
 type Task = Box<dyn FnOnce() + Send>;
 
-const POOL_WORKERS: usize = 6;
+/// Tests run side by side in one process and share the pool, which a window has to itself. Windows
+/// takes two seconds to refuse a connection, so a few of them could hold up all the others.
+const POOL_WORKERS: usize = if cfg!(test) { 64 } else { 6 };
 
 struct WorkerPool {
     queue: Mutex<VecDeque<Task>>,
