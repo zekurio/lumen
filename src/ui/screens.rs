@@ -85,7 +85,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     .child(retry)
                     // It is all a remote can press here.
                     .on_mount(|s: &mut State, tx: &mut Tx| {
-                        if s.tv_mode() && !s.tv.choosing {
+                        if super::tv::can_enter(s) {
                             tx.focus("page-retry", true);
                         }
                     })

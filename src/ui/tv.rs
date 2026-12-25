@@ -170,6 +170,7 @@ pub fn focus_sidebar(s: &mut State, tx: &mut Tx) {
         remember(s, key);
         s.tv.page_focus = Some((s.route.clone(), key.into()));
     }
+    s.tv.choosing = true;
     tx.focus(sidebar::start(s), true);
 }
 
@@ -235,15 +236,17 @@ pub fn leave_sidebar(s: &mut State, back: bool, tx: &mut Tx) {
     }
 }
 
+/// Whether a newly mounted page may take the remote. False while the viewer is using the sidebar
+/// or an overlay.
+pub fn can_enter(s: &State) -> bool {
+    s.tv_mode() && !s.tv.choosing && s.menus.menu.is_none() && !s.screens.party.open
+}
+
 pub fn enter(s: &mut State, tx: &mut Tx) {
-    if !s.tv_mode() || s.screens.party.open {
+    if !can_enter(s) {
         return;
     }
     s.tv.page_focus = None;
-    // Somebody who is looking for another page keeps the remote when this one arrives late.
-    if s.tv.choosing {
-        return;
-    }
     if matches!(crate::app::online::page_state(s), Some(Err(_))) {
         return tx.focus("page-retry", true);
     }
@@ -1372,6 +1375,84 @@ pub(crate) mod tests {
         press(&mut rt, Key::Enter);
         failed(&mut rt);
         assert_eq!(focus(&rt), "page-retry");
+    }
+
+    /// Opening the sidebar while a page is still loading keeps the remote there even before any
+    /// arrow is pressed, and opening the profile sheet keeps it inside the sheet.
+    #[test]
+    fn opening_the_sidebar_or_profile_sheet_keeps_the_remote_when_a_page_fails() {
+        let (server, gate) = broken();
+        let mut rt = at_home(&server);
+        let held = gate.lock().unwrap();
+        rt.update(|s, _| s.go(Route::Library("films".into())));
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        press(&mut rt, Key::Function(2));
+        let on = focus(&rt);
+        assert!(rt.state.tv.rail && rt.state.tv.choosing);
+        drop(held);
+        failed(&mut rt);
+        assert_eq!(focus(&rt), on);
+
+        // Retry, then open the profile sheet before the error comes back.
+        press(&mut rt, Key::Right);
+        assert_eq!(focus(&rt), "page-retry");
+        let held = gate.lock().unwrap();
+        press(&mut rt, Key::Enter);
+        press(&mut rt, Key::Function(2));
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Up);
+        assert_eq!(focus(&rt), "header-avatar");
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.menus.is("shell-profile"));
+        let sheet_focus = focus(&rt);
+        drop(held);
+        failed(&mut rt);
+        assert_eq!(focus(&rt), sheet_focus);
+        // Closing the sheet returns to the sidebar without giving the page the remote.
+        press(&mut rt, Key::Escape);
+        assert_eq!(focus(&rt), "header-avatar");
+        assert!(rt.state.tv.rail && rt.state.tv.choosing);
+    }
+
+    /// A page that finishes loading while the user opened the sidebar or profile sheet stays behind.
+    #[test]
+    fn opening_the_sidebar_or_profile_sheet_keeps_the_remote_when_a_page_arrives() {
+        let (server, gate) = broken();
+        let mut rt = at_home(&server);
+        let _held = gate.lock().unwrap();
+        rt.update(|s, _| s.go(Route::Library("films".into())));
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        press(&mut rt, Key::Function(2));
+        let on = focus(&rt);
+        rt.update(|s, _| crate::app::online::pretend_loaded(s));
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        assert_eq!(focus(&rt), on);
+
+        // Picking Watchlist from the profile sheet hands focus to the new page once it loads.
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Up);
+        assert_eq!(focus(&rt), "header-avatar");
+        press(&mut rt, Key::Enter);
+        assert!(rt.state.menus.is("shell-profile"));
+        press(&mut rt, Key::Down);
+        assert!(focus(&rt).ends_with("-watchlist"));
+        press(&mut rt, Key::Enter);
+        assert_eq!(
+            rt.state.route,
+            Route::Library(crate::backend::WATCHLIST.into())
+        );
+        rt.update(|s, _| crate::app::online::pretend_loaded(s));
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        assert!(!rt.state.tv.rail);
+        assert!(!rt.state.tv.choosing);
     }
 
     /// Home already knows some films of a library that is still on its way.
