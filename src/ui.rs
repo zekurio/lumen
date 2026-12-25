@@ -55,6 +55,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .min_h(0.0)
         .fill(t.bg)
+        // Rune fades everything that comes or goes, words included. Here a change shows at once,
+        // and only what asks for it with `animated_changes` moves.
+        .instant_changes()
         .child(page.grow(1.0).min_h(0.0))
         .children(
             s.screens

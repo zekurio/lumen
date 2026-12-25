@@ -256,7 +256,7 @@ fn aside(p: &Party, r: &Room, t: &Theme) -> El {
         .child(
             text(r.code.clone())
                 .key("party-room-code")
-                .font(digits.tracking(3.))
+                .font(font::code(digits))
                 .color(t.accent_text)
                 .single_line(),
         )

@@ -2,7 +2,10 @@
 
 use rune::{Align, Cx, El, KeyEvent, Side, TextEdit, Tx, col, el, row, text};
 
-use crate::app::{Route, SettingsPane, State};
+use crate::app::{
+    Route, SettingsPane, State,
+    keys::{self, Act},
+};
 use crate::i18n::{later, tr};
 use crate::theme::{
     Theme,
@@ -28,7 +31,10 @@ pub struct Screen {
     creating: bool,
     saving: bool,
 
-    binding: Option<&'static str>,
+    /// The shortcut waiting for its new key.
+    recording: Option<Act>,
+    /// It was given a key it cannot have.
+    refused: bool,
     outputs: Option<Vec<(String, String)>>,
     /// Why the text in the hex field is not a colour, while it is not.
     hex_error: Option<String>,
@@ -84,7 +90,7 @@ fn index_of(pane: SettingsPane) -> usize {
 fn open_pane(s: &mut State, pane: SettingsPane) {
     s.menus.close();
     s.screens.settings.picker = false;
-    s.screens.settings.binding = None;
+    s.screens.settings.recording = None;
     s.screens.settings.creating = false;
     s.route = Route::Settings(pane);
     s.screens.settings.outputs = None;
@@ -269,28 +275,37 @@ pub fn on_key(s: &mut State, key: &KeyEvent) -> bool {
         s.screens.settings.creating = false;
         return true;
     }
-    let Some(default) = s.screens.settings.binding else {
+    false
+}
+
+/// Takes the next key for the shortcut that waits for one, whatever the key does otherwise.
+pub fn record(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(act) = s.screens.settings.recording else {
         return false;
     };
-    if pane_of(s) != SettingsPane::Shortcuts {
+    if pane_of(s) != SettingsPane::Shortcuts || s.tv_mode() {
+        s.screens.settings.recording = None;
         return false;
     }
-    match &key.key {
-        rune::Key::Escape => (),
-        rune::Key::Text(letter)
-            if !key.mods.ctrl
-                && !key.mods.alt
-                && !key.mods.cmd
-                && !key.mods.logo
-                && !key.mods.shift
-                && letter.len() == 1
-                && letter.as_bytes()[0].is_ascii_alphabetic() =>
-        {
-            s.connection.bind(default, letter.to_ascii_lowercase());
+    let chord = match &key.key {
+        rune::Key::Escape => {
+            s.screens.settings.recording = None;
+            return true;
         }
-        _ => return false,
-    }
-    s.screens.settings.binding = None;
+        rune::Key::Backspace | rune::Key::Delete => None,
+        rune::Key::Media(_) | rune::Key::Modifier { .. } => return false,
+        _ => {
+            let chord = keys::chord(key, tx).filter(|chord| !keys::refused(act, *chord));
+            if chord.is_none() {
+                s.screens.settings.refused = true;
+                return true;
+            }
+            chord
+        }
+    };
+    s.connection.bind(act, chord);
+    s.connection.save();
+    s.screens.settings.recording = None;
     true
 }
 
@@ -373,5 +388,147 @@ fn all_settings_panes_fit_narrow_and_wide_windows() {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{self, Session};
+    use crate::ui;
+    use rune::{Env, Key, Mods, Runtime};
+
+    fn page() -> Runtime<State> {
+        let s = State {
+            session: Session::SignedIn,
+            route: Route::Settings(SettingsPane::Shortcuts),
+            ..State::default()
+        };
+        let mut rt = Runtime::new(s, ui::view, (1400., 2400.), Env::default());
+        rt.configure(rune::runtime::api::RuntimeConfig {
+            on_key_capture: Some(app::on_key_capture),
+            ..Default::default()
+        });
+        rt.on_key = Some(app::on_key);
+        rt.poll = Some(app::poll);
+        for &face in ui::font::FILES {
+            rt.add_font(face);
+        }
+        rt.set_font_families(ui::font::FAMILIES.0, ui::font::FAMILIES.1);
+        settle(&mut rt);
+        rt
+    }
+
+    fn settle(rt: &mut Runtime<State>) {
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+    }
+
+    /// Asks for a new key for the shortcut `id` and presses it.
+    fn choose(rt: &mut Runtime<State>, id: &str, key: impl Into<KeyEvent>) {
+        rt.click(&format!("shortcut-{id}"));
+        settle(rt);
+        assert!(rt.state.screens.settings.recording.is_some(), "{id}");
+        rt.key(key.into());
+        settle(rt);
+    }
+
+    fn keys(rt: &Runtime<State>, act: Act) -> String {
+        let keys = rt.state.connection.keys(act);
+        keys.map_or_else(String::new, |keys| keys.to_string())
+    }
+
+    #[test]
+    fn every_shortcut_is_on_the_page_once() {
+        let rt = page();
+        let elements = rt.elements();
+        for shortcut in &keys::SHORTCUTS {
+            let key = format!("shortcut-{}", shortcut.id);
+            let n = elements.iter().filter(|e| e.key.as_deref() == Some(&key));
+            assert_eq!(n.count(), 1, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_shortcut_takes_the_next_key_whatever_that_does() {
+        let mut rt = page();
+        let text = |c: &str| Key::Text(c.into());
+        choose(&mut rt, "m", text("x"));
+        assert_eq!(keys(&rt, Act::Mute), "x");
+        choose(&mut rt, "volume_up", text("k"));
+        assert_eq!(keys(&rt, Act::VolumeUp), "k");
+        assert_eq!(keys(&rt, Act::PlayPause), "", "volume up had none to give");
+        choose(
+            &mut rt,
+            "previous_episode",
+            KeyEvent {
+                key: text("Q"),
+                mods: Mods::SHIFT,
+            },
+        );
+        assert_eq!(keys(&rt, Act::PreviousEpisode), "shift+q");
+        // It would turn TV mode on.
+        choose(&mut rt, "slower", Key::Function(9));
+        assert_eq!(keys(&rt, Act::Slower), "f9");
+        assert_eq!(keys(&rt, Act::TvMode), "<");
+        assert!(!rt.state.tv_mode());
+        choose(&mut rt, "slower", Key::Backspace);
+        assert_eq!(keys(&rt, Act::Slower), "");
+        rt.click("shortcuts-reset");
+        settle(&mut rt);
+        assert!(rt.state.connection.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn a_reserved_key_leaves_the_shortcut_waiting() {
+        let mut rt = page();
+        for key in [Key::Enter, Key::Tab, Key::Down, Key::Text("5".into())] {
+            choose(&mut rt, "m", key);
+            let page = &rt.state.screens.settings;
+            assert!(page.refused && page.recording == Some(Act::Mute));
+            rt.key(Key::Escape.into());
+            settle(&mut rt);
+            assert_eq!(rt.state.screens.settings.recording, None);
+            assert_eq!(keys(&rt, Act::Mute), "m");
+        }
+        // Leaving the button gives up.
+        rt.click("shortcut-m");
+        settle(&mut rt);
+        rt.click("shortcut-k");
+        settle(&mut rt);
+        assert_eq!(
+            rt.state.screens.settings.recording,
+            Some(Act::PlayPause),
+            "one at a time"
+        );
+    }
+
+    #[test]
+    fn search_opens_with_its_new_key() {
+        let mut rt = page();
+        let focused = |rt: &Runtime<State>| {
+            let focused = rt.elements().into_iter().find(|e| e.focused);
+            focused.and_then(|e| e.key).unwrap_or_default()
+        };
+        let before = KeyEvent {
+            key: Key::Command('k'),
+            mods: Mods {
+                cmd: true,
+                ctrl: !cfg!(target_os = "macos"),
+                logo: cfg!(target_os = "macos"),
+                ..Mods::NONE
+            },
+        };
+        rt.key(before.clone());
+        settle(&mut rt);
+        assert_eq!(focused(&rt), "header-search-input");
+        choose(&mut rt, "search", Key::Text("/".into()));
+        rt.key(before);
+        settle(&mut rt);
+        assert_eq!(focused(&rt), "shortcut-search");
+        rt.key(Key::Text("/".into()).into());
+        settle(&mut rt);
+        assert_eq!(focused(&rt), "header-search-input");
     }
 }

@@ -64,6 +64,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 // Most pages arrive within a blink. A mark that only shows for that long is a flicker.
                 .child(
                     kit::brand::loader(t, cx, 28.)
+                        .animated_changes()
                         .transition(rune::Transition::opacity())
                         .enter_delay(0.3),
                 ),
@@ -91,7 +92,12 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                     })
             }
         };
-        return shell::page(s, t, cx, shell::Page::new(body).loading());
+        let mut page = shell::Page::new(body).loading();
+        if state.is_ok() && matches!(s.route, Route::Home | Route::Detail(_)) {
+            // The header is clear from the start, as it will be over the hero.
+            page = page.chrome(shell::Chrome::OverArt);
+        }
+        return shell::page(s, t, cx, page);
     }
     match &s.route {
         Route::Start | Route::SignIn => start::view(s, t, cx),

@@ -1,7 +1,7 @@
 //! The library's content: the grid of tiles, the list, and the messages for a library with
 //! nothing to show.
 
-use crate::model::ItemText;
+use crate::model::LibraryText;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -9,8 +9,8 @@ use std::rc::Rc;
 use rune::{El, Key, KeyEvent, Tx, VirtualFill, col, el, memo, text};
 
 use super::toolbar::filter_names;
-use super::{Kept, SCROLL, edit, open, tile_key};
-use crate::app::{Route, State};
+use super::{Kept, SCROLL, open, relist, tile_key};
+use crate::app::{Route, State, keys::Act};
 use crate::i18n::{tr, trf};
 use crate::model::{Id, Item, format};
 use crate::theme::{Theme, tok::space};
@@ -42,7 +42,7 @@ fn quick_play(s: &State, t: &Theme, item: &Item) -> Option<El> {
     Some(
         play_button(t, true)
             .key(format!("{}-play", tile_key(&id)))
-            .help(format!("{} (P)", item.play_label()))
+            .help(crate::ui::screens::cards::play_help(s, item))
             .on_press(move |_: &mut State, tx: &mut Tx| {
                 open(&id, Route::Player(target.clone()), tx)
             })
@@ -52,12 +52,11 @@ fn quick_play(s: &State, t: &Theme, item: &Item) -> Option<El> {
 
 /// The toolbar can show the focused title's shortcuts without keeping
 /// another copy of the selection in app state.
-fn selectable(card: El, item: &Item, playable: bool) -> El {
+fn selectable(s: &State, card: El, item: &Item, playable: bool) -> El {
     let id = item.id.clone();
-    let card = if playable {
-        card.description(tr("library.play_hint"))
-    } else {
-        card
+    let card = match s.connection.keys_label(Act::PlayTitle) {
+        Some(keys) if playable => card.description(trf!("library.play_hint", keys)),
+        _ => card,
     };
     card.key(tile_key(&id))
         .shortcut_hint("Enter")
@@ -121,7 +120,7 @@ fn tile(s: &State, t: &Theme, theme_fp: u64, id: &str, shape: Shape, w: f32) -> 
             .meta(item.year.map(|y| y.to_string()))
             .progress(item.progress())
             .mark(mark(item));
-        let tile = crate::ui::screens::cards::build(tile, &s.catalog, item, &tile_key(id), t);
+        let tile = crate::ui::screens::cards::build(tile, s, item, &tile_key(id), t);
         if t.tv {
             // A row is as tall as its tallest tile. The remote has to know where one lies before
             // it is built, so there every row has room for two lines of title.
@@ -257,7 +256,7 @@ fn list_row(s: &State, t: &Theme, theme_fp: u64, id: &str) -> El {
         if let Some(play) = play {
             row = row.poster_play(play);
         }
-        selectable(row.build(t), item, playable)
+        selectable(s, row.build(t), item, playable)
     })
 }
 
@@ -349,14 +348,15 @@ pub fn no_match(t: &Theme, s: &State, id: &str, kept: &Kept, m: f32) -> El {
     let name = s
         .catalog
         .library(id)
-        .map_or_else(String::new, |l| l.name.clone());
-    let names = filter_names(kept);
+        .map_or_else(String::new, |l| l.label().to_owned());
+    let library = super::toolbar::picked(s, id, kept).map(|lib| lib.name.clone());
+    let names: Vec<String> = library.into_iter().chain(filter_names(kept)).collect();
     let clear = Button::new(tr("library.clear_filters"))
         .icon(&crate::ui::icons::X)
         .build(t)
         .key("library-clear")
         .on_press(|s: &mut State, tx: &mut Tx| {
-            edit(s, Kept::clear);
+            relist(s, Kept::clear);
             tx.scroll_to_y(SCROLL, 0.0);
             if s.tv_mode() {
                 super::enter(s, None, tx);
@@ -392,7 +392,7 @@ pub fn empty_library(t: &Theme, library: &crate::model::Library, action: Option<
     message(
         t,
         "library-empty",
-        trf!("library.empty", library = library.name),
+        trf!("library.empty", library = library.label()),
         help.to_owned(),
         action,
     )
@@ -409,12 +409,7 @@ pub fn unknown(t: &Theme, m: f32) -> El {
         t,
         "library-unknown",
         tr("library.gone").to_owned(),
-        if t.tv {
-            tr("library.gone_help_tv")
-        } else {
-            tr("library.gone_help")
-        }
-        .to_owned(),
+        tr("library.gone_help").to_owned(),
         Some(home),
     )
     .px(m)

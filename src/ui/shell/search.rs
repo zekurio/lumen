@@ -6,7 +6,7 @@ use rune::{Align, Cx, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, tex
 
 use super::bar;
 use crate::app::requests::{self, List, Title};
-use crate::app::{Route, State};
+use crate::app::{Route, State, keys::Act};
 use crate::i18n::{tr, trf};
 use crate::model::{Item, Kind};
 use crate::theme::{
@@ -156,7 +156,9 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The search field, `width` wide, in the night colours over artwork.
 pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
+    let shortcut = s.connection.keys_label(Act::Search);
     let field = TextField::search(FIELD, &s.search, |s| &mut s.search)
+        .shortcut(shortcut.as_deref())
         .on_art(clear)
         .width(width)
         .on_change(|s: &mut State, _: &mut Tx| {
@@ -276,7 +278,6 @@ pub(super) fn jump_list(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         surface::pop(list, t)
             .anchored(FIELD, Side::Bottom, Align::End, 6.0)
             .anchored_round()
-            .transition_motion(motion::SNAP, motion::SNAP)
             .on_escape(|s: &mut State, _: &mut Tx| {
                 let empty = s.search.text.is_empty();
                 s.shell.close_search(empty);

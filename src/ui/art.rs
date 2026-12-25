@@ -8,7 +8,7 @@
 
 use std::f32::consts::PI;
 
-use rune::{Color, El, TextCase, TextStyle, col, el, text};
+use rune::{Color, El, TextCase, col, el, text};
 
 use crate::theme::Theme;
 use crate::ui::font;
@@ -180,10 +180,7 @@ fn layers(p: &Plan, w: f32, h: f32) -> Vec<El> {
 /// capitals, inset 8% from the sides and 9% from the bottom, or from the top.
 fn lettering(p: &Plan, title: &str, w: f32, h: f32) -> El {
     let size = 0.17 * w;
-    let style = TextStyle::new(size, 800.0)
-        .family(font::DISPLAY)
-        .lh(size * 0.88)
-        .tracking(size * 0.005);
+    let style = font::lettering(size);
     let ink = if p.dark {
         rune::oklch(0.14, 0.02, 60.0)
     } else {

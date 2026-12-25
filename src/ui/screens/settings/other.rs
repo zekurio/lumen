@@ -1,19 +1,22 @@
 //! Device preferences apply to the next playback. The account panes reuse
 //! the same session and profile gates as the window header.
 
-use crate::i18n::tr;
+use crate::i18n::{later, tr, trf};
 use crate::player::Preferences;
 use crate::ui::{
     icons,
     kit::{
         Button,
-        controls::{Kbd, Segmented, Switch},
+        controls::{Kbd, Segmented, Switch, kbd},
         overlay::{Entry, Item, Menu, menu},
     },
 };
 use rune::{Align, El, Side, Tx, col, row, text};
 
-use crate::app::{SettingsPane, State};
+use crate::app::{
+    SettingsPane, State,
+    keys::{Act, Place, SHORTCUTS, Shortcut},
+};
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 use crate::ui::kit::controls::SettingRow;
@@ -139,43 +142,35 @@ impl List {
         }
     }
 
-    /// The key of its menu, its name and a line of help.
-    pub(super) fn words(self) -> (&'static str, &'static str, &'static str) {
+    /// The key of its menu, its name, and what the name leaves open.
+    pub(super) fn words(self) -> (&'static str, &'static str, Option<&'static str>) {
         match self {
-            Self::Quality => (
-                "settings-quality",
-                tr("common.video_quality"),
-                tr("settings.quality_help"),
-            ),
+            Self::Quality => ("settings-quality", tr("common.video_quality"), None),
             Self::Audio => (
                 "settings-audio-language",
                 tr("settings.audio_language"),
-                tr("settings.audio_language_help"),
+                None,
             ),
             Self::Subtitles => (
                 "settings-sub-language",
                 tr("settings.subtitle_language"),
-                tr("settings.subtitle_language_help"),
+                None,
             ),
             Self::Font => (
                 "settings-sub-font",
                 tr("settings.font"),
-                tr("settings.font_help"),
+                Some(tr("settings.font_help")),
             ),
             Self::Color => (
                 "settings-sub-color",
                 tr("settings.text_colour"),
-                tr("settings.text_colour_help"),
+                Some(tr("settings.text_colour_help")),
             ),
-            Self::Edge => (
-                "settings-sub-edge",
-                tr("settings.text_contrast"),
-                tr("settings.text_contrast_help"),
-            ),
+            Self::Edge => ("settings-sub-edge", tr("settings.text_contrast"), None),
             Self::Output => (
                 "settings-output",
                 tr("settings.output"),
-                tr("settings.output_help"),
+                Some(tr("settings.output_help")),
             ),
         }
     }
@@ -245,7 +240,7 @@ fn toggle(
     t: &Theme,
     key: &str,
     label: &str,
-    hint: &str,
+    hint: Option<&str>,
     active: bool,
     change: fn(&mut Preferences),
 ) -> El {
@@ -346,73 +341,131 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
     )
 }
 
-fn shortcuts(s: &State, t: &Theme, mut body: El) -> El {
-    use crate::ui::kit::controls::kbd;
-    body = body.child(line(t, tr("shortcuts.controller").into()).mb(space::S4));
-    body = body.child(line(t, tr("shortcuts.help").into()).mb(space::S3));
-    for &(action, default) in crate::app::connection::SHORTCUTS {
-        let label = if s.screens.settings.binding == Some(default) {
-            tr("shortcuts.press").into()
+/// What `act` answers to that cannot be changed.
+fn always(act: Act) -> &'static [&'static str] {
+    match act {
+        Act::PlayPause => const { &[later("shortcuts.space")] },
+        Act::SkipBack => &["←"],
+        Act::SkipForward => &["→"],
+        Act::VolumeUp => &["↑"],
+        Act::VolumeDown => &["↓"],
+        Act::Fullscreen => kbd::FULLSCREEN_SHORTCUTS,
+        _ => &[],
+    }
+}
+
+/// The element key of the button that changes a shortcut.
+fn shortcut_key(shortcut: &Shortcut) -> String {
+    format!("shortcut-{}", shortcut.id)
+}
+
+/// A shortcut with the key it has. Press that for another one.
+fn shortcut_row(s: &State, t: &Theme, shortcut: &'static Shortcut) -> El {
+    let act = shortcut.act;
+    let page = &s.screens.settings;
+    let recording = page.recording == Some(act);
+    let keys = s.connection.keys_label(act);
+    let label = match &keys {
+        _ if recording => tr("shortcuts.press"),
+        Some(keys) => keys,
+        None => tr("shortcuts.set"),
+    };
+    let button = Button::new(label)
+        .build(t)
+        .key(shortcut_key(shortcut))
+        .min_w(KEY)
+        .label(trf!(
+            "shortcuts.change",
+            name = shortcut.name(),
+            keys = label
+        ))
+        .on_press(move |s: &mut State| {
+            let page = &mut s.screens.settings;
+            page.recording = (page.recording != Some(act)).then_some(act);
+            page.refused = false;
+        })
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            let page = &mut s.screens.settings;
+            if !on && page.recording == Some(act) {
+                page.recording = None;
+            }
+        });
+    let beside = if recording {
+        let (words, ink) = if page.refused {
+            (tr("shortcuts.refused"), t.danger)
         } else {
-            s.connection.binding(default).to_uppercase()
+            (tr("shortcuts.recording"), t.fg_2)
         };
-        body = body.child(
-            SettingRow::new(tr(action))
-                .label_width(None)
-                .end(true)
-                .build(
-                    t,
-                    Button::new(&label)
-                        .lg()
-                        .build(t)
-                        .key(format!("shortcut-{default}"))
-                        .on_press(move |s: &mut State| s.screens.settings.binding = Some(default)),
-                ),
-        );
-    }
-    body = body
-        .child(
-            row().child(
-                Button::new(tr("shortcuts.restore"))
-                    .quiet()
-                    .build(t)
-                    .key("shortcuts-reset")
-                    .on_press(|s: &mut State| {
-                        s.screens.settings.binding = None;
-                        s.connection.shortcuts.clear();
-                        s.connection.save();
-                    }),
-            ),
+        row().child(
+            text(words)
+                .font(font::BODY)
+                .color(ink)
+                .wrap()
+                .align(Align::End)
+                .role("status"),
         )
-        .child(title(t, tr("shortcuts.other")).mt(space::S5));
-    for (i, (action, keys)) in [
-        (tr("settings.tv"), "F9"),
-        (tr("header.sidebar"), "F2"),
-        (tr("shortcuts.keyboard"), "F8"),
-        (tr("common.search"), kbd::SEARCH_SHORTCUT),
-        (tr("common.go_back"), kbd::BACK_SHORTCUT),
-        (tr("shortcuts.open_item"), "Enter"),
-        (tr("shortcuts.play_title"), "P"),
-        (tr("shortcuts.play_pause"), "Space"),
-        (tr("shortcuts.skip"), "← / →"),
-        (tr("common.volume"), "↑ / ↓"),
-        (
-            tr("common.fullscreen"),
-            kbd::FULLSCREEN_SHORTCUT.trim_start_matches("F / "),
-        ),
-        (tr("shortcuts.episodes"), "Shift P / Shift N"),
-        (tr("shortcuts.speed"), "< / >"),
-        (tr("shortcuts.tenth"), "0 – 9"),
-        (tr("shortcuts.close"), "Esc"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let setting = SettingRow::new(action).label_width(None).end(true);
-        let setting = if i == 0 { setting.first() } else { setting };
-        body = body.child(setting.build(t, Kbd::new(keys).build(t)));
-    }
-    body
+    } else {
+        caps(t, always(act))
+    };
+    key_row(
+        t,
+        shortcut.name(),
+        beside.shrink().min_w(0.).child(button.shrink_by(0.)),
+    )
+}
+
+/// How wide a button with a key is at least, so that they stand in a column.
+const KEY: f32 = 88.;
+
+/// Key caps. What is printed on a key is the same in every language, so it has no text key and
+/// `tr` leaves it.
+fn caps(t: &Theme, keys: &[&'static str]) -> El {
+    row()
+        .gap(space::S2)
+        .items_center()
+        .children(keys.iter().map(|keys| Kbd::new(tr(keys)).build(t)))
+}
+
+fn key_row(t: &Theme, name: &str, keys: El) -> El {
+    SettingRow::new(name)
+        .label_width(None)
+        .end(true)
+        .compact()
+        .build(t, keys.gap(space::S3).items_center())
+}
+
+fn shortcuts(s: &State, t: &Theme, body: El) -> El {
+    let rows = |of: &[Act]| -> Vec<El> {
+        let rows = SHORTCUTS.iter().filter(|k| of.contains(&k.act));
+        rows.map(|k| shortcut_row(s, t, k)).collect()
+    };
+    let watching: Vec<Act> = SHORTCUTS
+        .iter()
+        .filter(|k| k.place == Place::Watching)
+        .map(|k| k.act)
+        .collect();
+    let restore = Button::new(tr("shortcuts.restore"))
+        .build(t)
+        .key("shortcuts-reset")
+        .on_press(|s: &mut State| {
+            s.screens.settings.recording = None;
+            s.connection.shortcuts.clear();
+            s.connection.save();
+        });
+    body.child(title(t, tr("shortcuts.watching")))
+        .children(rows(&watching))
+        .child(key_row(t, tr("shortcuts.tenth"), caps(t, &["0 – 9"])))
+        .child(title(t, tr("shortcuts.everywhere")).mt(space::S6))
+        .children(rows(&[Act::Search, Act::PlayTitle]))
+        .child(key_row(t, tr("shortcuts.open_item"), caps(t, &["Enter"])))
+        .child(key_row(
+            t,
+            tr("shortcuts.close"),
+            caps(t, kbd::BACK_SHORTCUTS),
+        ))
+        .child(title(t, tr("settings.tv")).mt(space::S6))
+        .children(rows(&[Act::TvMode, Act::Sidebar, Act::Keyboard]))
+        .child(row().mt(space::S6).child(restore))
 }
 
 pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El>) -> El {
@@ -429,7 +482,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 t,
                 "settings-autoplay",
                 tr("settings.autoplay"),
-                tr("settings.autoplay_help"),
+                None,
                 prefs.next_episode,
                 |p| p.next_episode = !p.next_episode,
             ))
@@ -437,7 +490,7 @@ pub(super) fn pane(s: &State, t: &Theme, pane: SettingsPane, layers: &mut Vec<El
                 t,
                 "settings-skip",
                 tr("settings.skip_intros"),
-                tr("settings.skip_intros_help"),
+                Some(tr("settings.skip_intros_help")),
                 prefs.skip_intro,
                 |p| p.skip_intro = !p.skip_intro,
             )),

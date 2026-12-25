@@ -9,7 +9,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-use super::{Route, State};
+use super::{Route, State, keys};
 
 pub struct Controller {
     input: mpsc::Receiver<Button>,
@@ -185,23 +185,23 @@ pub(crate) fn key(button: Button, typing: bool, playing: bool, editing: bool) ->
         DPadDown => Key::Down,
         DPadLeft => Key::Left,
         DPadRight => Key::Right,
-        South if editing && !typing => Key::Function(8),
+        South if editing && !typing => keys::PAD_KEYBOARD,
         South => Key::Enter,
         East => Key::Escape,
         West if editing => Key::Backspace,
         West if playing => Key::Media(MediaKey::PlayPause),
         West => Key::ContextMenu,
-        North if typing => Key::Function(8),
+        North if typing => keys::PAD_KEYBOARD,
         // Enter would press the key under the remote.
         North | Start if editing => {
             mods.ctrl = true;
             mods.cmd = true;
             Key::Enter
         }
-        North if playing => Key::Function(7),
-        North => Key::Command('k'),
+        North if playing => keys::PAD_SUBTITLES,
+        North => keys::PAD_SEARCH,
         Start if playing => Key::Media(MediaKey::PlayPause),
-        Start => Key::Function(2),
+        Start => keys::PAD_SIDEBAR,
         Select => Key::Function(11),
         LeftTrigger | RightTrigger if playing && !editing => Key::Media(if button == LeftTrigger {
             MediaKey::Rewind
@@ -229,7 +229,7 @@ mod tests {
         let mut rt = rune::Runtime::new(s, crate::ui::view, crate::SIZE, rune::Env::default());
         rt.configure(rune::runtime::api::RuntimeConfig {
             on_focus: Some(on_focus),
-            on_key_capture: Some(crate::ui::tv::keyboard::capture),
+            on_key_capture: Some(super::super::on_key_capture),
             ..Default::default()
         });
         rt.on_key = Some(super::super::on_key);

@@ -331,9 +331,7 @@ pub fn see_all_tile(t: &Theme, w: f32, h: f32) -> El {
 
 /// "See all": quiet text that you press, so it is round under the pointer.
 fn see_all(t: &Theme) -> El {
-    let style = rune::TextStyle::new(13.0, 500.0)
-        .family(font::TEXT)
-        .lh(13.0);
+    let style = font::LABEL_S;
     let el = row()
         .h(size::CONTROL_SM)
         .px(10.0)

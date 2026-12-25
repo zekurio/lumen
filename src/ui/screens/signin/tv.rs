@@ -11,7 +11,7 @@ use crate::i18n::{tr, trf};
 use crate::model::Profile;
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{motion, radius, space},
 };
 use crate::ui::kit::controls::TextField;
 use crate::ui::kit::{self, Button, brand, tv as remote};
@@ -21,7 +21,7 @@ use crate::ui::{font, icons};
 
 const COLUMN: f32 = 520.;
 /// Steps that type stay above the on-screen keyboard.
-const TOP: f32 = 72.;
+const TOP: f32 = 84.;
 const FACE: f32 = 112.;
 const PAD_W: f32 = 96.;
 const PAD_H: f32 = 48.;
@@ -29,6 +29,13 @@ const PAD_H: f32 = 48.;
 pub(super) const PAD: &str = "signin-key-5";
 /// More dots than this say nothing new.
 const DOTS: usize = 16;
+/// The words beside the QR code. Everything in them starts at the same left edge.
+const WORDS: f32 = 384.;
+/// Large enough to scan from a sofa.
+const QR: f32 = 320.;
+/// How tall the address, the code and the status are, so that nothing moves when they arrive.
+const INVITATION: f32 = 236.;
+const LOGO: f32 = 26.;
 
 pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
@@ -37,6 +44,7 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         || s.client
             .as_ref()
             .is_some_and(crate::backend::Client::signed_in);
+    let logo = || brand::lockup(t, LOGO).key("wordmark");
     let (types, step) = match (&s.server, &page.locked) {
         (None, _) => (true, address(s, t, cx)),
         (_, Some(person)) => (page.letters, pin(s, t, cx, person)),
@@ -48,6 +56,13 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
     let step = match &s.engine {
         Ok(_) => step,
         Err(why) => step.child(note(t, &trf!("start.no_player", why)).mt(space::S5)),
+    };
+    // The code has the logo over its words. A form has it over its left edge, and what stands in
+    // the middle has it there. No step has it in the corner, where macOS puts the window's buttons.
+    let logo = match &s.server {
+        Some(_) if !types && !account => None,
+        _ if types => Some(row().w(COLUMN).child(logo())),
+        _ => Some(logo()),
     };
     let mut stage = col()
         .key("signin-panel")
@@ -73,15 +88,17 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         .child(
             el().absolute(0., 0.)
                 .size(w, h)
-                .fill(t.bg.alpha(0.6))
+                .fill(t.bg.alpha(0.82))
                 .inert()
                 .a11y_hidden(),
         )
-        .child(
-            brand::lockup(t, 26.)
-                .key("wordmark")
-                .absolute(size::MARGIN_TV, remote::TOP),
-        )
+        .children(logo.map(|logo| {
+            row()
+                .absolute(0., remote::TOP)
+                .w(w)
+                .justify_center()
+                .child(logo)
+        }))
         .child(stage);
     shell::page(
         s,
@@ -106,10 +123,7 @@ fn title(t: &Theme, words: &str) -> El {
 
 fn words(t: &Theme, words: &str) -> El {
     text(words.to_owned())
-        .font(rune::TextStyle {
-            weight: 400.,
-            ..font::SETTING
-        })
+        .font(font::quiet(font::SETTING))
         .color(t.fg_2)
         .wrap()
 }
@@ -154,7 +168,10 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .key("signin-address-form")
         .w(COLUMN)
         .gap(space::S4)
-        .child(title(t, tr("start.title")))
+        .child(title(
+            t,
+            &trf!("start.title", backend = s.connection.backend.name()),
+        ))
         .child(crate::ui::screens::start::address_field(page).build(t))
         .on_mount(|s: &mut State, tx: &mut Tx| {
             if !s.screens.signin.busy {
@@ -167,18 +184,12 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .on_press(cancel_connect),
         );
     }
-    form = form.child(match error {
-        Some(error) => note(t, error),
-        None => words(
-            t,
-            &trf!("start.help", backend = s.connection.backend.name()),
-        ),
-    });
+    form = form.children(error.map(|error| note(t, error)));
     form.child(
         row()
             .gap(remote::BUTTONS)
             // Clear of the on-screen keyboard, which would cut the buttons in half.
-            .mt(space::S5)
+            .mt(space::S7)
             .child(
                 Button::new(tr("start.connect"))
                     .primary()
@@ -205,23 +216,21 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 
 fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
     let page = &s.screens.signin;
-    let step = col()
-        .key("signin-device-form")
-        .items_center()
-        .max_w(720.)
-        .gap(space::S3)
-        .child(title(t, &trf!("signin.title", server = server.name)))
-        .on_mount(|s: &mut State, tx: &mut Tx| {
-            // What went wrong before, such as with the keyring, still has to be read.
-            let problem = s.screens.signin.problem.take();
-            start_pairing(s, tx);
-            s.screens.signin.problem = problem;
-        });
-    let step = match &s.session {
-        Session::Pairing(pairing) => step.child(invitation(s, t, cx, pairing, server.host())),
-        _ if page.busy => step.child(waiting(t, cx, tr("signin.getting_code")).py(space::S6)),
-        _ => step
-            .children(page.problem.as_deref().map(|p| note(t, p).py(space::S4)))
+    let pairing = match &s.session {
+        Session::Pairing(pairing) => Some(pairing),
+        _ => None,
+    };
+    let middle = match pairing {
+        Some(pairing) => invitation(s, t, cx, pairing, server.host()).min_h(INVITATION),
+        None if page.busy => {
+            col()
+                .min_h(INVITATION)
+                .child(waiting(t, cx, tr("signin.getting_code")))
+        }
+        None => col()
+            .items_start()
+            .gap(space::S5)
+            .children(page.problem.as_deref().map(|p| note(t, p)))
             .child(
                 first(
                     Button::new(tr("signin.new_code")).primary().build(t),
@@ -242,65 +251,90 @@ fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
                 page.with_password = true;
             })
     });
-    step.child(
-        row()
-            .key("signin-ways")
-            .gap(remote::BUTTONS)
-            .mt(space::S4)
-            .children(password)
-            .child(
-                Button::new(tr("common.change_server"))
-                    .quiet()
-                    .build(t)
-                    .key("signin-change-server")
-                    .on_press(|s: &mut State| leave(s)),
-            )
-            .on_mount(|_: &mut State, tx: &mut Tx| tx.focus("signin-ways", true)),
-    )
+    let ways = row()
+        .key("signin-ways")
+        .gap(remote::BUTTONS)
+        .children(password)
+        .child(
+            Button::new(tr("common.change_server"))
+                .quiet()
+                .build(t)
+                .key("signin-change-server")
+                .on_press(|s: &mut State| leave(s)),
+        )
+        .on_mount(|_: &mut State, tx: &mut Tx| tx.focus("signin-ways", true));
+    let words = col()
+        .w(WORDS)
+        .items_start()
+        .child(brand::lockup(t, LOGO).key("wordmark"))
+        .child(title(t, &trf!("signin.title", server = server.name)).mt(space::S5))
+        .child(middle.mt(space::S5))
+        .child(ways.mt(space::S5));
+    let qr = page.pending.as_ref().and_then(|p| p.qr.as_ref());
+    let picture = match qr.filter(|_| pairing.is_some()) {
+        Some(qr) => Some(kit::qr::view(t, qr, QR, tr("signin.qr_code")).key("signin-qr")),
+        // Keeps the place of the code that is on its way.
+        None => (pairing.is_none() && page.busy).then(|| {
+            el().size(QR, QR)
+                .radius(radius::R3)
+                .fill(t.surface_1)
+                .a11y_hidden()
+        }),
+    };
+    row()
+        .key("signin-device-form")
+        .items_center()
+        .gap(space::S8)
+        .child(words)
+        .children(picture)
+        .on_mount(|s: &mut State, tx: &mut Tx| {
+            // What went wrong before, such as with the keyring, still has to be read.
+            let problem = s.screens.signin.problem.take();
+            start_pairing(s, tx);
+            s.screens.signin.problem = problem;
+        })
 }
 
-/// Where to go with the phone, and what to enter there.
+/// Where to go with the phone, and what to enter there. Scanning the QR code does both.
 fn invitation(s: &State, t: &Theme, cx: &Cx<State>, pairing: &Pairing, host: &str) -> El {
     let page = &s.screens.signin;
-    let opened = page.pending.as_ref().is_some_and(|p| p.opened);
     let place = super::view::verification_address(&pairing.verification_uri, host);
+    let scans = page.pending.as_ref().is_some_and(|p| p.qr.is_some());
+    let digits = super::view::spaced(&pairing.user_code);
+    let digits = digits.split([' ', '-']).map(|part| {
+        text(part.to_owned())
+            .font(font::num(font::DISPLAY_XL))
+            .color(t.fg)
+    });
+    let open = if scans {
+        tr("signin.scan_or_open")
+    } else {
+        tr("signin.open_on")
+    };
     col()
         .key("signin-code")
-        .items_center()
-        .gap(space::S2)
-        .child(words(t, tr("signin.open_on")).mt(space::S2))
+        .items_start()
+        .child(words(t, open))
         .child(
             text(place.to_owned())
                 .key("signin-code-place")
                 .font(font::DISPLAY_S)
-                .color(t.accent_text),
+                .color(t.accent_text)
+                .mt(space::S1),
         )
-        .child(words(t, tr("signin.type_code")).mt(space::S2))
+        .child(words(t, tr("signin.type_code")).mt(space::S4))
         .child(
             row()
                 .key("signin-code-digits")
                 .label(pairing.user_code.clone())
                 .gap(space::S5)
-                .children(
-                    super::view::spaced(&pairing.user_code)
-                        .split([' ', '-'])
-                        .map(|part| {
-                            text(part.to_owned())
-                                .font(font::num(font::DISPLAY_XL))
-                                .color(t.fg)
-                        }),
-                ),
+                .mt(space::S2)
+                .children(digits),
         )
-        .children(page.problem.as_deref().map(|p| note(t, p)))
-        .child(waiting(
-            t,
-            cx,
-            if opened {
-                tr("signin.opened")
-            } else {
-                tr("signin.awaiting")
-            },
-        ))
+        .child(match page.problem.as_deref() {
+            Some(problem) => note(t, problem).mt(space::S3),
+            None => waiting(t, cx, tr("signin.waiting")).mt(space::S3),
+        })
 }
 
 fn label(t: &Theme, words: &'static str) -> El {
@@ -361,7 +395,8 @@ fn password(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .child(label(t, tr("signin.username")))
         .child(name.build(t))
         .children(missing(page.missing.name, tr("signin.username_missing")))
-        .child(label(t, tr("signin.password")).mt(space::S4))
+        // The next field starts below the on-screen keyboard's edge.
+        .child(label(t, tr("signin.password")).mt(space::S5))
         .child(secret.build(t))
         .children(missing(
             page.missing.password,
@@ -710,6 +745,7 @@ mod tests {
         let words = remote.words();
         assert!(words.contains("media.example.org/activate"), "{words}");
         assert!(words.contains("1234\n5678"), "{words}");
+        assert!(remote.shows("signin-qr"));
         assert!(!words.contains("exchange-secret"));
         assert_eq!(remote.focus(), "signin-use-password");
         remote.press(Key::Enter);

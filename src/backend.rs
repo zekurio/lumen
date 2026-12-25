@@ -8,7 +8,8 @@ pub use crate::artwork::{Artwork, Image};
 use crate::i18n::{tr, trf};
 pub use lumen_silo::{
     Candidate, Change, Client, DeviceLogin, DeviceStatus, Error, FAVOURITES, Grants, Inbox,
-    Previews, Rejection, Result, SearchResults, WATCHLIST, dashboard, party, playback, requests,
+    Languages, Previews, Rejection, Result, SearchResults, WATCHLIST, dashboard, party, playback,
+    requests,
 };
 use lumen_silo::{KeyringError, SignIn, requests::Quota};
 

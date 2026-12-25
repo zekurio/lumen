@@ -4,8 +4,8 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    Availability, Badge, Date, Id, Item, Kind, Library, LibraryQuery, MediaVersion, Profile,
-    Section, SortBy, SortOrder, TimeOfDay,
+    Availability, Badge, Date, Id, Item, Kind, Library, LibraryKind, LibraryQuery, MOVIES,
+    MediaVersion, Profile, SHOWS, Section, SortBy, SortOrder, Span, TimeOfDay,
 };
 
 /// Everything Lumen knows about one server for one profile. Owns the data and answers what a
@@ -13,6 +13,9 @@ use super::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     libraries: Vec<Library>,
+    /// Films and series across the libraries, and the parts of them each library holds. See
+    /// [`Span`].
+    spans: Vec<Library>,
     items: Vec<Item>,
     index: HashMap<Id, usize>,
     /// Secondary indices so lookups never scan the whole catalogue.
@@ -40,6 +43,51 @@ pub struct HomeSection<'a> {
     pub items: Vec<&'a Item>,
 }
 
+/// Whether a library of `kind` can hold what the list `list` shows.
+fn provides(kind: &LibraryKind, list: &str) -> bool {
+    match kind {
+        LibraryKind::Movies => list == MOVIES,
+        LibraryKind::Series => list == SHOWS,
+        LibraryKind::Mixed => true,
+        _ => false,
+    }
+}
+
+/// The lists that span `libraries`. One that a single library fills has no parts.
+fn spans(libraries: &[Library]) -> Vec<Library> {
+    let mut out = Vec::new();
+    for (list, name, kind) in [
+        (MOVIES, "Movies", LibraryKind::Movies),
+        (SHOWS, "Shows", LibraryKind::Series),
+    ] {
+        // The two personal lists are not libraries, though they look like some.
+        let from: Vec<&Library> = libraries
+            .iter()
+            .filter(|lib| !lib.id.starts_with("lumen:") && provides(&lib.kind, list))
+            .collect();
+        if from.is_empty() {
+            continue;
+        }
+        out.push(Library {
+            id: list.to_owned(),
+            name: name.to_owned(),
+            kind: kind.clone(),
+            sort_order: 0,
+            total_count: 0,
+        });
+        if from.len() > 1 {
+            out.extend(from.into_iter().map(|lib| Library {
+                id: Span::part(list, &lib.id),
+                name: lib.name.clone(),
+                kind: kind.clone(),
+                sort_order: lib.sort_order,
+                total_count: 0,
+            }));
+        }
+    }
+    out
+}
+
 impl Catalog {
     /// Builds a catalogue. Libraries are put in server order. Series and season roll-ups,
     /// `unplayed_count` and `watched_count`, are counted from the episodes when the catalogue
@@ -58,6 +106,7 @@ impl Catalog {
             .collect();
         let active_profile = profiles.iter().position(|p| p.is_primary).unwrap_or(0);
         let mut catalog = Catalog {
+            spans: spans(&libraries),
             libraries,
             items,
             index,
@@ -164,13 +213,15 @@ impl Catalog {
         sections: Vec<Section>,
         cards: Vec<Item>,
     ) {
-        for lib in &mut libraries {
+        libraries.sort_by_key(|l| l.sort_order);
+        let mut spans = spans(&libraries);
+        for lib in libraries.iter_mut().chain(&mut spans) {
             if let Some(old) = self.library(&lib.id) {
                 lib.total_count = old.total_count;
             }
         }
-        libraries.sort_by_key(|l| l.sort_order);
         self.libraries = libraries;
+        self.spans = spans;
         self.sections.clear();
         self.finish_home(sections, cards);
     }
@@ -208,7 +259,8 @@ impl Catalog {
             page.clear();
         }
         page.extend(ids);
-        if let Some(lib) = self.libraries.iter_mut().find(|l| l.id == library) {
+        let mut lists = self.libraries.iter_mut().chain(&mut self.spans);
+        if let Some(lib) = lists.find(|l| l.id == library) {
             lib.total_count = total.unwrap_or(lib.total_count).max(page.len() as u32);
         }
         self.bump();
@@ -237,6 +289,9 @@ impl Catalog {
                 item.series_id = item.series_id.or_else(|| old.series_id.clone());
                 item.series_title = item.series_title.or_else(|| old.series_title.clone());
                 item.tmdb_id = item.tmdb_id.or(old.tmdb_id);
+                item.original_language = item
+                    .original_language
+                    .or_else(|| old.original_language.clone());
                 if item.card_quality.is_empty() {
                     item.card_quality.clone_from(&old.card_quality);
                 }
@@ -275,6 +330,9 @@ impl Catalog {
                     old.play_content_id = item.play_content_id;
                 }
                 old.runtime_seconds = item.runtime_seconds.or(old.runtime_seconds);
+                old.original_language = item
+                    .original_language
+                    .or_else(|| old.original_language.take());
                 old.user = item.user;
             }
             if key_changed {
@@ -339,13 +397,48 @@ impl Catalog {
         }
     }
 
-    /// Every library, in the order the header lists them.
+    /// Every library, in the server's order.
     pub fn libraries(&self) -> &[Library] {
         &self.libraries
     }
 
     pub fn library(&self, id: &str) -> Option<&Library> {
-        self.libraries.iter().find(|l| l.id == id)
+        self.libraries
+            .iter()
+            .chain(&self.spans)
+            .find(|l| l.id == id)
+    }
+
+    /// The libraries that fill `list`, one of [`MOVIES`] and [`SHOWS`], when it has several.
+    /// Their ids are those of the parts.
+    pub fn parts(&self, list: &str) -> impl Iterator<Item = &Library> {
+        self.spans.iter().filter(move |lib| {
+            lib.id
+                .strip_prefix(list)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+
+    /// The top-level items of a library or of a list that spans some. `None` when nothing is
+    /// known about it.
+    fn members(&self, library_id: &str) -> Option<Vec<&Item>> {
+        if let Some(page) = self.pages.get(library_id) {
+            return Some(
+                page.iter()
+                    .filter_map(|id| self.item(id))
+                    .filter(|i| i.kind.is_top_level())
+                    .collect(),
+            );
+        }
+        let Some(span) = Span::parse(library_id) else {
+            let indices = self.top_level_by_library.get(library_id)?;
+            return Some(indices.iter().map(|&i| &self.items[i]).collect());
+        };
+        let held = |i: &&Item| {
+            i.kind == span.kind && span.library.is_none_or(|library| i.library_id == library)
+        };
+        let items = self.top_level.iter().map(|&i| &self.items[i]);
+        Some(items.filter(held).collect())
     }
 
     /// Every item, in no particular order.
@@ -640,34 +733,15 @@ impl Catalog {
 
     /// True when the library has at least one top-level item, without sorting.
     pub fn has_library_items(&self, library_id: &str) -> bool {
-        if let Some(page) = self.pages.get(library_id) {
-            page.iter()
-                .filter_map(|id| self.item(id))
-                .any(|i| i.kind.is_top_level())
-        } else {
-            self.top_level_by_library
-                .get(library_id)
-                .is_some_and(|indices| !indices.is_empty())
-        }
+        self.members(library_id)
+            .is_some_and(|items| !items.is_empty())
     }
 
     /// The top-level items of a library, filtered and sorted. Seasons and episodes never show
     /// in a grid.
     pub fn library_items(&self, library_id: &str, query: &LibraryQuery) -> Vec<&Item> {
-        let mut out: Vec<&Item> = if let Some(page) = self.pages.get(library_id) {
-            page.iter()
-                .filter_map(|id| self.item(id))
-                .filter(|i| i.kind.is_top_level() && query.filter.matches(i))
-                .collect()
-        } else if let Some(indices) = self.top_level_by_library.get(library_id) {
-            indices
-                .iter()
-                .map(|&i| &self.items[i])
-                .filter(|i| query.filter.matches(i))
-                .collect()
-        } else {
-            return Vec::new();
-        };
+        let mut out = self.members(library_id).unwrap_or_default();
+        out.retain(|i| query.filter.matches(i));
         let desc = query.order == SortOrder::Descending;
         // Missing values sort last in both directions.
         fn opt<T: PartialOrd>(a: Option<T>, b: Option<T>, desc: bool) -> Ordering {
@@ -711,21 +785,36 @@ impl Catalog {
 
     /// The genres in a library, for the Genre chip, sorted.
     pub fn genres(&self, library_id: &str) -> Vec<&str> {
-        let mut out: Vec<&str> = if let Some(page) = self.pages.get(library_id) {
-            page.iter()
-                .filter_map(|id| self.item(id))
-                .filter(|i| i.kind.is_top_level())
-                .flat_map(|i| i.genres.iter().map(String::as_str))
-                .collect()
-        } else if let Some(indices) = self.top_level_by_library.get(library_id) {
-            indices
-                .iter()
-                .map(|&i| &self.items[i])
-                .flat_map(|i| i.genres.iter().map(String::as_str))
-                .collect()
-        } else {
-            return Vec::new();
-        };
+        self.values(library_id, |i| i.genres.iter())
+    }
+
+    /// The age ratings in a library, the lowest age of a system first.
+    pub fn content_ratings(&self, library_id: &str) -> Vec<&str> {
+        let mut out = self.values(library_id, |i| i.content_rating.iter());
+        // "FSK 6" comes before "FSK 12".
+        out.sort_by_key(|rating| {
+            let digits = rating.find(|c: char| c.is_ascii_digit());
+            let (system, age) = rating.split_at(digits.unwrap_or(rating.len()));
+            let end = age.find(|c: char| !c.is_ascii_digit());
+            let (age, rest) = age.split_at(end.unwrap_or(age.len()));
+            (system, age.parse::<u32>().ok(), rest)
+        });
+        out
+    }
+
+    /// The codes of the languages a library's titles were made in.
+    pub fn original_languages(&self, library_id: &str) -> Vec<&str> {
+        self.values(library_id, |i| i.original_language.iter())
+    }
+
+    /// Everything `of` finds in the items of a library, each once.
+    fn values<'a, I: Iterator<Item = &'a String>>(
+        &'a self,
+        library_id: &str,
+        of: impl Fn(&'a Item) -> I,
+    ) -> Vec<&'a str> {
+        let items = self.members(library_id).unwrap_or_default();
+        let mut out: Vec<&str> = items.into_iter().flat_map(of).map(String::as_str).collect();
         out.sort_unstable();
         out.dedup();
         out
@@ -733,19 +822,11 @@ impl Catalog {
 
     /// The earliest and latest year in a library, for the Year chip.
     pub fn year_span(&self, library_id: &str) -> Option<(u16, u16)> {
-        let (lo, hi) = if let Some(page) = self.pages.get(library_id) {
-            page.iter()
-                .filter_map(|id| self.item(id))
-                .filter(|i| i.kind.is_top_level())
-                .filter_map(|i| i.year)
-                .fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)))
-        } else {
-            let indices = self.top_level_by_library.get(library_id)?;
-            indices
-                .iter()
-                .filter_map(|&i| self.items[i].year)
-                .fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)))
-        };
+        let (lo, hi) = self
+            .members(library_id)?
+            .into_iter()
+            .filter_map(|i| i.year)
+            .fold((u16::MAX, 0), |(lo, hi), y| (lo.min(y), hi.max(y)));
         (hi > 0).then_some((lo, hi))
     }
 

@@ -12,10 +12,7 @@ use crate::ui::kit::controls::TextField;
 use crate::ui::kit::{self, Button, brand, button::Size};
 use crate::ui::{font, icons};
 
-const LABEL: rune::TextStyle = rune::TextStyle {
-    weight: 550.0,
-    ..font::SMALL
-};
+const LABEL: rune::TextStyle = font::medium(font::SMALL);
 
 pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bool) -> El {
     let host = server.host();
@@ -113,13 +110,6 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
             .map(|name| trf!("signin.continue_with", provider = name))
             .unwrap_or_else(|| tr("signin.with_browser").into());
         return form
-            .child(
-                text(tr("signin.approve_help"))
-                    .font(font::BODY)
-                    .color(t.fg_2)
-                    .wrap()
-                    .mb(if short { space::S3 } else { space::S4 }),
-            )
             .child(
                 Button::new(if busy {
                     tr("signin.connecting")
@@ -534,13 +524,7 @@ fn code(t: &Theme, digits: &str, host: &str) -> El {
         .border(1.0, t.line)
         .child(
             text(spaced(digits))
-                .font(font::num(rune::TextStyle {
-                    size: 28.0,
-                    line_height: 28.0,
-                    weight: 750.0,
-                    tracking: 1.2,
-                    ..font::DISPLAY_S
-                }))
+                .font(font::code(font::DISPLAY_S))
                 .color(t.fg)
                 .key("signin-code-digits"),
         )

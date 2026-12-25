@@ -5,10 +5,11 @@
 
 use std::cell::RefCell;
 
-use rune::{AboutPanel, AppHandle, MenuError, MenuItem, Shortcut, Tx};
+use rune::{AboutPanel, AppHandle, ChordMod, MenuError, MenuItem, Shortcut, Tx};
 
-use crate::app::{Route, Session, SettingsPane, State};
+use crate::app::{Route, Session, SettingsPane, State, connection::Connection, keys::Act};
 use crate::i18n::tr;
+use crate::model::LibraryText;
 use crate::theme::Mode;
 use crate::ui::kit::player::{Action, SPEEDS};
 use crate::ui::screens::watch::{self, MenuInfo};
@@ -73,9 +74,11 @@ pub(crate) struct Snapshot {
     active_theme: String,
     themes: Vec<String>,
     active_place: Option<String>,
+    /// What the header leads to between Home and Requests.
     libraries: Vec<(String, String)>,
     /// The server takes requests from this profile.
     requests: bool,
+    search: Option<String>,
     profiles: Vec<(String, String, bool)>,
     playback: Option<MenuInfo>,
 }
@@ -96,6 +99,7 @@ impl Default for Snapshot {
             active_place: None,
             libraries: Vec::new(),
             requests: false,
+            search: search_keys(&Default::default()),
             profiles: Vec::new(),
             playback: None,
         }
@@ -113,13 +117,8 @@ impl Snapshot {
             _ => None,
         };
         let libraries = if signed_in {
-            s.catalog
-                .libraries()
-                .iter()
-                .map(|lib| {
-                    let name = non_empty(&lib.name, tr("common.library"));
-                    (lib.id.clone(), name)
-                })
+            shell::libraries(s)
+                .map(|lib| (lib.id.clone(), non_empty(lib.label(), tr("common.library"))))
                 .collect()
         } else {
             Vec::new()
@@ -153,6 +152,7 @@ impl Snapshot {
             active_place,
             libraries,
             requests: signed_in && s.requests.available(),
+            search: search_keys(&s.connection),
             profiles,
             playback: watch::menu_info(s),
         }
@@ -175,6 +175,15 @@ fn non_empty(value: &str, fallback: &str) -> String {
 
 fn shortcut(spec: &str) -> Shortcut {
     spec.parse().expect("valid static menu shortcut")
+}
+
+/// The keys for search, where a menu can show them. One that types is for the window alone.
+fn search_keys(connection: &Connection) -> Option<String> {
+    let keys = connection.keys(Act::Search)?;
+    let held = [ChordMod::Primary, ChordMod::Ctrl, ChordMod::Super];
+    held.into_iter()
+        .any(|m| keys.has(m))
+        .then(|| keys.to_string())
 }
 
 fn fullscreen_shortcut() -> Shortcut {
@@ -445,14 +454,14 @@ pub(crate) fn build_items(snap: &Snapshot) -> Vec<MenuItem<State>> {
         );
     }
     items.push(MenuItem::separator().menu(tr("menu.go")));
-    items.push(
-        MenuItem::new(tr("menu.search"), focus_search)
-            .id("go-search")
-            .menu(tr("menu.go"))
-            .key_equivalent(shortcut("mod+k"))
-            .keys_first()
-            .enabled(snap.signed_in),
-    );
+    let mut search = MenuItem::new(tr("menu.search"), focus_search)
+        .id("go-search")
+        .menu(tr("menu.go"))
+        .enabled(snap.signed_in);
+    if let Some(keys) = snap.search.as_ref().and_then(|keys| keys.parse().ok()) {
+        search = search.key_equivalent(keys).keys_first();
+    }
+    items.push(search);
 
     // Playback menu.
     let playing = snap.playback.as_ref();

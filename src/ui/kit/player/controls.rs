@@ -170,10 +170,7 @@ pub fn time_labels<S: 'static>(
     } else {
         format!(" / {}", format_time(p.duration))
     };
-    let style = font::num(rune::TextStyle {
-        line_height: 14.0,
-        ..font::STRONG
-    });
+    let style = font::num(font::strong(font::LABEL_M));
     let label = if c.remaining {
         tr("player.show_total")
     } else {
@@ -195,10 +192,7 @@ pub fn time_labels<S: 'static>(
         )
         .child(
             text(rest)
-                .font(rune::TextStyle {
-                    weight: 400.0,
-                    ..style
-                })
+                .font(font::quiet(style))
                 .color(t.on_ink_2)
                 .a11y_hidden(),
         );
@@ -209,11 +203,7 @@ pub fn time_labels<S: 'static>(
         el = el.child(
             text(trf!("time.ends_at", time = clock_time(clock + left)))
                 .key("ends")
-                .font(font::num(rune::TextStyle {
-                    size: 13.0,
-                    line_height: 13.0,
-                    ..font::BODY
-                }))
+                .font(font::num(font::quiet(font::LABEL_S)))
                 .color(t.on_ink_2),
         );
     }
@@ -291,6 +281,7 @@ fn slider<S: 'static>(t: &Theme, level: f32, active: bool, on: &OnAction<S>) -> 
             el().size(VOL_W, 4.0)
                 .absolute(INSET, (SIDE - 4.0) / 2.0)
                 .opacity(if active { 1. } else { 0.72 })
+                .animated_changes()
                 .opacity_motion(motion::SNAP)
                 .radius(radius::FULL)
                 .fill(t.on_ink.alpha(0.32))
@@ -307,6 +298,7 @@ fn slider<S: 'static>(t: &Theme, level: f32, active: bool, on: &OnAction<S>) -> 
                 .key("volume-thumb")
                 .absolute(x, (SIDE - VOL_KNOB) / 2.0)
                 .opacity(if active { 1. } else { 0. })
+                .animated_changes()
                 .opacity_motion(motion::SNAP)
                 .radius(radius::FULL)
                 .fill(t.on_ink)
@@ -353,10 +345,7 @@ pub fn cluster<S: 'static>(t: &Theme, p: &Playback, c: &Chrome, on: &OnAction<S>
             .help(tr("player.speed"))
             .child(
                 text(speed_label(p.speed))
-                    .font(font::num(rune::TextStyle {
-                        line_height: 14.0,
-                        ..font::STRONG
-                    }))
+                    .font(font::num(font::strong(font::LABEL_M)))
                     .color(t.on_ink)
                     .a11y_hidden(),
             ),

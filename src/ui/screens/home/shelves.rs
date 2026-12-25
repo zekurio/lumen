@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use rune::{Cx, El, Tx, VirtualFill, col, el, memo};
 
-use crate::app::{Route, State};
+use crate::app::State;
 use crate::i18n::tr;
 use crate::model::{HomeSection, Item, Kind, SectionType, format};
 use crate::theme::{Theme, tok::space};
@@ -257,8 +257,10 @@ fn shelf(
             shelf = shelf.above(|_, tx| tx.focus("home-hero-actions", true));
         }
         if let Some(lib) = section.section.library_id.clone() {
-            shelf =
-                shelf.see_all(move |s: &mut State, _: &mut Tx| s.go(Route::Library(lib.clone())));
+            shelf = shelf.see_all(move |s: &mut State, _: &mut Tx| {
+                let route = crate::ui::screens::library::route(s, &lib);
+                s.go(route);
+            });
         }
         shelf.build(head_theme)
     })
@@ -287,7 +289,7 @@ fn tile(s: &State, item: &Item, queue: bool, t: &Theme, (lane, i): (Lane, usize)
     };
     cards::build(
         tile.progress(item.progress()).mark(cards::mark(item)),
-        &s.catalog,
+        s,
         item,
         key,
         t,

@@ -177,6 +177,42 @@ impl LibraryKind {
     }
 }
 
+/// Every film the profile can see, whichever library holds it.
+pub const MOVIES: &str = "lumen:movies";
+/// Every series the profile can see, whichever library holds it.
+pub const SHOWS: &str = "lumen:shows";
+
+/// What the id of a list that spans libraries stands for: all of [`MOVIES`] or [`SHOWS`], or
+/// the part of it that one library holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span<'a> {
+    /// The only kind of item in the list.
+    pub kind: Kind,
+    pub library: Option<&'a str>,
+}
+
+impl<'a> Span<'a> {
+    /// `None` for a library of the server.
+    pub fn parse(id: &'a str) -> Option<Self> {
+        [(MOVIES, Kind::Movie), (SHOWS, Kind::Series)]
+            .into_iter()
+            .find_map(|(list, kind)| {
+                let rest = id.strip_prefix(list)?;
+                let library = match rest.strip_prefix('/') {
+                    Some(library) => Some(library),
+                    None if rest.is_empty() => None,
+                    None => return None,
+                };
+                Some(Span { kind, library })
+            })
+    }
+
+    /// The id of the part of `list` that `library` holds.
+    pub fn part(list: &str, library: &str) -> Id {
+        format!("{list}/{library}")
+    }
+}
+
 /// One library, as `GET /api/v2/libraries` lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Library {
@@ -387,6 +423,8 @@ pub struct Item {
     pub runtime_seconds: Option<u32>,
     /// Such as "FSK 12".
     pub content_rating: Option<String>,
+    /// The language it was made in, normally an ISO 639-1 code.
+    pub original_language: Option<String>,
     pub genres: Vec<String>,
     /// The synopsis.
     pub overview: Option<String>,
@@ -444,6 +482,7 @@ impl Item {
             added_at: Date::new(2000, 1, 1),
             runtime_seconds: None,
             content_rating: None,
+            original_language: None,
             genres: Vec::new(),
             overview: None,
             original_title: None,
@@ -753,11 +792,47 @@ pub struct Filter {
     pub text: Option<String>,
     /// Only what the profile marked as a favourite.
     pub favourite: bool,
+    /// An inclusive range of scores in tenths, so 65 is 6.5. Items with no score drop out.
+    pub score: Option<(u8, u8)>,
+    pub content_rating: Option<String>,
+    /// The codes of one language, with commas between them.
+    pub original_language: Option<String>,
+    /// A language some audio track has, as the server's tags for it with commas between them.
+    /// Only the server knows which titles these are, so it picks the list and not
+    /// [`Filter::matches`]. See [`Filter::list`].
+    pub audio: Option<String>,
+    /// The same for the subtitles.
+    pub subtitles: Option<String>,
 }
 
 impl Filter {
     pub fn is_empty(&self) -> bool {
         *self == Filter::default()
+    }
+
+    /// The id of the part of `list` that has the audio and the subtitles asked for.
+    pub fn list(&self, list: &str) -> Id {
+        let tracks = [("audio", &self.audio), ("subtitles", &self.subtitles)];
+        let mut out = list.to_owned();
+        for (name, language) in tracks {
+            if let Some(language) = language {
+                out.push(if out.contains('?') { '&' } else { '?' });
+                out.push_str(&format!("{name}={language}"));
+            }
+        }
+        out
+    }
+
+    /// Takes the id of such a part apart: the whole list, the audio and the subtitles.
+    pub fn split_list(id: &str) -> (&str, Option<&str>, Option<&str>) {
+        let (list, tracks) = id.split_once('?').unwrap_or((id, ""));
+        let language = |name| {
+            tracks
+                .split('&')
+                .filter_map(|part| part.split_once('='))
+                .find_map(|(key, value)| (key == name).then_some(value))
+        };
+        (list, language("audio"), language("subtitles"))
     }
 
     pub fn matches(&self, item: &Item) -> bool {
@@ -774,6 +849,22 @@ impl Filter {
             && !item.genres.iter().any(|g| g.eq_ignore_ascii_case(genre))
         {
             return false;
+        }
+        // The page shows a score with one decimal, so that is what counts.
+        if let Some((from, to)) = self.score {
+            match item.rating() {
+                Some(score) if (from..=to).contains(&((score * 10.).round() as u8)) => {}
+                _ => return false,
+            }
+        }
+        if self.content_rating.is_some() && self.content_rating != item.content_rating {
+            return false;
+        }
+        if let Some(codes) = &self.original_language {
+            match &item.original_language {
+                Some(code) if codes.split(',').any(|c| c == code) => {}
+                _ => return false,
+            }
         }
         if let Some((from, to)) = self.years {
             match item.year {

@@ -10,9 +10,7 @@ use crate::theme::{
     Theme,
     tok::{motion, radius},
 };
-use crate::ui::kit;
-
-use super::ui;
+use crate::ui::{font, kit};
 
 type OnSelect = Rc<dyn Fn(&mut State, usize, &mut Tx)>;
 
@@ -73,7 +71,11 @@ impl<'a> SideNav<'a> {
                 )
                 .child(
                     text(*label)
-                        .font(ui(17., if on { 650.0 } else { 500.0 }))
+                        .font(if on {
+                            font::strong(font::LABEL_L)
+                        } else {
+                            font::LABEL_L
+                        })
                         .color(if on { t.fg } else { t.fg_2 })
                         .group_color(t.fg)
                         .a11y_hidden(),

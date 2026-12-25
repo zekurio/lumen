@@ -18,7 +18,7 @@ use crate::theme::{Theme, tok::space};
 use crate::ui::{
     font, icons,
     kit::{
-        Button,
+        Button, IconButton,
         controls::TextField,
         overlay::{self, Toast},
         tv::{self, Line},
@@ -395,10 +395,11 @@ pub(super) fn dialog(s: &State, t: &Theme, w: f32, h: f32) -> El {
                 .role("heading"),
         )
         .child(
-            Button::new(tr("common.close"))
-                .quiet()
+            IconButton::new(&icons::X, tr("common.close"))
                 .sm()
                 .build(t)
+                // Its icon ends where the content below ends.
+                .mr(-space::S2)
                 .key("subtitle-close")
                 .on_press(dismiss),
         );
