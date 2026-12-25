@@ -473,16 +473,31 @@ pub fn load_dir(dir: &Path) -> Loaded {
     loaded
 }
 
-/// What a look at the folder saw of one file. The link target's inode and change time catch
-/// what the rest cannot: files in the Nix store all carry the same modification time, and two
-/// palettes are often the same length.
+/// Files up to this size are fingerprinted by content so rewrites that keep the same length and
+/// timestamp (for instance inside one Windows clock tick) are still detected.
+const MAX_HASH_BYTES: u64 = 64 * 1024;
+
+/// What a look at the folder saw of one file. The content hash catches same-length rewrites within
+/// a single filesystem timestamp tick (such as on Windows), and on Unix the link target's inode
+/// and change time also cover larger files and Nix store symlinks.
 #[derive(Clone, Debug, PartialEq)]
 struct Stamp {
     path: PathBuf,
     modified: Option<SystemTime>,
     len: u64,
+    hash: Option<u64>,
     #[cfg(unix)]
     node: (u64, u64, i64, i64),
+}
+
+fn content_hash(path: &Path, len: u64) -> Option<u64> {
+    if len > MAX_HASH_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    }))
 }
 
 /// The files, and the language their problems are written in. Another one reads them again.
@@ -493,10 +508,13 @@ fn snapshot(dir: &Path) -> Snapshot {
         .into_iter()
         .filter_map(|path| {
             let meta = std::fs::metadata(&path).ok()?;
+            let len = meta.len();
+            let hash = content_hash(&path, len);
             Some(Stamp {
                 path,
                 modified: meta.modified().ok(),
-                len: meta.len(),
+                len,
+                hash,
                 #[cfg(unix)]
                 node: {
                     use std::os::unix::fs::MetadataExt;
@@ -1231,15 +1249,33 @@ depth = 0.150
         let dir = TempDir::new("torn");
         let path = dir.0.join("matugen.toml");
         std::fs::write(&path, "name = \"M\"\naccent = \"#112233\"").unwrap();
-        // The next palette is as long as this one. On Windows the clock behind a file's time moves
-        // on only every few milliseconds, so a test can write both in the same one.
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
-        drop(file);
         let mut scan = Watch::open(dir.0.clone()).0.scan.unwrap();
         std::fs::write(&path, "").unwrap();
         assert_eq!(scan.look(), Look::Settling);
         std::fs::write(&path, "name = \"M\"\naccent = \"#445566\"").unwrap();
+        let loaded = settle(&mut scan);
+        assert_eq!(loaded.problems, []);
+        assert_eq!(
+            loaded.themes[0].variants[0].seeds.accent,
+            Accent::Fixed(rune::hex("#445566").unwrap())
+        );
+    }
+
+    /// Rewriting a file in place with the same length and timestamp (as happens within one
+    /// Windows clock tick) is still noticed.
+    #[test]
+    fn watch_notices_a_same_length_rewrite_with_the_same_timestamp() {
+        let dir = TempDir::new("same-tick");
+        let path = dir.0.join("matugen.toml");
+        let pin_time = || {
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        };
+        std::fs::write(&path, "name = \"M\"\naccent = \"#112233\"").unwrap();
+        pin_time();
+        let mut scan = Watch::open(dir.0.clone()).0.scan.unwrap();
+        std::fs::write(&path, "name = \"M\"\naccent = \"#445566\"").unwrap();
+        pin_time();
         let loaded = settle(&mut scan);
         assert_eq!(loaded.problems, []);
         assert_eq!(

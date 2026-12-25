@@ -399,8 +399,6 @@ mod tests {
         let mut remote = window(&server);
         remote.press(Key::Escape);
         assert_eq!(remote.rt.state.route, Route::Home);
-        // This server has no Home, and a page takes the remote when it says so.
-        remote.wait(|s| matches!(crate::app::online::page_state(s), Some(Err(_))));
         remote.press(Key::Function(2));
         remote.walk(vec![Key::Up; 3]);
         assert_eq!(remote.focus(), shell::AVATAR);

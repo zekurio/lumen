@@ -192,6 +192,7 @@ impl Rail<'_> {
         }
         kit::overlay::menu::trigger(row, bar::PROFILE_MENU, s.menus.is(bar::PROFILE_MENU)).on_press(
             |s: &mut State| {
+                s.tv.choosing = true;
                 let entries = bar::profile_entries(s);
                 s.menus.toggle(bar::PROFILE_MENU, &entries);
             },
@@ -270,7 +271,9 @@ pub fn view(s: &State, t: &Theme, cx: &Cx<State>) -> El {
         .label(tr("header.sidebar"))
         .on_focus_within_change(|s: &mut State, on: bool, _: &mut Tx| {
             s.tv.rail = on;
-            s.tv.choosing = false;
+            if !on && !is_open(s) {
+                s.tv.choosing = false;
+            }
         })
         .on_key_preview(|s: &mut State, ev, tx| match ev.key {
             Key::Escape | Key::BrowserBack | Key::Right => {
