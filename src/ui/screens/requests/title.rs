@@ -288,16 +288,12 @@ fn facts(t: &Theme, subject: &Subject) -> El {
 fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
     let title = subject.card;
     let (media, id) = (title.media, title.tmdb_id);
-    let mut line = row()
-        .key("request-page-actions")
-        .gap(if t.tv { tv::BUTTONS } else { space::S3 })
-        .items_center()
-        .flex_wrap();
-    line = line.children(subject.primary.as_ref().map(|p| primary(t, p, media, id)));
+    let mut buttons: Vec<El> = Vec::new();
+    buttons.extend(subject.primary.as_ref().map(|p| primary(t, p, media, id)));
     if matches!(subject.primary, Some(Primary::RequestMore))
         && let Some(item) = title.library_id.clone()
     {
-        line = line.child(
+        buttons.push(
             Button::new(tr("requests.open_library"))
                 .lg()
                 .icon(&icons::PLAY_LINE)
@@ -309,7 +305,7 @@ fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
     }
     if requests::can_follow(s, media, id) {
         let on = title.request.following;
-        line = line.child(
+        buttons.push(
             Button::new(if on {
                 tr("requests.stop_notifying")
             } else {
@@ -324,7 +320,7 @@ fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
         );
     }
     if t.tv && !title.overview.is_empty() {
-        line = line.child(
+        buttons.push(
             Button::new(tr("detail.details"))
                 .lg()
                 .on_art(t.dark)
@@ -344,7 +340,7 @@ fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
         };
         if let Some((undo, label)) = undo {
             let request = own.id.clone();
-            line = line.child(
+            buttons.push(
                 Button::new(label)
                     .lg()
                     .quiet()
@@ -356,7 +352,19 @@ fn actions(s: &State, t: &Theme, subject: &Subject) -> El {
             );
         }
     }
-    crate::ui::tv::top(line)
+    let first = buttons.first().and_then(|b| b.key_ref()).map(str::to_owned);
+    let line = crate::ui::tv::top(
+        row()
+            .key("request-page-actions")
+            .gap(if t.tv { tv::BUTTONS } else { space::S3 })
+            .items_center()
+            .flex_wrap()
+            .children(buttons),
+    );
+    match first {
+        Some(first) if t.tv => crate::ui::tv::edge(line, first),
+        _ => line,
+    }
 }
 
 /// One element for every state, so that it keeps the focus while a request goes through.

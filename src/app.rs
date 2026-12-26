@@ -590,6 +590,11 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 
 /// Every key before anything that has the focus.
 pub fn on_key_capture(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.tv_mode() {
+        // A mouse that lies still lets go until it moves. Rune would keep what the remote reaches
+        // from lighting up while the page moves under the pointer.
+        tx.cancel_pointer();
+    }
     crate::ui::screens::settings::record(s, key, tx) || crate::ui::tv::keyboard::capture(s, key, tx)
 }
 
