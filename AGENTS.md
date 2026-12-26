@@ -122,7 +122,7 @@ Every text lives in a list per language: `assets/lang/en.toml` and `assets/lang/
 - A page that differs a lot from the desktop's has a module of its own, `tv.rs` or `television.rs`, next to it.
 - A text field brings its keyboard along. `TextField::action` names the last key, and `keyboard::arrive` opens the keyboard with the page.
 - Keep the focus on an element that stays. When a button’s meaning changes, change its words and keep its key. When it goes away, say where the focus goes.
-- Rune’s focus group keeps an arrow at its ends. Wrap a row with `tv::edge` so that Left leads to the sidebar, and give `Shelf` its tile’s `size` so that it follows the remote.
+- Rune’s focus group keeps an arrow at its ends, and outside one an arrow goes to whatever is drawn nearest, also in another row. Wrap a row with `tv::edge` so that Left leads to the sidebar, and give `Shelf` its tile’s `size` so that it follows the remote.
 - Rune only finds elements that are built. In a virtual grid, compute the target with `tile::step`, scroll to it and use `focus_when_shown`.
 - `tv::enter` decides where the remote starts on each page. Add a rule for a new route.
 - `ui::tv::testing::Remote` is a television without a screen. Press keys and check `focus()`, since a page can look right and still lose the remote.

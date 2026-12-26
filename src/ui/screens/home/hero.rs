@@ -253,7 +253,13 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
         .key("home-hero-actions")
         .gap(if t.tv { kit::tv::BUTTONS } else { space::S3 })
         .items_center();
-    if let Some(id) = c.play_id(item) {
+    let play = c.play_id(item);
+    let first = if play.is_some() {
+        "home-hero-play"
+    } else {
+        "home-hero-info"
+    };
+    if let Some(id) = play {
         let playable = c.playable(item).unwrap_or(item);
         let spoken = playable.play_label();
         // Keep the episode number in the accessible name. It is already
@@ -315,7 +321,12 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
                 s.menus.toggle(MORE_MENU, &entries);
             }),
     );
-    crate::ui::tv::top(buttons)
+    let buttons = crate::ui::tv::top(buttons);
+    if t.tv {
+        crate::ui::tv::edge(buttons, first.to_owned())
+    } else {
+        buttons
+    }
 }
 
 /// What the More menu offers for the hero's item.

@@ -111,9 +111,10 @@ fn remember(s: &mut State, key: &str) {
 }
 
 /// Lets Left leave a row whose first element is keyed `first`. Rune keeps an arrow that has
-/// reached the end of a focus group.
+/// reached the end of a focus group. From any other row it goes to whatever is drawn further
+/// left, such as a card of a shelf below that has moved on.
 pub fn edge(row: El, first: String) -> El {
-    row.on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+    row.chain_on_key(move |s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
         let leaves = ev.key == Key::Left
             && s.tv_mode()
             && s.session == Session::SignedIn
@@ -1118,6 +1119,65 @@ pub(crate) mod tests {
         press(&mut rt, Key::Left);
         assert!(rt.state.menus.menu.is_none());
         assert_eq!(focus(&rt), card);
+    }
+
+    /// A shelf that has moved on leaves a card further left than Play, and Rune would go there.
+    #[test]
+    fn left_from_play_opens_the_sidebar_over_a_shelf_that_moved() {
+        let mut rt = window(Route::Home);
+        press(&mut rt, Key::Down);
+        for _ in 0..4 {
+            press(&mut rt, Key::Right);
+        }
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Right);
+        assert_eq!(focus(&rt), "home-hero-info");
+        press(&mut rt, Key::Left);
+        assert_eq!(focus(&rt), "home-hero-play");
+        assert!(place(&rt, "home-shelf-0-2")[0] < place(&rt, "home-hero-play")[0]);
+        press(&mut rt, Key::Left);
+        assert_eq!(focus(&rt), "tv-search");
+        press(&mut rt, Key::Right);
+        assert_eq!(focus(&rt), "home-hero-play");
+    }
+
+    /// The colours in the square of the sidebar's row `key` that holds its icon.
+    fn icon_ink(rt: &Runtime<State>, key: &str) -> Vec<[f32; 4]> {
+        let [x, y, _, h] = place(rt, key).map(|v| v * 1920. / 1024.);
+        let inside = |r: [f32; 4]| r[0] >= x && r[0] < x + h && r[1] >= y && r[1] < y + h;
+        let mut inks: Vec<_> = rt
+            .core()
+            .instances
+            .iter()
+            .filter(|i| i.kind() == Some(rune::render::Kind::Glyph) && inside(i.rect))
+            .map(|i| i.fill)
+            .collect();
+        inks.dedup();
+        inks
+    }
+
+    /// The row turns light at once, so what is on it has to turn dark in the same frame. A mouse
+    /// that lies still must not hold that back while the page moves.
+    #[test]
+    fn a_row_and_its_words_light_up_together() {
+        for mouse in [None, Some((900., 300.))] {
+            let mut rt = window(Route::Home);
+            if let Some((x, y)) = mouse {
+                rt.pointer_move(x, y);
+                rt.frame(0.1);
+            }
+            for key in [Key::Down, Key::Up, Key::Left] {
+                rt.key(key.into());
+                rt.frame(0.02);
+            }
+            assert_eq!(focus(&rt), "tv-search");
+            let first = icon_ink(&rt, "tv-search");
+            for _ in 0..12 {
+                rt.frame(0.1);
+            }
+            assert_eq!(first.len(), 1);
+            assert_eq!(first, icon_ink(&rt, "tv-search"), "mouse: {mouse:?}");
+        }
     }
 
     #[test]

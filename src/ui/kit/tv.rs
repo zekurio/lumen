@@ -3,8 +3,8 @@
 //! page's opposite while the remote is on it, so nobody has to look for a thin ring.
 
 use rune::{
-    Color, Current, Edge, El, FocusGroupAxis, Icon, Key, KeyEvent, ScrollSpec, Transition, Tx, col,
-    el, icon, row, text,
+    Anim, Color, Current, Edge, El, FocusGroupAxis, Icon, Key, KeyEvent, ScrollSpec, Transition,
+    Tx, col, el, icon, row, text,
 };
 
 use crate::i18n::tr;
@@ -53,7 +53,8 @@ pub fn lit(el: El, t: &Theme) -> El {
         .focus_fill(t.fg)
         .press_fill(t.fg_2)
         .no_focus_ring()
-        .hover_motion(motion::SNAP, motion::SNAP)
+        // Focus fills the row at once, so what is on it may not take longer to turn.
+        .hover_motion(Anim::INSTANT, motion::SNAP)
 }
 
 /// The colour of something inside a [`lit`] row, at rest and while the row is lit.

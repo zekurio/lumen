@@ -196,7 +196,13 @@ fn buttons(s: &State, t: &Theme, target: &Target) -> El {
                 s.menus.show(actions::MORE_MENU, &entries);
             }),
     );
-    top(out).on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
+    // Play takes no focus when there is nothing to play.
+    let first = if s.catalog.play_id(item).is_some() {
+        "detail-play"
+    } else {
+        "detail-watchlist"
+    };
+    edge(top(out), first.to_owned()).chain_on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| {
         ev.key == Key::Down && down_from_actions(s, tx)
     })
 }
@@ -779,7 +785,7 @@ pub(super) fn person(s: &State, t: &Theme, width: f32, id: &str) -> El {
                 .key(READ_MORE)
                 .mt(space::S1)
                 .on_press(|s: &mut State| s.menus.show(BIOGRAPHY, &[]));
-            words = words.child(top(row().child(more)));
+            words = words.child(edge(top(row().child(more)), READ_MORE.to_owned()));
         }
     }
     let mut head = row()
@@ -1024,6 +1030,34 @@ mod tests {
         assert_eq!(focus(&rt), "detail-play");
         settle(&mut rt);
         assert_eq!(place(&rt, "detail-hero")[1], 0.);
+    }
+
+    /// The cast moves on under the buttons, and Left must not go down to it.
+    #[test]
+    fn left_from_the_first_button_opens_the_sidebar() {
+        let mut rt = open(0, Route::Detail("film".into()));
+        press(&mut rt, Key::Down);
+        while focus(&rt) != "detail-person-4" {
+            press(&mut rt, Key::Right);
+        }
+        press(&mut rt, Key::Up);
+        assert_eq!(focus(&rt), "detail-play");
+        walk(&mut rt, &[Key::Right, Key::Left]);
+        assert_eq!(focus(&rt), "detail-play");
+        press(&mut rt, Key::Left);
+        assert!(rt.state.tv.rail, "{}", focus(&rt));
+        // Nothing to play leaves the watchlist as the first.
+        let mut rt = open(0, Route::Detail("show".into()));
+        assert_eq!(focus(&rt), "detail-watchlist");
+        press(&mut rt, Key::Left);
+        assert!(rt.state.tv.rail, "{}", focus(&rt));
+        // The biography is beside a portrait or at the margin, above the titles.
+        let mut rt = open(0, Route::Person("p-0".into()));
+        walk(&mut rt, &[Key::Right, Key::Right, Key::Right, Key::Right]);
+        press(&mut rt, Key::Up);
+        assert_eq!(focus(&rt), READ_MORE);
+        press(&mut rt, Key::Left);
+        assert!(rt.state.tv.rail, "{}", focus(&rt));
     }
 
     #[test]

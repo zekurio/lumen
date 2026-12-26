@@ -300,7 +300,7 @@ pub fn page(s: &State, t: &Theme, cx: &mut Cx<State>, page: Page) -> El {
         Chrome::Bare => bar::bare(t, cx),
         _ if guest => bar::guest(t, cx),
         _ if tv => sidebar::view(s, t, cx),
-        _ => bar::header(s, t, cx, !solid),
+        _ => bar::header(s, t, cx, over),
     };
 
     let top_inset = cx.chrome_insets().top;
@@ -492,7 +492,52 @@ pub(crate) fn current_place(s: &State) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Pile;
+    use super::*;
+    use crate::theme::Mode;
+    use rune::{Env, Runtime};
+
+    /// The bar's ground fades in as the page scrolls. What is on it keeps its colours then, and
+    /// also on a page without a picture.
+    #[test]
+    fn nothing_on_the_header_changes_colour() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let mut s = State {
+                route: Route::Home,
+                session: Session::SignedIn,
+                catalog: crate::ui::tv::tests::catalogue(),
+                ..State::default()
+            };
+            s.appearance.mode = mode;
+            let mut rt = Runtime::new(s, crate::ui::view, (1280., 720.), Env::default());
+            let settle = |rt: &mut Runtime<State>| {
+                for _ in 0..12 {
+                    rt.frame(0.1);
+                }
+            };
+            settle(&mut rt);
+            let colours = |rt: &Runtime<State>| {
+                let of = |e: &rune::ElementInfo| (e.path.clone(), e.effective_fill, e.border_color);
+                let on_bar = |e: &&rune::ElementInfo| {
+                    let mut parts = e.path.split('/');
+                    parts.any(|p| matches!(p, "header-search-box" | bar::BELL))
+                };
+                let all = rt.elements();
+                all.iter()
+                    .filter(on_bar)
+                    .map(|e| (of(e), e.text_color))
+                    .collect::<Vec<_>>()
+            };
+            let top = colours(&rt);
+            assert!(top.len() > 4, "{top:?}");
+            rt.update(|_, tx| tx.scroll_to(SCROLL_KEY, 0., 600.));
+            settle(&mut rt);
+            assert!(rt.state.shell.scrolled);
+            assert_eq!(top, colours(&rt), "scrolled");
+            rt.update(|s, _| s.go(Route::Library("films".into())));
+            settle(&mut rt);
+            assert_eq!(top, colours(&rt), "without a picture");
+        }
+    }
 
     #[test]
     fn each_page_covers_the_one_before() {

@@ -50,8 +50,8 @@ const BUTTON: f32 = APART + DISC;
 /// the hairline, three 28s and two 2s.
 const WINDOW_BUTTONS: f32 = (10.0 - GAP) + 10.0 + 3.0 * size::CONTROL_SM + 2.0 * 2.0;
 
-/// The bar's colours: the theme's on a solid bar, the fixed night roles on a clear one in a dark
-/// theme. A light theme's bar is dark on light either way, so nothing on it flips.
+/// The bar's colours: the fixed night roles in a dark theme and the theme's own in a light one.
+/// Both read on a picture and on the solid bar, so nothing on it flips as a page scrolls.
 #[derive(Clone, Copy)]
 pub(super) struct Look {
     pub clear: bool,
@@ -183,17 +183,18 @@ pub(super) fn right_width(s: &State, cx: &Cx<State>, search_field: bool) -> f32 
         + trailing_pad(cx)
 }
 
-/// The header for a solid or a clear bar.
-pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, clear: bool) -> El {
+/// The header for a page that starts under it, or `over_art`, with a picture behind it.
+pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, over_art: bool) -> El {
     let width = cx.window_width();
     let insets = cx.chrome_insets();
     let left_pad = leading_pad(width, insets);
     let right_pad = trailing_pad(cx);
     let top = insets.top;
-    let over_art = clear;
-    let clear = clear && t.dark;
+    let clear = t.dark;
     let mut look = Look::new(t, clear);
-    if over_art && !clear {
+    if !over_art {
+        look.current = t.accent_tint;
+    } else if !clear {
         // The wash over a dark picture is greyer than the page.
         look.quiet = t.fg_2;
         look.faint = t.fg_3;
