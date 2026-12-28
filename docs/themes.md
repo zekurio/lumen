@@ -11,7 +11,7 @@ In **Settings → Appearance**, choose a card to apply the theme to both modes. 
 
 The sun and moon mark your light and dark choices. You can pair variants from different cards, such as Tokyo Night’s **Day** and Catppuccin’s **Mocha**. Picking a variant leaves the mode unchanged. **System** follows the desktop and uses the matching palette. **Light** and **Dark** keep that mode until you switch it.
 
-The sliders edit only the variant shown under **Colours**. **Reset** restores the displayed theme. **New theme** saves a named copy of all variants in that theme. **Import** imports a TOML file into your themes folder. The copy button on any card puts that theme’s TOML on the clipboard without switching themes.
+The sliders edit only the variant shown under **Colours**. **Reset** restores the displayed theme. **New theme** copies all variants and lets you enter a new name, author, version and description. **Import** saves a TOML file in your themes folder. The copy button on any card puts that theme’s TOML, including its metadata, on the clipboard without switching themes.
 
 ## Built-in themes
 
@@ -54,10 +54,17 @@ Click **Open themes folder** in **Settings → Appearance** and put a `.toml` fi
 | macOS | `~/Library/Application Support/dev.zekurio.Lumen/themes` |
 | Windows | `%APPDATA%\lumen\themes` |
 
-The file name does not matter, but it must end in `.toml` and not start with a dot. Lumen identifies a theme by its `name`, which must differ from the built-in themes and from your other files. Save the file and its card appears in **Settings → Appearance**. Click the card to use it.
+Keep as many themes as you like in this folder, one per `.toml` file. For example, `heide.toml` and `matugen.toml` appear as separate cards in **Settings → Appearance**. Lumen skips files whose names start with a dot.
+
+The required `name` identifies the theme. Choose a name distinct from your other themes, the built-in presets and `My theme`. You can rename the file without changing your selection.
+
+The optional `author`, `version` and `description` appear on the card and in the TV theme picker. Write each as a non-empty quoted string, including the version. Put them above the first `[[variants]]` so they apply to the whole theme.
 
 ```toml
 name = "Heide"
+author = "Mira"
+version = "1.0.0"
+description = "Heather purple on warm greys."
 
 [[variants]]
 name = "Morning"
@@ -77,7 +84,7 @@ danger = "#ff8a70"
 
 Give each variant a unique name and a mode. You can include several variants for the same mode. Lumen chooses the first matching variant until you pick another. Put role overrides directly after the variant they belong to. In this example, only Evening changes the danger colour.
 
-Older files with the colours directly under the theme name still work. If the file omits `mode`, Lumen creates separate light and dark variants from the same colours. The following keys describe the original single-palette format.
+Older files with the colours directly under the theme name accept the same optional metadata. If the file omits `mode`, Lumen creates separate light and dark variants from the same colours. The following keys describe the original single-palette format.
 
 | Key | Allowed values | Default |
 | --- | --- | --- |
@@ -163,4 +170,4 @@ Other generators work the same way. Have them write a theme file with a fixed `n
 
 ## Troubleshooting
 
-If Lumen cannot use a theme file, **Settings → Appearance** lists the file name and the reason. Common reasons are an unknown key, a value out of range and a `name` another theme already has. The list updates when you save the file.
+If Lumen cannot use a theme file, **Settings → Appearance** lists the file name and the reason. The other files still load. If two files use the same theme name, Lumen keeps the first in file name order. Change the `name` in the other file to give it its own card. The list updates when you save the file.

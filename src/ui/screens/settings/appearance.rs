@@ -8,6 +8,7 @@ use crate::i18n::{decimal, later, tr, trf};
 use crate::theme::file as themefile;
 use crate::theme::{
     self, Accent, DEPTH_MAX, Lch, Mode, NeutralHue, Seeds, TINT_MAX, Theme, ThemeDef,
+    ThemeMetadata,
     tok::{radius, space},
 };
 use crate::ui::font;
@@ -435,13 +436,33 @@ fn install(s: &mut State, tx: &mut Tx, source: Source) {
     );
 }
 
+#[derive(Default)]
+pub(super) struct ThemeDraft {
+    name: TextEdit,
+    author: TextEdit,
+    version: TextEdit,
+    description: TextEdit,
+}
+
 fn create(s: &mut State, tx: &mut Tx) {
-    let name = s.screens.settings.theme_name.text.trim();
+    let draft = &s.screens.settings.theme_draft;
+    let name = draft.name.text.trim();
     if name.is_empty() {
         return;
     }
-    let mut def = s.active_choice().theme.clone();
-    def.name = name.to_owned();
+    let optional = |field: &TextEdit| {
+        let text = field.text.trim();
+        (!text.is_empty()).then(|| text.to_owned())
+    };
+    let def = ThemeDef {
+        name: name.to_owned(),
+        metadata: ThemeMetadata {
+            author: optional(&draft.author),
+            version: optional(&draft.version),
+            description: optional(&draft.description),
+        },
+        variants: s.active_choice().theme.variants.clone(),
+    };
     install(s, tx, Source::Current(def));
 }
 
@@ -457,6 +478,79 @@ fn add(_: &mut State, tx: &mut Tx) {
             ),
         },
     );
+}
+
+fn new_theme(screen: &super::Screen, t: &Theme) -> El {
+    let draft = &screen.theme_draft;
+    let field = |key, label, hint, edit, access| {
+        TextField::new(key, label, edit, access)
+            .placeholder(hint)
+            .on_submit(create)
+            .disabled(screen.saving)
+            .build(t)
+            .flex_basis(0.)
+            .grow(1.)
+            .min_w(0.)
+    };
+    let author = tr("appearance.new_author");
+    let version = tr("appearance.new_version");
+    let description = tr("appearance.new_description");
+    let names = row()
+        .w_full()
+        .gap(space::S2)
+        .child(field(
+            "settings-theme-name",
+            tr("appearance.new_name"),
+            tr("appearance.new_name_hint"),
+            &draft.name,
+            |s| &mut s.screens.settings.theme_draft.name,
+        ))
+        .child(field(
+            "settings-theme-author",
+            author,
+            author,
+            &draft.author,
+            |s| &mut s.screens.settings.theme_draft.author,
+        ))
+        .child(field(
+            "settings-theme-version",
+            version,
+            version,
+            &draft.version,
+            |s| &mut s.screens.settings.theme_draft.version,
+        ));
+    let details = row()
+        .w_full()
+        .gap(space::S2)
+        .items_center()
+        .child(field(
+            "settings-theme-description",
+            description,
+            description,
+            &draft.description,
+            |s| &mut s.screens.settings.theme_draft.description,
+        ))
+        .child(
+            Button::new(tr("common.cancel"))
+                .quiet()
+                .sm()
+                .build(t)
+                .on_press(|s: &mut State| s.screens.settings.creating = false),
+        )
+        .child(
+            Button::new(tr("appearance.save"))
+                .sm()
+                .disabled(screen.saving || draft.name.text.trim().is_empty())
+                .build(t)
+                .key("settings-theme-save")
+                .on_press(create),
+        );
+    col()
+        .w_full()
+        .mb(space::S3)
+        .gap(space::S2)
+        .child(names)
+        .child(details)
 }
 
 fn themes(s: &State, t: &Theme, width: f32) -> El {
@@ -480,7 +574,7 @@ fn themes(s: &State, t: &Theme, width: f32) -> El {
                 .key("settings-theme-create")
                 .help(tr("appearance.create_help"))
                 .on_press(|s: &mut State, tx: &mut Tx| {
-                    s.screens.settings.theme_name = TextEdit::new("");
+                    s.screens.settings.theme_draft = ThemeDraft::default();
                     s.screens.settings.creating = true;
                     tx.focus("settings-theme-name-input", false);
                 }),
@@ -514,41 +608,7 @@ fn themes(s: &State, t: &Theme, width: f32) -> El {
 
     let mut body = col().w_full().child(head);
     if screen.creating {
-        body = body.child(
-            row()
-                .w_full()
-                .mb(space::S3)
-                .gap(space::S2)
-                .items_center()
-                .child(
-                    TextField::new(
-                        "settings-theme-name",
-                        tr("appearance.new_name"),
-                        &screen.theme_name,
-                        |s| &mut s.screens.settings.theme_name,
-                    )
-                    .placeholder(tr("appearance.new_name_hint"))
-                    .on_submit(create)
-                    .build(t)
-                    .grow(1.)
-                    .min_w(0.),
-                )
-                .child(
-                    Button::new(tr("common.cancel"))
-                        .quiet()
-                        .sm()
-                        .build(t)
-                        .on_press(|s: &mut State| s.screens.settings.creating = false),
-                )
-                .child(
-                    Button::new(tr("appearance.save"))
-                        .sm()
-                        .disabled(screen.saving || screen.theme_name.text.trim().is_empty())
-                        .build(t)
-                        .key("settings-theme-save")
-                        .on_press(create),
-                ),
-        );
+        body = body.child(new_theme(screen, t));
     }
     let entries = cards(s);
     let columns = ((width / 245.).floor() as usize).clamp(2, 4);
@@ -592,11 +652,31 @@ fn cards(s: &State) -> Vec<(&ThemeDef, Option<&ThemeChoice>)> {
     entries
 }
 
+fn theme_details(metadata: &ThemeMetadata) -> Vec<String> {
+    let credit = metadata
+        .author
+        .as_ref()
+        .map(|author| trf!("appearance.by", author));
+    let version = metadata
+        .version
+        .as_ref()
+        .map(|version| trf!("appearance.version", version));
+    let byline = match (credit, version) {
+        (Some(author), Some(version)) => Some(format!("{author} · {version}")),
+        (author, version) => author.or(version),
+    };
+    byline
+        .into_iter()
+        .chain(metadata.description.clone())
+        .collect()
+}
+
 /// One palette a television offers.
 pub(super) struct Palette {
     card: String,
     variant: usize,
     pub name: String,
+    pub detail: Option<String>,
     pub preview: Theme,
     pub on: bool,
 }
@@ -607,6 +687,8 @@ pub(super) fn palettes(s: &State) -> Vec<Palette> {
     let mut out = Vec::new();
     for (def, choice) in cards(s) {
         let card = choice.map_or(def.name.as_str(), ThemeChoice::card);
+        let details = theme_details(&def.metadata);
+        let detail = (!details.is_empty()).then(|| details.join(" · "));
         let mut variants: Vec<_> = (0..def.variants.len())
             .filter(|&i| def.variants[i].dark() == dark)
             .collect();
@@ -618,6 +700,7 @@ pub(super) fn palettes(s: &State) -> Vec<Palette> {
             let variant = &def.variants[index];
             out.push(Palette {
                 card: card.to_owned(),
+                detail: detail.clone(),
                 variant: index,
                 name: if several {
                     format!("{} {}", def.name, variant.name)
@@ -735,6 +818,28 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
         }
         card = card.child(previews);
     }
+    let mut caption = col().grow(1.).shrink().min_w(0.).child(
+        text(def.name.clone())
+            .font(font::strong(font::LABEL_L))
+            .color(t.fg)
+            .w_full()
+            .truncate()
+            .help_when_truncated(def.name.clone()),
+    );
+    let details = theme_details(&def.metadata);
+    if !details.is_empty() {
+        card = card.description(details.join(", "));
+    }
+    for line in details {
+        caption = caption.child(
+            text(line.clone())
+                .font(font::SMALL)
+                .color(t.fg_2)
+                .w_full()
+                .truncate()
+                .help_when_truncated(line),
+        );
+    }
     card.child(
         row()
             .w_full()
@@ -743,16 +848,7 @@ fn theme_card(s: &State, t: &Theme, def: &ThemeDef, choice: Option<&ThemeChoice>
             .pb(space::S2)
             .items_center()
             .gap(space::S1)
-            .child(
-                text(def.name.clone())
-                    .font(font::strong(font::LABEL_L))
-                    .color(t.fg)
-                    .grow(1.)
-                    .shrink()
-                    .min_w(0.)
-                    .truncate()
-                    .help_when_truncated(def.name.clone()),
-            )
+            .child(caption)
             .child(
                 IconButton::new(&icons::COPY, tr("appearance.copy_code"))
                     .sm()

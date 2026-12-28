@@ -27,7 +27,7 @@ mod television;
 pub struct Screen {
     /// The text of the accent's hex field.
     hex: TextEdit,
-    theme_name: TextEdit,
+    theme_draft: appearance::ThemeDraft,
     creating: bool,
     saving: bool,
 
@@ -437,6 +437,58 @@ mod tests {
     fn keys(rt: &Runtime<State>, act: Act) -> String {
         let keys = rt.state.connection.keys(act);
         keys.map_or_else(String::new, |keys| keys.to_string())
+    }
+
+    #[test]
+    fn new_theme_saves_its_own_details_alongside_the_original() {
+        use crate::theme::file;
+        use std::time::{Duration, Instant};
+
+        let dir = crate::config::tests::TempDir::new("new-theme");
+        let folder = dir.0.join("themes");
+        let original = file::parse("name = 'Dusk'\nauthor = 'Lou'").unwrap();
+        file::install(&folder, &original).unwrap();
+        let mut rt = page();
+        rt.update(|s, _| {
+            open_pane(s, SettingsPane::Appearance);
+            s.saved_appearance = Some((dir.0.join("appearance.toml"), s.appearance.clone(), 0.));
+            s.set_theme_files(file::load_dir(&folder));
+            assert!(s.use_theme("Dusk"));
+        });
+        settle(&mut rt);
+        rt.click("settings-theme-create");
+        settle(&mut rt);
+        for (field, value) in [
+            ("name", "Dawn"),
+            ("author", "Mira"),
+            ("version", "1.0"),
+            ("description", "Early light"),
+        ] {
+            rt.click(&format!("settings-theme-{field}-input"));
+            rt.key(Key::Text(value.into()).into());
+            settle(&mut rt);
+        }
+        rt.click("settings-theme-save");
+        let start = Instant::now();
+        while rt.state.screens.settings.saving {
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+            rt.frame(0.05);
+        }
+        settle(&mut rt);
+        let active = &rt.state.active_choice().theme;
+        assert_eq!(active.name, "Dawn");
+        assert_eq!(file::load_dir(&folder).themes, [active.clone(), original]);
+        let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+        for text in ["By Lou", "By Mira · Version 1.0", "Early light"] {
+            assert!(words.iter().any(|w| w == text), "{words:?}");
+        }
+        let palettes = appearance::palettes(&rt.state);
+        let selected = palettes.iter().find(|p| p.on).unwrap();
+        assert_eq!(
+            selected.detail.as_deref(),
+            Some("By Mira · Version 1.0 · Early light")
+        );
     }
 
     #[test]

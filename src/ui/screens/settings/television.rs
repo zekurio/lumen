@@ -338,6 +338,7 @@ impl Build<'_> {
         for (i, palette) in palettes.into_iter().enumerate() {
             let swatch = ThemeSwatch::new(&palette.name, &palette.preview).size(28.);
             let mut line = Line::new(&palette.name)
+                .detail(palette.detail.as_deref())
                 .picture(swatch.disc(t))
                 .checked(palette.on)
                 .build(t)
