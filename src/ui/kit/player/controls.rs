@@ -16,6 +16,7 @@ pub(super) const SIDE: f32 = 36.0;
 /// Play and pause, the largest.
 pub(super) const SIDE_LG: f32 = 44.0;
 const GLYPH: f32 = 20.0;
+const GLYPH_SEEK: f32 = 22.0;
 const GLYPH_LG: f32 = 24.0;
 /// The volume slider's track.
 const VOL_W: f32 = 72.0;
@@ -86,52 +87,76 @@ fn press<S: 'static>(el: El, on: &OnAction<S>, action: Action) -> El {
     el.on_press(move |s: &mut S, tx: &mut Tx| on(s, action, tx))
 }
 
-/// Play or pause, skip back, skip forward, then previous and next when there are episodes on
-/// either side. Play is the largest, as the board draws it.
-pub fn transport<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
+/// Play and the two numbered seek arrows, in the same order on desktop and TV.
+pub fn transport_buttons<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> [El; 3] {
+    let round = |glyph, label: &str, side, size| {
+        if t.tv {
+            kit::IconButton::new(glyph, label)
+                .lg()
+                .tonal(true)
+                .on_art(true)
+                .build(t)
+        } else {
+            sized(t, glyph, label, side, size, false)
+        }
+    };
+    let skip = |glyph, seconds: u8, label: String| {
+        let control = round(glyph, &label, SIDE, GLYPH_SEEK);
+        control.child(
+            el().absolute(0., 0.)
+                .w_full()
+                .h_full()
+                .center()
+                .inert()
+                .a11y_hidden()
+                .child(
+                    text(seconds.to_string())
+                        .font(font::seek_seconds(seconds, t.tv))
+                        .color(t.on_ink),
+                ),
+        )
+    };
     let (glyph, label) = if p.paused {
         (&icons::PLAY, tr("common.play"))
     } else {
         (&icons::PAUSE, tr("common.pause"))
     };
-    let mut el = row().gap(2.0).items_center().children([
+    [
         press(
-            sized(t, glyph, label, SIDE_LG, GLYPH_LG, false),
+            round(glyph, label, SIDE_LG, GLYPH_LG),
             on,
             Action::TogglePlay,
         )
         .key("play"),
         press(
-            button(
-                t,
-                if p.skip_back == 10 {
-                    &icons::BACK10
-                } else {
-                    &icons::REWIND
-                },
-                &trf!("player.back_seconds", seconds = p.skip_back),
-                false,
+            skip(
+                &icons::SEEK_BACK,
+                p.skip_back,
+                trf!("player.back_seconds", seconds = p.skip_back),
             ),
             on,
             Action::SeekBy(-f64::from(p.skip_back)),
         )
         .key("back10"),
         press(
-            button(
-                t,
-                if p.skip_forward == 10 {
-                    &icons::FWD10
-                } else {
-                    &icons::FORWARD
-                },
-                &trf!("player.forward_seconds", seconds = p.skip_forward),
-                false,
+            skip(
+                &icons::SEEK_FORWARD,
+                p.skip_forward,
+                trf!("player.forward_seconds", seconds = p.skip_forward),
             ),
             on,
             Action::SeekBy(f64::from(p.skip_forward)),
         )
         .key("fwd10"),
-    ]);
+    ]
+}
+
+/// The desktop adds previous and next when there are episodes on either side.
+pub fn transport<S: 'static>(t: &Theme, p: &Playback, on: &OnAction<S>) -> El {
+    let mut el = row()
+        .gap(2.0)
+        .items_center()
+        .children(transport_buttons(t, p, on));
     if p.has_previous {
         el = el.child(
             press(

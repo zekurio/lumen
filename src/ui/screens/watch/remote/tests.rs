@@ -272,6 +272,32 @@ fn the_controls_hide_by_themselves_while_playing() {
 }
 
 #[test]
+fn skip_buttons_show_the_seconds_they_seek() {
+    for tv in [false, true] {
+        let (mut rt, bench) = television("e1", 300.);
+        rt.update(|s, _| {
+            s.connection.tv_mode = tv;
+            s.connection.playback.skip_back = 7;
+            s.connection.playback.skip_forward = 120;
+            s.screens.watch.chrome.visible = true;
+        });
+        wait(&mut rt, 0.4);
+        for (key, seconds, to) in [("back10", "7", 293.), ("fwd10", "120", 413.)] {
+            let (x, y) = rt.find(key).unwrap();
+            assert!(rt.elements().iter().any(|e| {
+                let [left, top, width, height] = e.rect;
+                e.text.as_deref() == Some(seconds)
+                    && (left..=left + width).contains(&x)
+                    && (top..=top + height).contains(&y)
+            }));
+            rt.click(key);
+            wait(&mut rt, 0.4);
+            assert_eq!(seeks(&bench), [to]);
+        }
+    }
+}
+
+#[test]
 fn every_button_is_on_one_row_and_the_seek_bar_above_it() {
     let (mut rt, bench) = television("e1", 300.);
     press(&mut rt, Key::Up);
