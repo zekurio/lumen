@@ -15,7 +15,7 @@ use crate::ui::{
     font,
     kit::{
         self,
-        tile::{Lane, Shape, Shelf, on_remote, poster_target, poster_width},
+        tile::{Lane, Shape, Shelf, on_remote, poster_width},
     },
     screens::cards,
     shell,
@@ -188,29 +188,35 @@ pub(super) fn has_people(item: &Item) -> bool {
 }
 
 pub(super) fn people_paging(s: &State, t: &Theme, item: &Item, cx: &Cx<State>) -> (bool, bool) {
-    if !has_people(item) {
+    if s.tv_mode() {
         return (false, false);
     }
-    let count = item.cast.len() + item.crew.len();
+    // Several credits can share one portrait.
+    let count = credits(item).len();
     let tile_w = lane(t, shell::content_width(s, cx), PORTRAIT_W).tile;
     Shelf::directions(s, cx, "detail-person-0", count, tile_w)
 }
 
 pub(super) fn has_similar(s: &State, subject: &Item) -> bool {
+    similar_items(s, subject).next().is_some()
+}
+
+fn similar_items<'a>(s: &'a State, subject: &Item) -> impl Iterator<Item = &'a Item> {
     s.online
         .similar
         .get(&subject.id)
-        .is_some_and(|ids| ids.iter().any(|id| s.catalog.item(id).is_some()))
+        .into_iter()
+        .flatten()
+        .filter_map(|id| s.catalog.item(id))
 }
 
 pub(super) fn similar_paging(s: &State, t: &Theme, subject: &Item, cx: &Cx<State>) -> (bool, bool) {
-    let count = s.online.similar.get(&subject.id).map_or(0, Vec::len);
-    if count == 0 {
+    if s.tv_mode() {
         return (false, false);
     }
-    // A television has no arrows to page with.
+    let count = similar_items(s, subject).count();
     let win_w = shell::content_width(s, cx);
-    let tile_w = lane(t, win_w, poster_target(win_w)).tile;
+    let tile_w = lane(t, win_w, poster_width(t, win_w)).tile;
     Shelf::directions(s, cx, "detail-similar-0", count, tile_w)
 }
 
@@ -294,12 +300,7 @@ pub(super) fn similar(
         paging,
     );
     Some(memo("detail-similar", version, || {
-        let items: Vec<_> = s
-            .online
-            .similar
-            .get(&subject.id)
-            .map(|ids| ids.iter().filter_map(|id| s.catalog.item(id)).collect())
-            .unwrap_or_default();
+        let items: Vec<_> = similar_items(s, subject).collect();
         if items.is_empty() {
             return el();
         }
@@ -314,6 +315,42 @@ pub(super) fn similar(
             }));
         section(t, shelf.build(t))
     }))
+}
+
+#[test]
+fn paging_counts_visible_portraits_and_titles() {
+    use crate::app::Session;
+    use crate::model::{CastCredit, Catalog};
+    use rune::{Env, Runtime};
+
+    let mut film = Item::new("film", Kind::Movie, "lib", "Film");
+    film.cast = (0..20)
+        .map(|order| CastCredit {
+            person_id: "actor".into(),
+            name: "Actor".into(),
+            character: format!("Role {order}"),
+            photo: None,
+            order,
+        })
+        .collect();
+    let other = Item::new("0", Kind::Movie, "lib", "Other");
+    let mut s = State {
+        session: Session::SignedIn,
+        route: Route::Detail("film".into()),
+        catalog: Catalog::new(vec![], vec![film, other], vec![], vec![]),
+        ..State::default()
+    };
+    s.online
+        .similar
+        .insert("film".into(), (0..20).map(|i| i.to_string()).collect());
+    let mut rt = Runtime::new(s, crate::ui::view, (1280., 1600.), Env::default());
+    rt.frame(0.);
+    assert!(rt.find("detail-person-0").is_some());
+    assert!(rt.find("detail-similar-0").is_some());
+    for key in ["detail-people", "detail-similar"] {
+        assert!(rt.find(&format!("{key}-prev")).is_none());
+        assert!(rt.find(&format!("{key}-next")).is_none());
+    }
 }
 
 pub(super) fn open(s: &mut State, id: &str, _name: &str) {
