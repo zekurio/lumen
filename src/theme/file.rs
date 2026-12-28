@@ -5,7 +5,11 @@
 //! A legacy file with one palette at the top level is also accepted.
 //!
 //! ```toml
-//! name = "Server"
+//! name = "Afterglow"
+//! author = "Mira"
+//! version = "1.0"
+//! description = "Dark surfaces with the server's accent."
+//!
 //! [[variants]]
 //! name = "Midnight"
 //! mode = "dark"
@@ -34,7 +38,8 @@ use rune::Color;
 use toml::{Table, Value};
 
 use super::{
-    Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef, Variant,
+    Accent, DEPTH_MAX, Mode, NeutralHue, Scheme, Seeds, TINT_MAX, Theme, ThemeDef, ThemeMetadata,
+    Variant,
 };
 use super::{Appearance, ThemeChoice};
 use crate::config::{app_dir, theme_files};
@@ -58,8 +63,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The keys a theme file may have, in the order [`to_toml`] writes them.
-const KEYS: &[&str] = &["name", "mode", "accent", "neutral", "depth", "roles"];
+const FAMILY_KEYS: &[&str] = &["name", "author", "version", "description", "variants"];
+const VARIANT_KEYS: &[&str] = &["name", "mode", "accent", "neutral", "depth", "roles"];
+const LEGACY_KEYS: &[&str] = &[
+    "name",
+    "author",
+    "version",
+    "description",
+    "mode",
+    "accent",
+    "neutral",
+    "depth",
+    "roles",
+];
 const NEUTRAL_KEYS: &[&str] = &["hue", "tint"];
 
 /// The colours a value may be.
@@ -97,8 +113,8 @@ fn parse_toml(source: &str) -> Result<Table, Error> {
 }
 
 fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
-    if let Some(value) = table.get("variants") {
-        unknown_keys(table, &["name", "variants"], tr("themes.family"))?;
+    let (name, variants) = if let Some(value) = table.get("variants") {
+        unknown_keys(table, FAMILY_KEYS, tr("themes.family"))?;
         let name = parse_name(table)?;
         let entries = value
             .as_array()
@@ -112,7 +128,7 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
             if !item.contains_key("mode") {
                 return Err(Error::new(trf!("themes.variant_mode", number = i + 1)));
             }
-            let v = parse_variant(item)
+            let v = parse_variant(item, VARIANT_KEYS)
                 .map_err(|e| Error::new(trf!("themes.variant_error", number = i + 1, error = e)))?;
             if variants
                 .iter()
@@ -122,9 +138,9 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
             }
             variants.push(v);
         }
-        Ok(ThemeDef { name, variants })
+        (name, variants)
     } else {
-        let mut v = parse_variant(table)?;
+        let mut v = parse_variant(table, LEGACY_KEYS)?;
         let name = std::mem::take(&mut v.name);
         v.name = if v.dark() { "Dark" } else { "Light" }.into();
         let variants = if table.contains_key("mode") {
@@ -139,24 +155,36 @@ fn parse_table(table: &Table) -> Result<ThemeDef, Error> {
                 },
             ]
         };
-        Ok(ThemeDef { name, variants })
-    }
-}
-
-fn parse_name(table: &Table) -> Result<String, Error> {
-    Ok(match table.get("name") {
-        None => {
-            return Err(Error::new(tr("themes.no_name")));
-        }
-        Some(Value::String(name)) if !name.trim().is_empty() => name.trim().to_owned(),
-        Some(value) => {
-            return Err(wrong("name", value, tr("themes.allowed_name")));
-        }
+        (name, variants)
+    };
+    let field = |key| optional_text(table, key, tr("themes.allowed_text"));
+    let metadata = ThemeMetadata {
+        author: field("author")?,
+        version: field("version")?,
+        description: field("description")?,
+    };
+    Ok(ThemeDef {
+        name,
+        metadata,
+        variants,
     })
 }
 
-fn parse_variant(table: &Table) -> Result<Variant, Error> {
-    unknown_keys(table, KEYS, tr("themes.theme"))?;
+fn parse_name(table: &Table) -> Result<String, Error> {
+    optional_text(table, "name", tr("themes.allowed_name"))?
+        .ok_or_else(|| Error::new(tr("themes.no_name")))
+}
+
+fn optional_text(table: &Table, key: &str, allowed: &str) -> Result<Option<String>, Error> {
+    match table.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) if !text.trim().is_empty() => Ok(Some(text.trim().to_owned())),
+        Some(value) => Err(wrong(key, value, allowed)),
+    }
+}
+
+fn parse_variant(table: &Table, keys: &[&str]) -> Result<Variant, Error> {
+    unknown_keys(table, keys, tr("themes.theme"))?;
     let name = parse_name(table)?;
     let scheme = match table.get("mode") {
         None => Scheme::Light,
@@ -337,6 +365,15 @@ pub fn to_toml(def: &ThemeDef) -> String {
 
 fn write_def(out: &mut String, def: &ThemeDef, prefix: &str) {
     out.push_str(&format!("name = {}\n", quote(&def.name)));
+    for (key, value) in [
+        ("author", &def.metadata.author),
+        ("version", &def.metadata.version),
+        ("description", &def.metadata.description),
+    ] {
+        if let Some(text) = value {
+            out.push_str(&format!("{key} = {}\n", quote(text)));
+        }
+    }
     for variant in &def.variants {
         out.push_str(&format!("\n[[{prefix}variants]]\n"));
         write_variant(out, variant, prefix);
@@ -833,6 +870,11 @@ fn example() -> String {
 # The name in the theme list. It must differ from the built-in themes and from other files.
 name = "Example"
 
+# Optional details for the whole theme. Remove the # to include a field.
+# author = "Your name"
+# version = "1.0.0"
+# description = "Cool blues for day and night."
+
 [[variants]]
 name = "Day"
 mode = "light"
@@ -882,6 +924,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         a.name == b.name
+            && a.metadata == b.metadata
             && a.variants.len() == b.variants.len()
             && a.variants.iter().zip(&b.variants).all(|(a, b)| {
                 a.name == b.name
@@ -946,6 +989,7 @@ danger = "#ff8a70"
             def,
             ThemeDef {
                 name: "Server".into(),
+                metadata: ThemeMetadata::default(),
                 variants: vec![Variant {
                     name: "Dark".into(),
                     scheme: Scheme::Dark,
@@ -987,6 +1031,68 @@ depth = 0.150
         let table = parse("name = \"T\"\n[neutral]\nhue = 12.5\ntint = 0.03").unwrap();
         assert_eq!(table.variants[0].seeds.hue, NeutralHue::Degrees(12.5));
         assert_eq!(table.variants[0].seeds.tint, TINT_MAX);
+    }
+
+    #[test]
+    fn metadata_belongs_to_the_whole_theme_and_survives_export() {
+        let header = r#"
+name = "Heide"
+author = '  Zoë "Z"  '
+version = "1.2.0-beta"
+description = "Lilac at dusk.\nSlate at night."
+"#;
+        for body in [
+            "mode = 'dark'",
+            "[[variants]]\nname = 'Dusk'\nmode = 'dark'",
+        ] {
+            let def = parse(&format!("{header}{body}")).unwrap();
+            assert_eq!(def.metadata.author.as_deref(), Some("Zoë \"Z\""));
+            assert_eq!(def.metadata.version.as_deref(), Some("1.2.0-beta"));
+            assert_eq!(
+                def.metadata.description.as_deref(),
+                Some("Lilac at dusk.\nSlate at night.")
+            );
+            assert_eq!(parse(&to_toml(&def)).unwrap(), def);
+        }
+        for field in ["author = '  '", "version = 1", "description = []"] {
+            assert!(err(&format!("name = 'T'\n{field}")).contains("non-empty text in quotes"));
+        }
+        let misplaced = format!("{header}[[variants]]\nname = 'Dusk'\nmode = 'dark'\nauthor = 'Z'");
+        assert!(err(&misplaced).contains("no key called \"author\""));
+    }
+
+    #[test]
+    fn two_local_themes_keep_independent_metadata_through_reload_and_restart() {
+        let dir = TempDir::new("metadata");
+        let folder = dir.0.join("themes");
+        let path = dir.0.join("appearance.toml");
+        let day = parse("name = 'Sky'\nauthor = 'Ada'\nmode = 'light'").unwrap();
+        let night = parse("name = 'Stars'\nauthor = 'Lou'\nmode = 'dark'").unwrap();
+        install(&folder, &night).unwrap();
+        install(&folder, &day).unwrap();
+        let (watch, loaded) = Watch::open(folder.clone());
+        assert_eq!(loaded.themes, [day.clone(), night.clone()]);
+        let mut a = Appearance::default();
+        a.select_theme(ThemeChoice::new(night));
+        a.select_variant(ThemeChoice::new(day.clone()), 0);
+        save_appearance(&path, &a).unwrap();
+        assert_eq!(load_appearance(&path, &[]).unwrap(), a);
+
+        let mut scan = watch.scan.unwrap();
+        let file = folder.join("theme-stars.toml");
+        std::fs::write(&file, "name = 'Stars'\nauthor = 'Sam'\nmode = 'dark'").unwrap();
+        let loaded = settle(&mut scan);
+        let back = load_appearance(&path, &loaded.themes).unwrap();
+        assert_eq!(
+            back.choice(true).theme.metadata.author.as_deref(),
+            Some("Sam")
+        );
+        assert_eq!(back.choice(false).theme, day);
+
+        std::fs::write(file, "name = 'Stars'\nauthor = 42").unwrap();
+        let loaded = settle(&mut scan);
+        assert_eq!(loaded.problems.len(), 1);
+        assert_eq!(loaded.themes, [day]);
     }
 
     #[test]
@@ -1086,7 +1192,7 @@ depth = 0.150
         );
         assert_eq!(
             err("name = \"T\"\nacent = \"server\""),
-            "The theme has no key called \"acent\". Its keys are name, mode, accent, neutral, depth and roles."
+            "The theme has no key called \"acent\". Its keys are name, author, version, description, mode, accent, neutral, depth and roles."
         );
         let roles = err("name = \"T\"\n[roles]\ndnager = \"#fff\"");
         assert!(

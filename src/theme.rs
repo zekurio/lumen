@@ -177,7 +177,16 @@ impl Mode {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeDef {
     pub name: String,
+    pub metadata: ThemeMetadata,
     pub variants: Vec<Variant>,
+}
+
+/// Optional details shared by every variant in a theme file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThemeMetadata {
+    pub author: Option<String>,
+    pub version: Option<String>,
+    pub description: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -208,6 +217,7 @@ impl ThemeDef {
     pub fn new(name: &str, seeds: Seeds) -> Self {
         Self {
             name: name.into(),
+            metadata: ThemeMetadata::default(),
             variants: vec![
                 Variant::new("Light", Scheme::Light, seeds),
                 Variant::new("Dark", Scheme::Dark, seeds),
@@ -290,6 +300,7 @@ pub fn presets() -> Vec<ThemeDef> {
         ThemeDef::new("Halm", seeds(0.80, 0.14, 138.0, 135.0, 0.010, 0.15)),
         ThemeDef {
             name: "Nacht & Hafer".into(),
+            metadata: ThemeMetadata::default(),
             variants: vec![
                 Variant::new(
                     "Hafer",
@@ -301,6 +312,7 @@ pub fn presets() -> Vec<ThemeDef> {
         },
         ThemeDef {
             name: "Catppuccin".into(),
+            metadata: ThemeMetadata::default(),
             variants: vec![
                 palette("Latte", 0x8839ef, 0xeff1f5, Scheme::Light),
                 palette("Frappé", 0xeebebe, 0x303446, Scheme::Dark),
@@ -310,6 +322,7 @@ pub fn presets() -> Vec<ThemeDef> {
         },
         ThemeDef {
             name: "Tokyo Night".into(),
+            metadata: ThemeMetadata::default(),
             variants: vec![
                 palette("Day", 0x2e7de9, 0xe1e2e7, Scheme::Light),
                 palette("Night", 0x7aa2f7, 0x1a1b26, Scheme::Dark),
