@@ -34,8 +34,7 @@ fn is_queue(kind: &SectionType) -> bool {
     matches!(kind, SectionType::ContinueWatching | SectionType::NextUp)
 }
 
-/// Omit a Featured row that would merely repeat the hero. A queue of
-/// playable stills shares the hero's ground through its lower edge.
+/// Omit a Featured row that would merely repeat the hero.
 /// Keeps the opening shelf mounted under the hero and virtualises the rest so
 /// long Home layouts only lay out the shelves near the viewport.
 pub fn shelves(
@@ -60,7 +59,7 @@ pub fn shelves(
         return Vec::new();
     }
 
-    let mut out = Vec::with_capacity(3);
+    let mut out = Vec::with_capacity(2);
 
     // Shelf 0 blends directly into the hero's ground and stays mounted.
     let ground = t.hero().bg;
@@ -80,26 +79,26 @@ pub fn shelves(
     let first_paging =
         Shelf::directions(s, cx, &format!("{first_key}-0"), first.items.len(), first_w);
     let first_row = shelf(s, first, t, &first_layout, true, theme_rev, first_paging);
-    if first_queue {
-        out.push(
-            first_row
-                .fill(ground)
-                .pb(if m.short { space::S2 } else { space::S5 }),
-        );
-        // The captions sit on the hero's ground too, so the page's colour fades in below them,
-        // across the gap to the next shelf. Ending the ground there draws a line across the page.
-        out.push(
-            el().w_full()
-                .h(m.section_gap)
-                .linear_gradient(std::f32::consts::PI, [(0., ground), (1., t.bg)])
-                .a11y_hidden(),
-        );
+    let first_row = if first_queue {
+        first_row.pb(if m.short { space::S2 } else { space::S5 })
     } else {
-        out.push(first_row.linear_gradient(
-            std::f32::consts::PI,
-            [(0., ground), (0.20, ground), (0.66, t.bg), (1., t.bg)],
-        ));
-    }
+        first_row
+    };
+    // Ease into the page colour behind the cards, even when a short row
+    // leaves most of the background visible.
+    out.push(first_row.linear_gradient(
+        std::f32::consts::PI,
+        [
+            (0., ground),
+            (0.12, ground),
+            (0.25, ground.alpha(0.94)),
+            (0.40, ground.alpha(0.76)),
+            (0.55, ground.alpha(0.50)),
+            (0.70, ground.alpha(0.24)),
+            (0.85, ground.alpha(0.06)),
+            (1., ground.alpha(0.)),
+        ],
+    ));
 
     if sections.len() == 1 {
         return out;
@@ -142,7 +141,6 @@ pub fn shelves(
     m.width.to_bits().hash(&mut list_ver);
     m.poster_w.to_bits().hash(&mut list_ver);
     m.still_w.to_bits().hash(&mut list_ver);
-    first_queue.hash(&mut list_ver);
     for meta in tail.iter() {
         meta.section_id.hash(&mut list_ver);
         meta.paging.hash(&mut list_ver);
@@ -177,13 +175,8 @@ pub fn shelves(
                 } else {
                     metrics
                 };
-                shelf(s, section, &t, &layout, false, theme_rev, meta.paging).mt(
-                    if i == 0 && first_queue {
-                        0.0
-                    } else {
-                        metrics.section_gap
-                    },
-                )
+                shelf(s, section, &t, &layout, false, theme_rev, meta.paging)
+                    .mt(metrics.section_gap)
             },
         )
         .virtual_overscan(0.75, 0.35)
@@ -226,7 +219,6 @@ fn shelf(
         // The first shelf's heading sits on the hero's picture.
         let night = t.hero();
         let head_theme = if first { &night } else { t };
-        // The play queue sits entirely on the hero's ground.
         let tile_theme = if queue { head_theme } else { t };
         if first {
             let visible =
