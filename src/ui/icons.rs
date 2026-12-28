@@ -174,25 +174,16 @@ pub static SKIP_BACK: Icon = Icon {
     view: 24.0,
     body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5.6v12.8a.8.8 0 0 1-1.3.63L10 13V18a1 1 0 0 1-2 0V6a1 1 0 0 1 2 0v5l7.7-6.03A.8.8 0 0 1 19 5.6Z"/></g>"##,
 };
-pub static REWIND: Icon = Icon {
-    name: "rewind",
+// The player centres the configured number of seconds inside each arrow.
+pub static SEEK_BACK: Icon = Icon {
+    name: "seek-back",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6.5 4.5 12l6.5 5.5v-11ZM19.5 6.5 13 12l6.5 5.5v-11Z"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 11.5A9.5 9.5 0 1 0 4.6 6M4 1.5V6h4.5"/></g>"##,
 };
-pub static FORWARD: Icon = Icon {
-    name: "forward",
+pub static SEEK_FORWARD: Icon = Icon {
+    name: "seek-forward",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 6.5 19.5 12 13 17.5v-11ZM4.5 6.5 11 12l-6.5 5.5v-11Z"/></g>"##,
-};
-pub static BACK10: Icon = Icon {
-    name: "back10",
-    view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12a7.5 7.5 0 1 0 2.6-5.7"/><path d="M4.5 4v3.5H8"/><path d="M10 10v5M13.2 10.8v3.4a1.3 1.3 0 0 0 2.6 0v-3.4a1.3 1.3 0 0 0-2.6 0Z"/></g>"##,
-};
-pub static FWD10: Icon = Icon {
-    name: "fwd10",
-    view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7.5 7.5 0 1 1-2.6-5.7"/><path d="M19.5 4v3.5H16"/><path d="M9 10v5M12.2 10.8v3.4a1.3 1.3 0 0 0 2.6 0v-3.4a1.3 1.3 0 0 0-2.6 0Z"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 11.5A9.5 9.5 0 1 1 19.4 6M20 1.5V6h-4.5"/></g>"##,
 };
 pub static DOWNLOAD: Icon = Icon {
     name: "download",
@@ -443,10 +434,8 @@ pub static ALL: &[&Icon] = &[
     &EXIT_FULLSCREEN,
     &SKIP_FORWARD,
     &SKIP_BACK,
-    &REWIND,
-    &FORWARD,
-    &BACK10,
-    &FWD10,
+    &SEEK_BACK,
+    &SEEK_FORWARD,
     &DOWNLOAD,
     &REQUEST,
     &ALERT,

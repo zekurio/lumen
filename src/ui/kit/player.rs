@@ -19,7 +19,7 @@ mod lists;
 mod seek;
 
 pub use bars::{BAR_H, back_alone, chrome, chrome_with_insets};
-pub use controls::speed_label;
+pub use controls::{speed_label, transport_buttons};
 pub use lists::SPEEDS;
 pub use seek::{seek_bar, track};
 

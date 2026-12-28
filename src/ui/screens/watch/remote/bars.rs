@@ -12,9 +12,10 @@ use crate::theme::{
     tok::{motion, radius, size, space},
 };
 use crate::ui::kit::player::{
-    Action, Chrome, MarkerKind, Panel, Playback, clock_time, format_time, spoken_time, track,
+    Action, Chrome, MarkerKind, Panel, Playback, clock_time, format_time, on_action, spoken_time,
+    track, transport_buttons,
 };
-use crate::ui::kit::{self, Button, IconButton};
+use crate::ui::kit::{self, Button};
 use crate::ui::screens::watch::{Screen, act};
 use crate::ui::{font, icons};
 
@@ -286,17 +287,6 @@ fn preview(t: &Theme, p: &Playback, at: f64, x: f32, w: f32) -> El {
 
 /// The one row of buttons. A word stands where the icon alone would leave doubt.
 fn buttons(t: &Theme, p: &Playback, w: f32) -> El {
-    let round = |icon, label: &str, key: &str, action| {
-        press(
-            IconButton::new(icon, label)
-                .lg()
-                .tonal(true)
-                .on_art(true)
-                .build(t)
-                .key(key.to_owned()),
-            action,
-        )
-    };
     let worded = |icon, label: &str, key: &str, action| {
         press(
             Button::new(label)
@@ -312,12 +302,6 @@ fn buttons(t: &Theme, p: &Playback, w: f32) -> El {
     let sheet = |icon, label: &str, key: &str, panel| {
         worded(icon, label, key, Action::Open(Some(panel))).has_popup(rune::HasPopup::Menu)
     };
-    let (glyph, label) = if p.paused {
-        (&icons::PLAY, tr("common.play"))
-    } else {
-        (&icons::PAUSE, tr("common.pause"))
-    };
-    let ten = |seconds, ten, other| if seconds == 10 { ten } else { other };
     let mut row = row()
         .key("controls-row")
         .w(w)
@@ -326,19 +310,7 @@ fn buttons(t: &Theme, p: &Playback, w: f32) -> El {
         .focus_group()
         .focus_group_axis(rune::FocusGroupAxis::Horizontal)
         .focus_group_wrap(false)
-        .child(round(glyph, label, "play", Action::TogglePlay))
-        .child(round(
-            ten(p.skip_back, &icons::BACK10, &icons::REWIND),
-            &trf!("player.back_seconds", seconds = p.skip_back),
-            "back10",
-            Action::SeekBy(-f64::from(p.skip_back)),
-        ))
-        .child(round(
-            ten(p.skip_forward, &icons::FWD10, &icons::FORWARD),
-            &trf!("player.forward_seconds", seconds = p.skip_forward),
-            "fwd10",
-            Action::SeekBy(f64::from(p.skip_forward)),
-        ));
+        .children(transport_buttons(t, p, &on_action(act)));
     if p.has_next {
         row = row.child(worded(
             &icons::SKIP_FORWARD,

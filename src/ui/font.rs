@@ -135,6 +135,13 @@ pub fn lettering(size: f32) -> TextStyle {
     role(DISPLAY, size, 800.0, 0.88, 0.005).lh(size * 0.88)
 }
 
+/// Seconds inside a seek arrow. Three digits need the narrowest face.
+pub fn seek_seconds(seconds: u8, tv: bool) -> TextStyle {
+    let family = if seconds >= 100 { DISPLAY } else { HEAD };
+    let size = if tv { 11. } else { 10. };
+    role(family, size, 750., 1., 0.)
+}
+
 /// The initials in a circle `side` points across.
 pub fn initials(side: f32) -> TextStyle {
     let size = (side * 0.36).max(STRONG.size);
