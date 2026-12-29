@@ -302,6 +302,7 @@
                 cargo-nextest
                 clippy
                 pkg-config
+                rust-analyzer
                 rustc
                 rustfmt
               ])
@@ -323,16 +324,17 @@
               );
 
             buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
-            env =
-              {
-                LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";
-              }
-              // pkgs.lib.optionalAttrs isLinux {
-                # Rune loads graphics and windowing libraries dynamically.
-                LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath linuxLibraries;
-                # Opt into software rendering with VK_DRIVER_FILES=$LAVAPIPE_ICD.
-                LAVAPIPE_ICD = lavapipeIcd;
-              };
+            env = {
+              LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";
+              # Nix packages the standard library sources outside rustc's sysroot.
+              RUST_SRC_PATH = pkgs.rustPlatform.rustLibSrc;
+            }
+            // pkgs.lib.optionalAttrs isLinux {
+              # Rune loads graphics and windowing libraries dynamically.
+              LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath linuxLibraries;
+              # Opt into software rendering with VK_DRIVER_FILES=$LAVAPIPE_ICD.
+              LAVAPIPE_ICD = lavapipeIcd;
+            };
           };
         in
         {
