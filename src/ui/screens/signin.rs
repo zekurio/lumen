@@ -1,7 +1,7 @@
 //! Discovery, password and browser sign-in, followed by Silo's profile gate.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
@@ -35,7 +35,9 @@ pub struct Screen {
     pub busy: bool,
     browser_only: bool,
     provider: Option<String>,
-    pub(super) background: Option<(Artwork, backend::Image)>,
+    pub branding: backend::Branding,
+    /// Automatic startup only. Give a fast reconnect time to finish without flashing controls.
+    pub(super) reconnect_until: Option<SystemTime>,
     pending: Option<Pending>,
     profiles: Vec<Profile>,
     choosing: bool,
@@ -57,6 +59,7 @@ impl Screen {
         self.locked = None;
         self.profiles.clear();
         self.choosing = false;
+        self.reconnect_until = None;
         self.with_password = false;
         self.letters = false;
         self.tried = None;
@@ -81,7 +84,20 @@ pub struct Missing {
 pub(super) use tv::view as tv;
 pub(super) use view::{form, problem_note};
 
-pub fn connect(s: &mut State, address: String) {
+pub fn reconnect(s: &mut State, address: String) {
+    s.route = Route::SignIn;
+    let page = &mut s.screens.signin;
+    if s.connection.server.as_deref() != Some(&address) {
+        // A command-line server must never open with the saved server's picture.
+        page.branding = Default::default();
+    }
+    page.address = TextEdit::new(&address);
+    page.reconnect_until = Some(SystemTime::now() + Duration::from_millis(350));
+    connect(s, address);
+}
+
+fn connect(s: &mut State, address: String) {
+    let branding = s.screens.signin.branding.clone();
     let backend = s.connection.backend;
     let device = s.connection.device.clone();
     let saved_server = if s.connection.persistent() && !s.connection.signed_out {
@@ -92,7 +108,7 @@ pub fn connect(s: &mut State, address: String) {
     s.screens.signin.busy = true;
     s.jobs.run(
         move || {
-            let (client, sign_in) = backend.connect(&address, device)?;
+            let (client, sign_in) = backend.connect(&address, device, branding)?;
             let saved = if saved_server.as_deref() == Some(client.base()) {
                 client.restore()
             } else {
@@ -103,8 +119,10 @@ pub fn connect(s: &mut State, address: String) {
         |s, result, tx| {
             let page = &mut s.screens.signin;
             page.busy = false;
+            let reconnect = page.reconnect_until.take();
             match result {
                 Err(error) => {
+                    page.branding = Default::default();
                     page.fail(error);
                     tx.focus("signin-address-input", false);
                 }
@@ -112,16 +130,15 @@ pub fn connect(s: &mut State, address: String) {
                     s.route = Route::SignIn;
                     page.browser_only = !found.password;
                     page.provider = found.provider;
-                    page.background = found.background.filter(|u| !u.is_empty()).map(|url| {
-                        let art = Artwork::new(&client);
-                        let image = art.image(&url);
-                        (art, image)
-                    });
-                    s.server = Some(found.server.into());
+                    page.branding = found.branding;
+                    s.server = Some(found.server);
                     s.client = Some(client);
                     match saved {
                         Err(error) => page.fail(error),
-                        Ok(Some(login)) => authenticated(s, login, tx, false),
+                        Ok(Some(login)) => {
+                            authenticated(s, login, tx, false);
+                            s.screens.signin.reconnect_until = reconnect;
+                        }
                         Ok(None) => {}
                     }
                 }
@@ -263,6 +280,7 @@ fn load_profiles(s: &mut State, save: bool) {
                 s.connection.set_server(Some(server), res.is_err());
             }
             let page = &mut s.screens.signin;
+            page.reconnect_until = None;
             page.busy = false;
             match result {
                 Ok(list) if list.is_empty() => page.problem = Some(tr("signin.no_profiles").into()),
@@ -443,6 +461,8 @@ pub fn leave(s: &mut State) {
 /// revoking its session, or losing the address being edited.
 pub fn cancel_connect(s: &mut State, tx: &mut Tx) {
     s.jobs.reset();
+    s.screens.signin.reconnect_until = None;
+    s.screens.signin.branding = Default::default();
     s.screens.signin.busy = false;
     s.screens.signin.problem = None;
     s.route = Route::Start;
@@ -673,6 +693,115 @@ mod tests {
         );
         assert!(rt.state.client.as_ref().unwrap().signed_in());
         assert!(rt.state.screens.signin.pending.is_none());
+    }
+
+    #[test]
+    fn a_restart_skips_the_address_form_and_can_still_be_cancelled() {
+        let server = lumen_silo::test_server::Server::new(|_, _, _| (503, Vec::new()));
+        for tv in [false, true] {
+            let mut s = State::default();
+            s.connection.tv_mode = tv;
+            s.connection.server = Some(server.url());
+            assert!(s.use_theme("Server"));
+            let accent = rune::hex("#3366ff");
+            s.screens.signin.branding.accent = accent;
+            let expected = crate::theme::resolve(s.appearance.variant(true), true, accent);
+            reconnect(&mut s, server.url());
+            let until = s.screens.signin.reconnect_until.unwrap();
+            // Hold completions in the jobs mailbox until the first frames have been drawn.
+            let mut rt = Runtime::new(s, crate::ui::view, SIZE, Env::default());
+            rt.on_key = Some(crate::app::on_key);
+            rt.set_wall_time(until - Duration::from_millis(100));
+            rt.frame(0.);
+            assert_eq!(rt.state.theme(true).accent, expected.accent);
+            assert!(rt.find("signin-reconnecting").is_some());
+            for key in [
+                "signin-address",
+                "signin-halftone",
+                "signin-back",
+                "tv-keyboard",
+            ] {
+                assert!(rt.find(key).is_none(), "{key}");
+            }
+            rt.advance_wall_time(Duration::from_millis(200));
+            rt.frame(0.);
+            assert!(rt.find("signin-back").is_some());
+            assert!(rt.find("signin-address").is_none());
+            if tv {
+                rt.key(Key::Escape.into());
+            } else {
+                rt.click("signin-back");
+            }
+            rt.poll = Some(crate::app::poll);
+            rt.frame(0.1);
+            assert!(rt.find("signin-address").is_some());
+            assert!(rt.find("signin-halftone").is_some());
+            assert!(rt.state.screens.signin.branding.accent.is_none());
+            assert_eq!(rt.state.screens.signin.address.text, server.url());
+            assert_eq!(rt.state.connection.server, Some(server.url()));
+            assert!(rt.state.screens.signin.problem.is_none());
+        }
+    }
+
+    #[test]
+    fn an_override_uses_its_own_branding_or_returns_to_the_address_on_error() {
+        use serde_json::json;
+        for succeeds in [true, false] {
+            let server = lumen_silo::test_server::Server::new(move |path, _, _| {
+                let data = match path {
+                    "/background.png" => {
+                        let mut png = std::io::Cursor::new(Vec::new());
+                        image::RgbaImage::new(8, 6)
+                            .write_to(&mut png, image::ImageFormat::Png)
+                            .unwrap();
+                        return (200, png.into_inner());
+                    }
+                    "/api/v2/theme/branding" if succeeds => json!({
+                        "server_name": "Attic", "login_subtitle": "", "accent_color": "#008877",
+                        "login_bg_url": "/background.png"
+                    }),
+                    "/api/v2/auth/providers" => json!({"password_login": true, "items": []}),
+                    _ => return (404, Vec::new()),
+                };
+                (200, data.to_string().into_bytes())
+            });
+            let mut s = State::default();
+            s.connection.server = Some("https://other.example.org".into());
+            s.screens.signin.branding.accent = rune::hex("#3366ff");
+            reconnect(&mut s, server.url());
+            assert!(s.screens.signin.branding.accent.is_none());
+            let mut rt = Runtime::new(s, crate::ui::view, SIZE, Env::default());
+            rt.poll = Some(crate::app::poll);
+            let start = Instant::now();
+            while rt.state.screens.signin.busy
+                || (succeeds
+                    && !rt
+                        .state
+                        .screens
+                        .signin
+                        .branding
+                        .pixels()
+                        .is_some_and(|p| p.size() == (8, 6)))
+            {
+                rt.frame(0.01);
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            rt.frame(0.01);
+            assert!(rt.find("signin-reconnecting").is_none());
+            if succeeds {
+                assert!(rt.find("signin-name-input").is_some());
+                assert!(rt.find("signin-background").is_some());
+                assert!(rt.find("signin-halftone").is_none());
+                assert_eq!(
+                    rt.state.server.as_ref().unwrap().accent,
+                    rune::hex("#008877")
+                );
+            } else {
+                assert!(rt.find("signin-address").is_some());
+                assert!(rt.state.screens.signin.problem.is_some());
+            }
+        }
     }
 
     #[test]

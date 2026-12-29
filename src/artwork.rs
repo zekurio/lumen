@@ -15,6 +15,9 @@ use rune::Pixels;
 
 use lumen_silo::{Client, Preview};
 
+mod branding;
+pub use branding::Branding;
+
 /// Decoded RGBA kept in RAM: about 300 posters, or a few screens of a large window. A picture
 /// a mounted page draws stays in memory whether or not it is still in here, and one that has
 /// left comes back from the disk cache in a few milliseconds.
@@ -237,7 +240,10 @@ impl DiskCache {
     }
 
     fn path_for(&self, base: &str, url: &str) -> PathBuf {
-        let key = cache_key(base, url);
+        self.image_path(&cache_key(base, url))
+    }
+
+    fn image_path(&self, key: &str) -> PathBuf {
         self.dir.join(&key[..2]).join(format!("{key}.img"))
     }
 

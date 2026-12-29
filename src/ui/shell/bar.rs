@@ -362,7 +362,7 @@ pub(super) fn guest(t: &Theme, cx: &mut Cx<State>) -> El {
         )
 }
 
-/// The start page has its lockup in the card, leaving the title bar free to drag.
+/// Leave the title bar free to drag during setup and sign-in.
 pub(super) fn bare(t: &Theme, cx: &mut Cx<State>) -> El {
     let insets = cx.chrome_insets();
     let bar = row()

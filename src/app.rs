@@ -172,6 +172,7 @@ pub struct State {
 pub struct Boot {
     engine: Result<String, String>,
     connection: connection::Connection,
+    branding: crate::artwork::Branding,
     loaded_themes: Option<(Watch, Loaded)>,
     appearance_path: Option<PathBuf>,
     appearance: Option<Appearance>,
@@ -186,6 +187,7 @@ impl Boot {
             return Self {
                 engine,
                 connection: connection::Connection::default(),
+                branding: Default::default(),
                 loaded_themes: None,
                 appearance_path: None,
                 appearance: None,
@@ -194,6 +196,11 @@ impl Boot {
         }
         crate::config::import_preferences();
         let connection = connection::Connection::load();
+        let branding = connection
+            .server
+            .as_deref()
+            .and_then(crate::artwork::Branding::cached)
+            .unwrap_or_default();
         crate::i18n::set(&connection.language);
         let loaded_themes = themefile::themes_dir().map(Watch::open);
         let mut all_themes = theme::presets();
@@ -207,6 +214,7 @@ impl Boot {
         Self {
             engine,
             connection,
+            branding,
             loaded_themes,
             appearance_path,
             appearance,
@@ -220,6 +228,7 @@ impl Boot {
             return state;
         }
         state.connection = self.connection;
+        state.screens.signin.branding = self.branding;
         if let Some((watch, loaded)) = self.loaded_themes {
             state.set_theme_files(loaded);
             state.themes_watch = Some(watch);
@@ -319,7 +328,10 @@ impl State {
     /// The colours for this frame. A detail page borrows its greys' hue from the poster when
     /// the user switched that on.
     pub fn theme(&self, system_dark: bool) -> Theme {
-        let server = self.server.as_ref().and_then(|server| server.accent);
+        let server = self
+            .server
+            .as_ref()
+            .map_or(self.screens.signin.branding.accent, |server| server.accent);
         let dark = self.appearance.mode.dark(system_dark);
         let variant = self.appearance.variant(dark);
         let hue = self.artwork_hue();
@@ -545,9 +557,7 @@ pub fn setup(s: &mut State, wake: rune::Waker) {
         .map(|pair| pair[1].clone())
         .or_else(|| s.connection.server.clone());
     if let Some(server) = server {
-        s.route = Route::SignIn;
-        s.screens.signin.address = TextEdit::new(&server);
-        crate::ui::screens::signin::connect(s, server);
+        crate::ui::screens::signin::reconnect(s, server);
     }
     s.menu.sync(s, s.fullscreen.get());
 }

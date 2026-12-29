@@ -35,7 +35,6 @@ const WORDS: f32 = 384.;
 const QR: f32 = 320.;
 /// How tall the address, the code and the status are, so that nothing moves when they arrive.
 const INVITATION: f32 = 236.;
-const LOGO: f32 = 26.;
 
 pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
@@ -44,7 +43,6 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         || s.client
             .as_ref()
             .is_some_and(crate::backend::Client::signed_in);
-    let logo = || brand::lockup(t, LOGO).key("wordmark");
     let (types, step) = match (&s.server, &page.locked) {
         (None, _) => (true, address(s, t, cx)),
         (_, Some(person)) => (page.letters, pin(s, t, cx, person)),
@@ -57,13 +55,7 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         Ok(_) => step,
         Err(why) => step.child(note(t, &trf!("start.no_player", why)).mt(space::S5)),
     };
-    // The code has the logo over its words. A form has it over its left edge, and what stands in
-    // the middle has it there. No step has it in the corner, where macOS puts the window's buttons.
-    let logo = match &s.server {
-        Some(_) if !types && !account => None,
-        _ if types => Some(row().w(COLUMN).child(logo())),
-        _ => Some(logo()),
-    };
+
     let mut stage = col()
         .key("signin-panel")
         .w_full()
@@ -84,21 +76,6 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
         .size(w, h)
         .fill(t.bg)
         .child(crate::ui::screens::start::backdrop(s, t))
-        // There is no card, so the words stand on the picture itself.
-        .child(
-            el().absolute(0., 0.)
-                .size(w, h)
-                .fill(t.bg.alpha(0.82))
-                .inert()
-                .a11y_hidden(),
-        )
-        .children(logo.map(|logo| {
-            row()
-                .absolute(0., remote::TOP)
-                .w(w)
-                .justify_center()
-                .child(logo)
-        }))
         .child(stage);
     shell::page(
         s,
@@ -266,8 +243,7 @@ fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
     let words = col()
         .w(WORDS)
         .items_start()
-        .child(brand::lockup(t, LOGO).key("wordmark"))
-        .child(title(t, &trf!("signin.title", server = server.name)).mt(space::S5))
+        .child(title(t, &trf!("signin.title", server = server.name)))
         .child(middle.mt(space::S5))
         .child(ways.mt(space::S5));
     let qr = page.pending.as_ref().and_then(|p| p.qr.as_ref());
