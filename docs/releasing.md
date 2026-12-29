@@ -45,6 +45,14 @@ Unlabelled pull requests fall into **Other changes** through the `"*"` catch-all
 
 `Cargo.toml` (`[package].version`) is the single source of truth. `flake.nix` reads it directly, `scripts/bump-version.py` keeps `Cargo.lock` in sync, and the release workflow is the only thing that bumps it.
 
+## Build cache
+
+After changing dependencies or the Nix build, let the Linux and macOS checks on `main` finish uploading to R2 before dispatching a release. Starting both workflows together on a cold cache can compile the same dependencies twice.
+
+A version bump alone should leave `nix eval --raw .#lumen-deps.drvPath` unchanged and change `nix eval --raw .#default.drvPath`. Only Crane's stub workspace uses `0.0.0`. The release package and tests use the version in `Cargo.toml`.
+
+The app links against `mpv.out`. CI also caches `mpv.dev` for the development shell. If the shell rebuilds FFmpeg while the app gets a cache hit, check that `.#lumen-mpv-dev` is still in the upload list in [nix.yml](../.github/workflows/nix.yml).
+
 ## Recovery
 
 The workflow converges on finishing an incomplete release instead of cutting a duplicate version:

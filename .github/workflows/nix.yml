@@ -40,13 +40,10 @@ jobs:
             extra-substituters = https://cache.zekurio.me/zekurio ${{ vars.NIX_EXTRA_SUBSTITUTERS }}
             extra-trusted-public-keys = zekurio:G+JTWo2guoIkJkulhc/yIuW5iP2HSihgqxYWofoTISg= ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS }}
 
-      # Builds shared Crane cargoArtifacts once, then runs fmt, clippy (--all-targets),
-      # nextest, Rune pin verification, Linux desktop/AppStream validation, and release packages.
-      - name: run nix flake checks
-        run: nix flake check --print-build-logs
-
-      - name: verify dev shell
+      - name: run nix flake checks and verify dev shell
+        shell: bash
         run: |
+          # A cold shell needs mpv headers. Let Nix build them alongside the Rust checks.
           # $LAVAPIPE_ICD is defined inside the Nix dev shell on Linux.
           # shellcheck disable=SC2016
           nix develop --command bash -c '
@@ -58,7 +55,10 @@ jobs:
               mold --version
               test -f "$LAVAPIPE_ICD"
             fi
-          '
+          ' &
+          shell_pid=$!
+          nix flake check --print-build-logs
+          wait "$shell_pid"
 
       - name: build release package
         run: nix build --print-build-logs
@@ -101,7 +101,8 @@ jobs:
             exit 0
           fi
 
-          targets=(.#lumen-vendor .#lumen-rune-src .#lumen-deps .#default)
+          # The shell's pkg-config check needs mpv.dev, outside the app's runtime closure.
+          targets=(.#lumen-vendor .#lumen-rune-src .#lumen-deps .#lumen-mpv-dev .#default)
           if [ "$(uname -s)" = Darwin ]; then
             targets+=(.#macos-app)
           fi
