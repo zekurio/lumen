@@ -60,7 +60,8 @@ pub mod tok {
         pub const CONTROL: f32 = 32.0;
         pub const CONTROL_LG: f32 = 40.0;
         pub const CONTROL_XL: f32 = 48.0;
-        pub const AVATAR: f32 = 36.0;
+        pub const SEARCH: f32 = 36.0;
+        pub const AVATAR: f32 = SEARCH;
         /// The header is the navigation and the title bar.
         pub const HEADER: f32 = 56.0;
         /// Page margin, and the tighter one below [`COMPACT_BELOW`].
@@ -509,6 +510,11 @@ roles! {
 }
 
 impl Theme {
+    /// Resting fill and outline for fields and their companion buttons.
+    pub fn field_colors(&self) -> (Color, Color) {
+        (self.sunken, self.line_2)
+    }
+
     /// The palette of a page's opening: its hero, the header over it and the first shelf. `bg`
     /// is what the backdrop fades into. A dark theme takes the night roles. A light one keeps
     /// its own, so the picture melts into the page instead of ending in a dark band.
@@ -570,7 +576,6 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
     let depth = depth.clamp(0.0, DEPTH_MAX);
     let seed = Lch::of(accent);
     let grey = |l: f32, k: f32| Lch::new(l, tint * k, hue);
-    let white = Lch::new(1.0, 0.0, 0.0);
 
     let (sunken, bg, surface_1, surface_2, surface_3) = if dark {
         (
@@ -585,7 +590,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
             grey(0.945, 1.2),
             grey(0.972, 1.0),
             grey(0.992, 0.6),
-            white,
+            grey(0.955, 1.2),
             grey(0.925, 1.4),
         )
     };
@@ -739,7 +744,8 @@ mod tests {
         ("sunken", "#f3eaea"),
         ("bg", "#fbf4f3"),
         ("surface-1", "#fffbfb"),
-        ("surface-2", "#ffffff"),
+        // Raised controls now take the neutral tint instead of the board's white.
+        ("surface-2", "#f7eeed"),
         ("surface-3", "#eee3e2"),
         ("fg", "#221817"),
         ("fg-2", "#504543"),
@@ -778,7 +784,7 @@ mod tests {
                 let got = hex(theme.role(role).unwrap());
                 assert!(
                     close(&got, want),
-                    "{role} in {}: got {got}, the board has {want}",
+                    "{role} in {}: got {got}, expected {want}",
                     if dark { "dark" } else { "light" }
                 );
             }
@@ -802,6 +808,12 @@ mod tests {
         assert_eq!(light.hero(), light);
         let dark = server_red(true);
         assert_eq!((dark.hero().bg, dark.hero().fg), (dark.ink, dark.on_ink));
+    }
+
+    #[test]
+    fn light_buttons_follow_the_neutral_hue_before_hover() {
+        let buttons = |hue| derive(WEIZEN.color(), hue, 0.015, 0.15, false).surface_2;
+        assert_ne!(buttons(75.), buttons(210.));
     }
 
     #[test]
