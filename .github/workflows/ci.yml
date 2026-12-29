@@ -74,7 +74,17 @@ jobs:
           tool: cargo-audit
 
       - name: audit Cargo.lock
-        run: cargo audit
+        shell: bash
+        run: |
+          # keyring's crypto-rust feature puts the optional async Secret Service
+          # backend in Cargo.lock. Lumen uses the synchronous backend instead.
+          deps=$(cargo tree --locked --workspace --all-features --target all --color never --prefix none --format '{p}')
+          if grep -Fxq 'keyring v3.6.3' <<< "$deps" && grep -q '^dbus-secret-service ' <<< "$deps" && ! grep -q '^zbus ' <<< "$deps"; then
+            echo '::notice::RUSTSEC-2026-0724 is lockfile-only. No workspace target builds zbus.'
+            cargo audit --ignore RUSTSEC-2026-0724
+          else
+            cargo audit
+          fi
 
   windows:
     needs: changes
