@@ -43,7 +43,7 @@ const GAP: f32 = 4.0;
 /// What search, the discs and the avatar keep between them on top of that gap.
 const APART: f32 = 4.0;
 /// An icon button's disc, as tall as the search field and the avatar beside it.
-const DISC: f32 = size::AVATAR;
+const DISC: f32 = size::SEARCH;
 /// An icon button with its margin.
 const BUTTON: f32 = APART + DISC;
 /// The window buttons after the bar's gap: the rest of their 10 margin, 10 padding behind
@@ -422,11 +422,9 @@ pub(super) fn go(s: &mut State, route: Route) {
 /// even where words still read.
 fn icon_button(t: &Theme, look: Look, glyph: &'static Icon, label: &str, key: &str) -> El {
     IconButton::new(glyph, label)
-        .lg()
-        .tonal(true)
+        .field_action()
         .on_art(look.clear)
         .build(t)
-        .size(DISC, DISC)
         .ml(APART)
         .key(key.to_owned())
         .no_window_drag()

@@ -87,7 +87,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         // needs the height for the form.
         .children((h >= LOGO_FROM).then(|| brand::lockup(t, 26.).key("wordmark").mb(space::S5)))
         .child(match &s.server {
-            None => address(s, t, short, cx),
+            None => address(s, t, short),
             Some(server) => signin::form(s, t, cx, server, short),
         });
     if let Err(why) = &s.engine {
@@ -141,7 +141,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     shell::page(s, t, cx, Page::new(body).chrome(Chrome::Bare).own_scroll())
 }
 
-fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
+fn address(s: &State, t: &Theme, short: bool) -> El {
     let page = &s.screens.signin;
     let busy = page.busy;
     let error = if page.missing.address {
@@ -166,27 +166,14 @@ fn address(s: &State, t: &Theme, short: bool, cx: &mut Cx<State>) -> El {
     }
 
     // While it connects, the status takes the label's place, so that nothing moves.
-    let label = if busy {
-        Some(
-            row()
-                .gap(space::S2)
-                .items_center()
-                .role("status")
-                .child(brand::loader(t, cx, 16.).a11y_hidden())
-                .child(
-                    text(tr("start.connecting"))
-                        .font(font::STRONG)
-                        .color(t.fg_2),
-                ),
-        )
-    } else {
-        (!short).then(|| {
-            text(tr("start.address"))
-                .font(font::STRONG)
-                .color(t.fg_2)
-                .a11y_hidden()
-        })
-    };
+    let label = (busy || !short).then(|| {
+        let label = if busy {
+            text(tr("start.connecting")).role("status")
+        } else {
+            text(tr("start.address")).a11y_hidden()
+        };
+        label.font(font::STRONG).color(t.fg_2)
+    });
     let field = col().w_full().gap(6.).children(label).child(input);
 
     let action = if busy {

@@ -348,6 +348,7 @@ fn field(s: &State, t: &Theme) -> El {
         typed.clone()
     };
     let caret = el().size(2., 28.).fill(t.accent).a11y_hidden();
+    let (fill, edge) = t.field_colors();
     let line = row()
         .key("search-text")
         .w_full()
@@ -356,8 +357,8 @@ fn field(s: &State, t: &Theme) -> El {
         .items_center()
         .gap(2.)
         .radius(radius::R2)
-        .fill(t.sunken)
-        .border(1., t.line_2)
+        .fill(fill)
+        .border(1., edge)
         .label(tr("common.search"));
     if typed.is_empty() {
         let prompt = text(tr("search.prompt"))

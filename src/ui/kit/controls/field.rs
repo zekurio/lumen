@@ -11,7 +11,10 @@ use rune::{Align, Color, El, InputMode, Tx, icon, row, text_input};
 
 use crate::app::State;
 use crate::i18n::tr;
-use crate::theme::{Theme, tok::radius};
+use crate::theme::{
+    Theme,
+    tok::{radius, size},
+};
 use crate::ui::tv::keyboard::{self, OnText};
 use crate::ui::{font, icons, kit};
 
@@ -82,7 +85,7 @@ impl<'a> TextField<'a> {
             kind: Kind::Search,
             placeholder: tr("common.search"),
             width: Some(264.0),
-            height: 36.0,
+            height: size::SEARCH,
             ..TextField::new(key, tr("common.search"), edit, access)
         }
     }
@@ -190,7 +193,8 @@ impl<'a> TextField<'a> {
         } else if self.disabled {
             (t.sunken, t.line, t.fg_4, t.fg_4)
         } else {
-            (t.sunken, t.line_2, t.fg, t.fg_4)
+            let (fill, edge) = t.field_colors();
+            (fill, edge, t.fg, t.fg_4)
         };
         let edge = if focused { t.accent_text } else { edge };
         let mut style = font::quiet(match self.height {

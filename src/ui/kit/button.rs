@@ -12,6 +12,8 @@ use crate::ui::{font, icons, kit};
 pub enum Kind {
     /// A raised neutral button.
     Tonal,
+    /// A companion to a text field.
+    Field,
     /// The one action a page is about. At most one in view.
     Primary,
     /// An outline. Sits next to a primary button.
@@ -96,15 +98,22 @@ fn look(t: &Theme, kind: Kind, on_art: bool, disabled: bool) -> Look {
         };
     }
     match kind {
-        Kind::Tonal => Look {
-            fill: t.surface_2,
-            hover: t.surface_3,
-            pressed: t.surface_3,
-            ink: t.fg,
-            hover_ink: t.fg,
-            // A white button on a pale window needs a hairline to hold its edge.
-            outline: (!t.dark).then_some(t.line_2),
-        },
+        Kind::Tonal | Kind::Field => {
+            let (fill, outline) = if kind == Kind::Field {
+                let (fill, edge) = t.field_colors();
+                (fill, Some(edge))
+            } else {
+                (t.surface_2, (!t.dark).then_some(t.line_2))
+            };
+            Look {
+                fill,
+                hover: t.surface_3,
+                pressed: t.surface_3,
+                ink: t.fg,
+                hover_ink: t.fg,
+                outline,
+            }
+        }
         Kind::Primary => Look {
             fill: t.accent,
             hover: t.accent_hi,
@@ -289,7 +298,7 @@ pub struct IconButton<'a> {
     icon: &'static Icon,
     label: &'a str,
     size: Size,
-    tonal: bool,
+    kind: Kind,
     on: bool,
     on_art: bool,
     disabled: bool,
@@ -301,7 +310,7 @@ impl<'a> IconButton<'a> {
             icon,
             label,
             size: Size::Md,
-            tonal: false,
+            kind: Kind::Quiet,
             on: false,
             on_art: false,
             disabled: false,
@@ -323,7 +332,14 @@ impl<'a> IconButton<'a> {
 
     /// A filled circle instead of a clear one.
     pub fn tonal(mut self, tonal: bool) -> Self {
-        self.tonal = tonal;
+        self.kind = if tonal { Kind::Tonal } else { Kind::Quiet };
+        self
+    }
+
+    /// Match the search field's height and solid palette. Over art, keep the icon disc.
+    pub fn field_action(mut self) -> Self {
+        self.kind = Kind::Field;
+        self.size = Size::Lg;
         self
     }
 
@@ -344,9 +360,9 @@ impl<'a> IconButton<'a> {
     }
 
     pub fn build(self, t: &Theme) -> El {
-        let kind = if self.tonal { Kind::Tonal } else { Kind::Quiet };
-        let mut look = look(t, kind, self.on_art && self.tonal, self.disabled);
-        if self.on_art && !self.tonal && !self.disabled {
+        let quiet = self.kind == Kind::Quiet;
+        let mut look = look(t, self.kind, self.on_art && !quiet, self.disabled);
+        if self.on_art && quiet && !self.disabled {
             look = Look {
                 fill: Color::TRANSPARENT,
                 hover: Color::WHITE.alpha(0.14),
@@ -362,7 +378,11 @@ impl<'a> IconButton<'a> {
             look.hover_ink = ink;
         }
         let size = self.size.on(t);
-        let side = size.height();
+        let side = if self.kind == Kind::Field {
+            size::SEARCH
+        } else {
+            size.height()
+        };
         let glyph = match size {
             Size::Xl => 24.,
             Size::Lg => 22.,
@@ -382,5 +402,25 @@ impl<'a> IconButton<'a> {
                     .a11y_hidden(),
             );
         dress(el, t, &look, self.disabled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn field_actions_match_fields_on_solid_backgrounds_and_discs_on_art() {
+        let theme =
+            |dark| crate::theme::derive(rune::hex("#ef4444").unwrap(), 25., 0.008, 0.15, dark);
+        let light = theme(false);
+        let action = look(&light, Kind::Field, false, false);
+        let (fill, edge) = light.field_colors();
+        assert_eq!((action.fill, action.outline), (fill, Some(edge)));
+
+        let dark = theme(true);
+        let action = look(&dark, Kind::Field, true, false);
+        let disc = look(&dark, Kind::Tonal, true, false);
+        assert_eq!((action.fill, action.outline), (disc.fill, disc.outline));
     }
 }
