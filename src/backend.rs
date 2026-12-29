@@ -4,20 +4,27 @@
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::artwork::{Artwork, Image};
+pub use crate::artwork::{Artwork, Branding, Image};
 use crate::i18n::{tr, trf};
 pub use lumen_silo::{
     Candidate, Change, Client, DeviceLogin, DeviceStatus, Error, FAVOURITES, Grants, Inbox,
     Languages, Previews, Rejection, Result, SearchResults, WATCHLIST, dashboard, party, playback,
     requests,
 };
-use lumen_silo::{KeyringError, SignIn, requests::Quota};
+use lumen_silo::{KeyringError, requests::Quota};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backend {
     #[default]
     Silo,
+}
+
+pub struct SignIn {
+    pub server: crate::app::Server,
+    pub password: bool,
+    pub provider: Option<String>,
+    pub branding: Branding,
 }
 
 impl Backend {
@@ -28,11 +35,25 @@ impl Backend {
     }
 
     /// Runs on the connection worker before any saved login is considered.
-    pub fn connect(self, address: &str, device: String) -> Result<(Client, SignIn)> {
+    pub fn connect(
+        self,
+        address: &str,
+        device: String,
+        previous: Branding,
+    ) -> Result<(Client, SignIn)> {
         match self {
             Self::Silo => {
                 let client = client(address, device)?;
-                let sign_in = client.discover()?;
+                let found = client.discover()?;
+                let server = crate::app::Server::from(found.server);
+                let branding =
+                    previous.refresh(&client, server.accent, found.background.as_deref());
+                let sign_in = SignIn {
+                    server,
+                    password: found.password,
+                    provider: found.provider,
+                    branding,
+                };
                 Ok((client, sign_in))
             }
         }

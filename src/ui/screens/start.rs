@@ -10,37 +10,45 @@ use crate::theme::{
     tok::{radius, size, space},
 };
 use crate::ui::kit::controls::TextField;
-use crate::ui::kit::{self, Button, brand, button::Size};
+use crate::ui::kit::{self, Button, button::Size};
 use crate::ui::shell::{self, Chrome, Page};
 use crate::ui::{art, font, icons};
 
 const CARD_WIDTH: f32 = 420.0;
-/// The window height from which the logo fits over the tallest form.
-const LOGO_FROM: f32 = 600.0;
 const INPUT: &str = "signin-address-input";
 
 pub(super) fn backdrop(s: &State, t: &Theme) -> El {
-    let branded = s
-        .screens
-        .signin
-        .background
-        .as_ref()
-        .and_then(|(_, image)| image.pixels());
-    if let Some(pixels) = branded {
+    let page = &s.screens.signin;
+    let ground = if let Some(pixels) = page.branding.pixels() {
         el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .a11y_hidden()
             .inert()
             .fill(t.bg)
             .child(
                 el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                    .key("signin-background")
                     .pixels_fit(&pixels, SurfaceFit::Fill),
             )
             .child(
                 el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
                     .fill(t.bg.alpha(if t.dark { 0.68 } else { 0.52 })),
             )
+    } else if page.reconnect_until.is_some() {
+        // Don't flash the halftone while discovering a server or going straight to Home.
+        el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+            .inert()
+            .a11y_hidden()
     } else {
-        art::halftone::backdrop(t).inert()
+        art::halftone::backdrop(t).key("signin-halftone").inert()
+    };
+    if t.tv {
+        // On a television the words stand on the picture without a card.
+        ground.child(
+            el().pin(Some(0.), Some(0.), Some(0.), Some(0.))
+                .fill(t.bg.alpha(0.82)),
+        )
+    } else {
+        ground
     }
 }
 
@@ -65,6 +73,15 @@ pub(super) fn address_field(page: &signin::Screen) -> TextField<'_> {
 }
 
 pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+    if let Some(until) = s.screens.signin.reconnect_until {
+        let quiet = cx.wall_time() < until;
+        if quiet {
+            cx.wake_at_wall_time(until);
+        }
+        if quiet || s.server.is_none() {
+            return reconnecting(s, t, cx, quiet);
+        }
+    }
     if t.tv {
         return signin::tv(s, t, cx);
     }
@@ -83,9 +100,6 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .radius(radius::R4)
         .fill(t.surface_1)
         .border(1.0, t.line_2)
-        // In the card, because the words don't read on a server's own picture. A lower window
-        // needs the height for the form.
-        .children((h >= LOGO_FROM).then(|| brand::lockup(t, 26.).key("wordmark").mb(space::S5)))
         .child(match &s.server {
             None => address(s, t, short),
             Some(server) => signin::form(s, t, cx, server, short),
@@ -138,6 +152,34 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .scroll(ScrollSpec::default())
                 .child(inner),
         );
+    shell::page(s, t, cx, Page::new(body).chrome(Chrome::Bare).own_scroll())
+}
+
+fn reconnecting(s: &State, t: &Theme, cx: &mut Cx<State>, quiet: bool) -> El {
+    let mut body = col()
+        .key("signin-reconnecting")
+        .w_full()
+        .h_full()
+        .center()
+        .gap(space::S4)
+        .fill(t.bg)
+        .child(backdrop(s, t));
+    if !quiet {
+        body = body
+            .child(
+                text(tr("start.connecting"))
+                    .role("status")
+                    .font(font::STRONG)
+                    .color(t.fg),
+            )
+            .child(
+                Button::new(tr("common.cancel"))
+                    .build(t)
+                    .key("signin-back")
+                    .on_mount(|s: &mut State, tx: &mut Tx| tx.focus("signin-back", s.tv_mode()))
+                    .on_press(signin::cancel_connect),
+            );
+    }
     shell::page(s, t, cx, Page::new(body).chrome(Chrome::Bare).own_scroll())
 }
 
