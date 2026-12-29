@@ -248,6 +248,160 @@ fn marking_a_movie_watched_changes_the_button_on_artwork() {
 }
 
 #[test]
+fn hovering_a_credit_or_portrait_leaves_its_neighbours_still() {
+    use crate::model::{CastCredit, Catalog, Item, Kind};
+
+    let mut win = Window::new((640., 1120.), Mode::Dark, "de", |s| {
+        let mut film = Item::new("film", Kind::Movie, "lib", "Film");
+        film.cast = [
+            ("Ella Purnell", "Jinx", "ella"),
+            ("Hailee Steinfeld", "Vi", "hailee"),
+            ("Katie Leung", "Caitlyn", ""),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, role, id))| CastCredit {
+            name: name.into(),
+            character: role.into(),
+            person_id: id.into(),
+            order: i as u32,
+            photo: None,
+        })
+        .collect();
+        film.studios.push("Fortiche Production".into());
+        film.networks.push("Netflix".into());
+        s.session = Session::SignedIn;
+        s.route = Route::Detail(film.id.clone());
+        s.catalog = Catalog::new(vec![], vec![film], vec![], vec![]);
+    });
+    let billing = win.bounds("detail-billing");
+    let actor = win.bounds("detail-person-0");
+    let next = win.bounds("detail-person-1");
+    let rest = win.shot("credits");
+    let (x, y) = win.rt.find("detail-credit-0-1").unwrap();
+    win.rt.pointer_move(x, y);
+    win.settle();
+    let link = win.shot("credit-hover");
+    assert!(changed_pixels(&rest, &link, billing) > 20);
+    assert_eq!(changed_pixels(&rest, &link, next), 0);
+    let [x, y, w, h] = actor;
+    win.rt.pointer_move((x + w / 2) as f32, (y + h - 26) as f32);
+    win.settle();
+    let hover = win.shot("portrait-hover");
+    assert!(changed_pixels(&rest, &hover, actor) > 20);
+    assert_eq!(changed_pixels(&rest, &hover, next), 0);
+    assert_eq!(actor, win.bounds("detail-person-0"));
+    assert_eq!(changed_pixels(&rest, &hover, billing), 0);
+
+    let guest = win.bounds("detail-person-2");
+    let (x, y) = win.rt.find("detail-person-2").unwrap();
+    win.rt.pointer_move(x, y);
+    win.settle();
+    assert_eq!(
+        changed_pixels(&rest, &win.shot("portrait-no-profile"), guest),
+        0
+    );
+}
+
+#[test]
+fn a_caption_lights_its_picture_and_title_but_not_its_metadata() {
+    use crate::model::SectionType;
+
+    let key = "home-shelf-0-0";
+    for (name, mode) in [("poster", Mode::Light), ("queue", Mode::Dark)] {
+        let mut win = Window::new((960., 960.), mode, "en", |s| {
+            signed_in(s);
+            let item = s.catalog.item_mut("item-0").unwrap();
+            item.year = Some(2024);
+            if name == "queue" {
+                item.user.position_seconds = Some(600);
+                let mut rows = s.catalog.sections().to_vec();
+                rows[0].section_type = SectionType::ContinueWatching;
+                s.catalog.finish_home(rows, vec![]);
+            }
+        });
+        let card @ [x, y, w, h] = win.bounds(key);
+        let art @ [_, _, _, picture] = win.bounds("home-shelf-0-0-art");
+        // Leave out the gap below the picture where the focus ring is drawn.
+        let caption = [x, y + picture + 8, w, h - picture - 8];
+        let rest = win.shot(&format!("{name}-rest"));
+        // Even the last line of the caption belongs to the card.
+        win.rt.pointer_move((x + 12) as f32, (y + h - 9) as f32);
+        win.settle();
+        let hover = win.shot(&format!("{name}-hover"));
+        assert_eq!(win.bounds(key), card);
+        assert!(changed_pixels(&rest, &hover, art) > 100);
+        assert!(changed_pixels(&rest, &hover, caption) > 20);
+        assert_eq!(changed_pixels(&rest, &hover, [x, y + h - 18, w, 18]), 0);
+
+        win.rt.pointer_move(1., 1.);
+        win.rt.update(|_, tx| tx.focus(key, true));
+        win.settle();
+        let focused = win.shot(&format!("{name}-focus"));
+        assert_eq!(focus(&win.rt), key);
+        assert!(changed_pixels(&rest, &focused, [x, y - 5, w, 5]) > w as usize);
+        assert_eq!(
+            changed_pixels(&rest, &focused, [x + 8, y + 8, w - 16, picture - 16]),
+            0
+        );
+        assert_eq!(changed_pixels(&rest, &focused, caption), 0);
+    }
+}
+
+#[test]
+fn a_link_underlines_its_words_even_when_the_pointer_is_over_the_padding() {
+    let mut win = Window::new(SIZE, Mode::Dark, "de", signed_in);
+    let key = "home-shelf-0-see-all";
+    let target @ [x, y, w, h] = win.bounds(key);
+    let rest = win.shot("see-all-rest");
+    win.rt.pointer_move((x + 3) as f32, (y + h / 2) as f32);
+    win.settle();
+    let hover = win.shot("see-all-hover");
+    assert_eq!(win.bounds(key), target);
+    assert_eq!(changed_pixels(&rest, &hover, [x, y, 9, h]), 0);
+    assert_eq!(changed_pixels(&rest, &hover, [x + w - 9, y, 9, h]), 0);
+    assert!(
+        (y + h / 2..y + h)
+            .any(|line| { changed_pixels(&rest, &hover, [x, line, w, 1]) >= (w - 22) as usize })
+    );
+    win.rt.pointer_move(1., 1.);
+    win.rt.update(|_, tx| tx.focus(key, true));
+    win.settle();
+    assert_eq!(
+        changed_pixels(&hover, &win.shot("see-all-focus"), target),
+        0
+    );
+    win.press(Key::Enter);
+    assert_eq!(
+        win.rt.state.route,
+        Route::Library(crate::model::MOVIES.into())
+    );
+}
+
+#[test]
+fn change_server_is_a_link_back_to_the_address() {
+    let mut win = Window::new((720., 640.), Mode::Light, "de", |s| {
+        s.route = Route::SignIn;
+        s.server = Some(crate::app::Server {
+            url: "https://media.example.org".into(),
+            name: "Silo".into(),
+            login_subtitle: String::new(),
+            accent: None,
+        });
+    });
+    let key = "signin-change-server";
+    let target = win.bounds(key);
+    let rest = win.shot("change-server-rest");
+    let (x, y) = win.rt.find(key).unwrap();
+    win.rt.pointer_move(x, y);
+    win.settle();
+    assert!(changed_pixels(&rest, &win.shot("change-server-hover"), target) > 20);
+    win.click(key);
+    assert_eq!(win.rt.state.route, Route::Start);
+    win.bounds("signin-address");
+}
+
+#[test]
 fn a_pale_accent_has_a_visible_checkmark() {
     let mut win = Window::new((1440., 1080.), Mode::Light, "en", |s| {
         s.route = Route::Settings(SettingsPane::Appearance);

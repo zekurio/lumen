@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     Availability, Badge, Date, Id, Item, Kind, Library, LibraryKind, LibraryQuery, MOVIES,
-    MediaVersion, Profile, SHOWS, Section, SortBy, SortOrder, Span, TimeOfDay,
+    MediaVersion, Production, Profile, SHOWS, Section, SortBy, SortOrder, Span, TimeOfDay,
 };
 
 /// Everything Lumen knows about one server for one profile. Owns the data and answers what a
@@ -16,6 +16,8 @@ pub struct Catalog {
     /// Films and series across the libraries, and the parts of them each library holds. See
     /// [`Span`].
     spans: Vec<Library>,
+    /// Lists opened from credits, never destinations in the header.
+    productions: HashMap<Id, Library>,
     items: Vec<Item>,
     index: HashMap<Id, usize>,
     /// Secondary indices so lookups never scan the whole catalogue.
@@ -107,6 +109,7 @@ impl Catalog {
         let active_profile = profiles.iter().position(|p| p.is_primary).unwrap_or(0);
         let mut catalog = Catalog {
             spans: spans(&libraries),
+            productions: HashMap::new(),
             libraries,
             items,
             index,
@@ -260,7 +263,10 @@ impl Catalog {
         }
         page.extend(ids);
         let mut lists = self.libraries.iter_mut().chain(&mut self.spans);
-        if let Some(lib) = lists.find(|l| l.id == library) {
+        if let Some(lib) = lists
+            .find(|l| l.id == library)
+            .or_else(|| self.productions.get_mut(library))
+        {
             lib.total_count = total.unwrap_or(lib.total_count).max(page.len() as u32);
         }
         self.bump();
@@ -407,6 +413,24 @@ impl Catalog {
             .iter()
             .chain(&self.spans)
             .find(|l| l.id == id)
+            .or_else(|| self.productions.get(id))
+    }
+
+    /// Keep a separate grid and count for each studio or network the viewer opens.
+    pub fn production_list(&mut self, kind: Production, name: &str) -> Id {
+        let id = kind.list(name);
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.productions.entry(id.clone())
+        {
+            slot.insert(Library {
+                id: id.clone(),
+                name: name.to_owned(),
+                kind: LibraryKind::Mixed,
+                sort_order: 0,
+                total_count: 0,
+            });
+            self.bump();
+        }
+        id
     }
 
     /// The libraries that fill `list`, one of [`MOVIES`] and [`SHOWS`], when it has several.
@@ -427,6 +451,20 @@ impl Catalog {
                 page.iter()
                     .filter_map(|id| self.item(id))
                     .filter(|i| i.kind.is_top_level())
+                    .collect(),
+            );
+        }
+        if let Some((kind, name)) = Production::parse(library_id) {
+            let items = self.top_level.iter().map(|&i| &self.items[i]);
+            return Some(
+                items
+                    .filter(|item| {
+                        let names = match kind {
+                            Production::Studio => &item.studios,
+                            Production::Network => &item.networks,
+                        };
+                        names.iter().any(|n| n.trim() == name)
+                    })
                     .collect(),
             );
         }

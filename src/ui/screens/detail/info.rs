@@ -1,18 +1,44 @@
 //! Keep the synopsis readable. Wide windows can put billing beside the
 //! synopsis, while compact windows stack the file below both.
 
-use crate::model::{AudioTrackText, CatalogText, MediaVersionText};
+use crate::model::{AudioTrackText, BillingLine, BillingLink, CatalogText, MediaVersionText};
 use rune::{El, col, el, icon, memo, row, spacer, text};
 
 use super::Target;
 use super::actions::VERSION_MENU;
-use crate::app::State;
+use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::theme::{Theme, tok::space};
 use crate::ui::kit::overlay::menu;
 
-use crate::ui::kit::{Button, brand};
+use crate::ui::kit::{Button, brand, link};
 use crate::ui::{font, icons};
+
+fn billing_names(t: &Theme, row: usize, line: BillingLine) -> El {
+    let mut names = text(line.names);
+    if line.links.is_empty() {
+        return names;
+    }
+
+    let mut targets = Vec::new();
+    for (i, (range, target)) in line.links.into_iter().enumerate() {
+        let key = format!("detail-credit-{row}-{i}");
+        names = names.link(link::inline(t, range, &key));
+        targets.push((key, target));
+    }
+    names.on_link(move |s: &mut State, key, _| {
+        let Some((_, target)) = targets.iter().find(|(k, _)| k == key) else {
+            return;
+        };
+        let route = match target {
+            BillingLink::Person(id) => Route::Person(id.clone()),
+            BillingLink::Production(kind, name) => {
+                Route::Library(s.catalog.production_list(*kind, name))
+            }
+        };
+        s.go(route);
+    })
+}
 
 pub fn info(
     s: &State,
@@ -63,7 +89,8 @@ pub fn info(
                 t,
                 lines
                     .into_iter()
-                    .map(|line| (line.job, line.names.join(", "))),
+                    .enumerate()
+                    .map(|(i, line)| (line.job, billing_names(t, i, line))),
                 false,
             )
             .key("detail-billing")
@@ -172,4 +199,93 @@ fn version_card(s: &State, t: &Theme, target: &Target) -> Option<El> {
         body = body.child(fact(t, &icons::SUBTITLES, subs));
     }
     Some(body.key("detail-version"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Session;
+    use crate::model::{CastCredit, Catalog, CrewCredit, Item, Kind, Production};
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn each_credit_opens_its_own_page() {
+        let mut film = Item::new("film", Kind::Movie, "lib", "Film");
+        film.crew = ["Writer", "Screenplay"]
+            .map(|job| CrewCredit {
+                name: "Zoë Lee".into(),
+                person_id: "writer".into(),
+                job: job.into(),
+                photo: None,
+            })
+            .into();
+        film.cast = [
+            (2, "Zoë Lee", "actor"),
+            (0, "Renée", "first"),
+            (1, "Guest", ""),
+        ]
+        .into_iter()
+        .map(|(order, name, id)| CastCredit {
+            name: name.into(),
+            person_id: id.into(),
+            order,
+            character: String::new(),
+            photo: None,
+        })
+        .collect();
+        film.studios = vec!["".into(), "North".into()];
+        film.networks = vec!["North".into()];
+        let mut other = Item::new("other", Kind::Series, "lib", "Other");
+        other.networks = vec!["North".into()];
+        let s = State {
+            session: Session::SignedIn,
+            route: Route::Detail("film".into()),
+            catalog: Catalog::new(vec![], vec![film, other], vec![], vec![]),
+            ..State::default()
+        };
+        let mut rt = Runtime::new(s, crate::ui::view, (920., 1400.), Env::default());
+        rt.frame(0.);
+        assert!(rt.find("detail-credit-0-2").is_none());
+        assert!(rt.find("detail-credit-1-1").is_none());
+        for (key, destination) in [
+            ("detail-credit-0-0", Route::Person("first".into())),
+            ("detail-credit-0-1", Route::Person("actor".into())),
+            ("detail-person-2", Route::Person("actor".into())),
+            ("detail-credit-1-0", Route::Person("writer".into())),
+            (
+                "detail-credit-2-0",
+                Route::Library(Production::Studio.list("North")),
+            ),
+            (
+                "detail-credit-3-0",
+                Route::Library(Production::Network.list("North")),
+            ),
+        ] {
+            assert!(rt.find(key).is_some(), "{key}");
+            rt.click(key);
+            rt.frame(0.1);
+            assert_eq!(rt.state.route, destination, "{key}");
+            if let Route::Library(id) = destination {
+                assert_eq!(rt.state.catalog.library(&id).unwrap().name, "North");
+                assert!(rt.find("library-tile-film").is_some());
+                assert_eq!(
+                    rt.find("library-tile-other").is_some(),
+                    id == Production::Network.list("North")
+                );
+                assert!(rt.state.catalog.libraries().is_empty());
+            }
+            rt.update(|s, _| assert!(s.back()));
+            rt.frame(0.1);
+            assert_eq!(rt.state.route, Route::Detail("film".into()));
+        }
+
+        // Tab skips the guest without a profile, even between two links on one line.
+        rt.update(|_, tx| tx.focus("detail-more-trigger", true));
+        rt.frame(0.1);
+        for key in [rune::Key::Tab, rune::Key::Tab, rune::Key::Enter] {
+            rt.key(key.into());
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.state.route, Route::Person("actor".into()));
+    }
 }

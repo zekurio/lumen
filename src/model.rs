@@ -5,10 +5,35 @@ pub mod format;
 
 /// One line of the billing block: a role and the names alongside it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BillingLine<'a> {
+pub struct BillingLine {
     /// Such as "Created by", "Starring" or "Music by".
     pub job: &'static str,
-    pub names: Vec<&'a str>,
+    pub names: String,
+    pub links: Vec<(std::ops::Range<usize>, BillingLink)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BillingLink {
+    Person(Id),
+    Production(Production, String),
+}
+
+impl BillingLine {
+    fn people(job: &'static str, people: Vec<(&str, &str)>) -> Self {
+        let mut names = String::new();
+        let mut links = Vec::new();
+        for (name, id) in people {
+            if !names.is_empty() {
+                names.push_str(", ");
+            }
+            let start = names.len();
+            names.push_str(name);
+            if !id.trim().is_empty() {
+                links.push((start..names.len(), BillingLink::Person(id.to_owned())));
+            }
+        }
+        Self { job, names, links }
+    }
 }
 
 /// How many cast names the billing block shows after "Starring".
@@ -243,7 +268,7 @@ pub trait CatalogText {
     fn facts(&self, item: &Item) -> Vec<String>;
     /// The billing block, in the order the board sets it: created by, directed by, starring,
     /// read by, written by, music by, studios and networks. Omit empty rows.
-    fn billing<'a>(&self, item: &'a Item) -> Vec<BillingLine<'a>>;
+    fn billing(&self, item: &Item) -> Vec<BillingLine>;
 }
 impl CatalogText for Catalog {
     fn facts(&self, item: &Item) -> Vec<String> {
@@ -283,33 +308,31 @@ impl CatalogText for Catalog {
         }
         out
     }
-    fn billing<'a>(&self, item: &'a Item) -> Vec<BillingLine<'a>> {
-        let crew = |jobs: &[&str]| -> Vec<&'a str> {
-            let mut names: Vec<&'a str> = Vec::new();
+    fn billing(&self, item: &Item) -> Vec<BillingLine> {
+        let crew = |jobs: &[&str]| {
+            let mut people = Vec::new();
             for c in &item.crew {
-                if jobs.contains(&c.job.as_str()) && !names.contains(&c.name.as_str()) {
-                    names.push(&c.name);
+                let credit = (c.name.trim(), c.person_id.as_str());
+                if jobs.contains(&c.job.as_str())
+                    && !credit.0.is_empty()
+                    && !people.contains(&credit)
+                {
+                    people.push(credit);
                 }
             }
-            names
+            people
         };
-        let mut cast: Vec<_> = item.cast.iter().collect();
-        cast.sort_by_key(|c| c.order);
-        let starring: Vec<&'a str> = cast
+        let mut cast: Vec<_> = item
+            .cast
             .iter()
-            .take(STARRING)
-            .map(|c| c.name.as_str())
+            .filter(|c| !c.name.trim().is_empty())
             .collect();
-        // Lead production credits keep this short even on a co-production
-        // with a long list of distributors and regional networks.
-        let primary = |names: &'a [String]| {
-            names
-                .iter()
-                .map(|name| name.trim())
-                .find(|name| !name.is_empty())
-                .into_iter()
-                .collect()
-        };
+        cast.sort_by_key(|c| c.order);
+        let starring = cast
+            .into_iter()
+            .take(STARRING)
+            .map(|c| (c.name.trim(), c.person_id.as_str()))
+            .collect();
         let lines = [
             (tr("credits.created_by"), crew(&["Creator"])),
             (tr("credits.directed_by"), crew(&["Director"])),
@@ -323,13 +346,28 @@ impl CatalogText for Catalog {
                 tr("credits.music_by"),
                 crew(&["Original Music Composer", "Composer"]),
             ),
-            (tr("credits.studio"), primary(&item.studios)),
-            (tr("credits.network"), primary(&item.networks)),
         ];
-        lines
+        let mut lines: Vec<_> = lines
             .into_iter()
-            .filter(|(_, names)| !names.is_empty())
-            .map(|(job, names)| BillingLine { job, names })
-            .collect()
+            .filter(|(_, people)| !people.is_empty())
+            .map(|(job, people)| BillingLine::people(job, people))
+            .collect();
+        // Only the lead studio and network, even on a long co-production.
+        for (job, kind, names) in [
+            (tr("credits.studio"), Production::Studio, &item.studios),
+            (tr("credits.network"), Production::Network, &item.networks),
+        ] {
+            if let Some(name) = names.iter().map(|n| n.trim()).find(|n| !n.is_empty()) {
+                lines.push(BillingLine {
+                    job,
+                    names: name.to_owned(),
+                    links: vec![(
+                        0..name.len(),
+                        BillingLink::Production(kind, name.to_owned()),
+                    )],
+                });
+            }
+        }
+        lines
     }
 }

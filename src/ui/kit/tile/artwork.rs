@@ -1,7 +1,7 @@
 //! Artwork tiles: poster, still and square. Square because you look at them: radius `R3`, no
 //! border. Hover is a hairline and a slight scale, keyboard focus the focus ring.
 
-use rune::{Anim, El, col, el, icon, row, text};
+use rune::{Anim, Cursor, El, col, el, icon, row, text};
 
 use super::caption;
 use super::grid::Lane;
@@ -39,12 +39,14 @@ impl Shape {
     }
 }
 
-/// A look the gallery and the boards draw without a pointer or a keyboard.
+/// How the card, its picture and its title respond to input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pose {
     /// As the tile is at rest. Hover and focus still work.
     #[default]
     Live,
+    /// Nothing to open. Only the TV remote stops here as it crosses the shelf.
+    Passive,
     /// Drawn hovered: the ring and a slight scale.
     Hovered,
     /// Drawn with keyboard focus: the focus ring.
@@ -192,7 +194,7 @@ impl Tile {
         self
     }
 
-    /// Draw a hover or focus look without input, for the gallery and the boards.
+    /// Set the card's interaction, or preview a state without input.
     pub fn pose(mut self, pose: Pose) -> Self {
         self.pose = pose;
         self
@@ -240,7 +242,7 @@ impl Tile {
             frame = frame.key(key);
         }
         // A remote cannot reach a button inside a tile, so there it has none.
-        if !t.tv && (self.reveal.is_some() || more.is_some()) {
+        if !t.tv && self.pose != Pose::Passive && (self.reveal.is_some() || more.is_some()) {
             frame = frame.children(reveal(t, w, h, hovered, self.reveal, more));
         }
         if let Some(p) = self.progress {
@@ -274,6 +276,69 @@ impl Tile {
             );
         }
 
+        let tile = self.pose.card(t, frame, w, h).label(label);
+        match self.caption {
+            Caption::Below => tile.children(caption::caption(
+                t,
+                self.pose,
+                &self.title,
+                self.meta.as_deref(),
+                w,
+            )),
+            Caption::Queue(status) => tile.children(caption::queue(
+                t,
+                self.pose,
+                &self.title,
+                self.meta.as_deref(),
+                &status,
+                w,
+            )),
+            Caption::Hidden => tile,
+        }
+    }
+}
+
+impl Pose {
+    pub fn actionable(yes: bool) -> Self {
+        if yes { Self::Live } else { Self::Passive }
+    }
+
+    /// Add the caption to this column so that it shares the picture's hit target.
+    pub fn card(self, t: &Theme, picture: El, w: f32, h: f32) -> El {
+        let card = col().w(w);
+        if self == Self::Passive && !t.tv {
+            return card.focusable(false).child(picture);
+        }
+        let card = card
+            .focusable(true)
+            .hover_motion(motion::SETTLE, motion::SETTLE)
+            .child(self.framed(t, picture, w, h));
+        let card = if self == Self::Passive {
+            card
+        } else {
+            card.role("button").press_scale(0.98)
+        };
+        // Keyboard focus rings the picture without bringing up pointer controls.
+        if t.tv {
+            card.hover_group()
+        } else {
+            card.hover_group_pointer().cursor(Cursor::Pointer)
+        }
+    }
+
+    pub fn title(self, t: &Theme, words: &str) -> El {
+        let title = text(words.to_owned())
+            .color(t.fg)
+            .help_when_truncated(words.to_owned());
+        match self {
+            Self::Hovered => title.color(t.accent_text),
+            Self::Live if !t.tv => title.group_color(t.accent_text),
+            _ => title,
+        }
+    }
+
+    fn framed(self, t: &Theme, frame: El, w: f32, h: f32) -> El {
+        let hovered = self == Self::Hovered;
         // The hover ring sits outside the artwork, as CSS draws a spread shadow.
         let ring = el()
             .absolute(-RING, -RING)
@@ -308,38 +373,10 @@ impl Tile {
         } else {
             art.group_scale(grown)
         };
-        if self.pose == Pose::Focused {
-            art = art.outline(2.0, 2.0, t.accent_text);
+        if self == Self::Focused {
+            art = art.outline(width, gap, t.accent_text);
         }
-
-        let tile = col()
-            .w(w)
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .hover_motion(motion::SETTLE, motion::SETTLE)
-            .press_scale(0.98)
-            .child(art);
-        // At a desk the keyboard's focus is a ring alone, because the buttons a pointer
-        // brings up are not its to press.
-        let tile = if t.tv {
-            tile.hover_group()
-        } else {
-            tile.hover_group_pointer()
-        };
-        match self.caption {
-            Caption::Below => {
-                tile.children(caption::caption(t, &self.title, self.meta.as_deref(), w))
-            }
-            Caption::Queue(status) => tile.children(caption::queue(
-                t,
-                &self.title,
-                self.meta.as_deref(),
-                &status,
-                w,
-            )),
-            Caption::Hidden => tile,
-        }
+        art
     }
 }
 
@@ -411,20 +448,6 @@ fn reveal(
 pub fn on_hover(el: El) -> El {
     el.group_opacity(0., 1.)
         .group_motion(Anim::INSTANT, Anim::INSTANT)
-}
-
-/// The look of a picture whose card is under the remote: it grows and gets the ring, and the
-/// words below stay as they are. The card is the hover group.
-pub fn on_remote(picture: El, t: &Theme) -> El {
-    let (width, gap) = kit::ring(t);
-    // On the picture itself its rounded corners would cut the ring off.
-    col()
-        .items_start()
-        .radius(radius::R3)
-        .child(picture)
-        .focus_ring(width, gap, t.accent_text)
-        .focus_ring_radius(radius::R3 + width + gap)
-        .group_scale(TV_GROW)
 }
 
 /// A card, `.k-card`: a raised panel with a hairline edge, radius `R3`. It holds what a tile

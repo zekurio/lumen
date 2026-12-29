@@ -1,8 +1,9 @@
 //! Let Rune shape titles in the user's language. Long titles get a second
 //! line without changing the type size or the grid's row height.
 
-use rune::{El, TextStyle, text};
+use rune::{El, text};
 
+use super::Pose;
 use crate::theme::{Theme, tok::space};
 use crate::ui::font;
 
@@ -21,15 +22,14 @@ pub fn height(t: &Theme) -> f32 {
 }
 
 /// The lines under the artwork, for the tile to stack below it.
-pub fn caption(t: &Theme, title: &str, meta: Option<&str>, width: f32) -> Vec<El> {
-    let title = text(title.to_owned())
+pub fn caption(t: &Theme, pose: Pose, title: &str, meta: Option<&str>, width: f32) -> Vec<El> {
+    let title = pose
+        .title(t, title)
         .key("caption-title")
         .font(font::TILE)
-        .color(t.fg)
         .w(width)
         .max_lines(2)
         .mt(top(t))
-        .help_when_truncated(title.to_owned())
         .a11y_hidden();
     let meta = meta.map(|meta| {
         text(meta.to_owned())
@@ -44,23 +44,35 @@ pub fn caption(t: &Theme, title: &str, meta: Option<&str>, width: f32) -> Vec<El
 
 /// Keep the entire still for the episode frame. The title, episode and
 /// remaining time also form part of the detail target.
-pub fn queue(t: &Theme, title: &str, meta: Option<&str>, status: &str, width: f32) -> Vec<El> {
-    let line = |value: &str, style: TextStyle, color| {
-        text(value.to_owned())
-            .font(style)
-            .color(color)
-            .w(width)
-            .truncate()
-            .help_when_truncated(value.to_owned())
-            .a11y_hidden()
-    };
-    let title = line(title, font::TILE, t.fg);
-    let mut lines = vec![title.mt(top(t))];
+pub fn queue(
+    t: &Theme,
+    pose: Pose,
+    title: &str,
+    meta: Option<&str>,
+    status: &str,
+    width: f32,
+) -> Vec<El> {
+    let title = pose
+        .title(t, title)
+        .font(font::TILE)
+        .w(width)
+        .truncate()
+        .mt(top(t))
+        .a11y_hidden();
+    let mut lines = vec![title];
     for value in [meta.unwrap_or_default(), status]
         .into_iter()
         .filter(|v| !v.is_empty())
     {
-        lines.push(line(value, font::num(font::BODY.lh(18.)), t.fg_3));
+        lines.push(
+            text(value.to_owned())
+                .font(font::num(font::BODY.lh(SUB_LINE)))
+                .color(t.fg_3)
+                .w(width)
+                .truncate()
+                .help_when_truncated(value.to_owned())
+                .a11y_hidden(),
+        );
     }
     lines
 }

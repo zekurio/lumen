@@ -19,7 +19,7 @@ use crate::theme::{
 use crate::ui::kit::{
     self, Badge, Button, brand,
     request::{self, Step, Tone},
-    tile::{Lane, Mark, Shape, Shelf, Tile, poster_width},
+    tile::{Lane, Mark, Pose, Shape, Shelf, Tile, poster_width},
     tv,
 };
 use crate::ui::screens::detail::{PORTRAIT_W, Person, portrait, title_fit};
@@ -584,7 +584,10 @@ fn about(t: &Theme, subject: &Subject, w: f32) -> Option<El> {
     if credits.is_none() && !any {
         return None;
     }
-    let credits = credits.map(|lines| brand::billing(t, lines, false).max_w(TEXT_MAX));
+    let credits = credits.map(|lines| {
+        let rows = lines.into_iter().map(|(job, names)| (job, text(names)));
+        brand::billing(t, rows, false).max_w(TEXT_MAX)
+    });
     Some(
         col()
             .key("request-about")
@@ -669,12 +672,20 @@ fn season_shelf(
             let note = choice.and_then(|c| c.note).unwrap_or_default();
             tile = tile.mark(Mark::Request(tone, note.to_owned()));
         }
-        let tile = tile.build(t).key(key.clone());
         let number = season.number;
-        let library = detail.card.library_id.clone();
-        if choice.is_some_and(|c| c.choosable) {
+        let request = choice.is_some_and(|c| c.choosable);
+        let library = detail
+            .card
+            .library_id
+            .clone()
+            .filter(|_| season.presence != Presence::Missing);
+        let tile = tile
+            .pose(Pose::actionable(request || library.is_some()))
+            .build(t)
+            .key(key.clone());
+        if request {
             tile.on_press(move |s: &mut State| seasons::request_one(s, id, number, &key))
-        } else if let Some(item) = library.filter(|_| season.presence != Presence::Missing) {
+        } else if let Some(item) = library {
             tile.on_press(move |s: &mut State| s.go(Route::Detail(item.clone())))
         } else {
             tile

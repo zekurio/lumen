@@ -174,7 +174,9 @@ impl Shelf {
             .child(spacer());
         if let Some(action) = self.see_all.clone().filter(|_| !t.tv) {
             head = head.child(
-                see_all(t)
+                kit::link::label(t, tr("tile.see_all"), font::LABEL_S.lh(18.))
+                    .h(size::CONTROL_SM)
+                    .px(10.)
                     .key(format!("{}-see-all", self.key))
                     .label(trf!("tile.see_all_of", title = mid_sentence(&self.title)))
                     .on_press(move |s: &mut State, tx: &mut Tx| action(s, tx)),
@@ -327,30 +329,6 @@ pub fn see_all_tile(t: &Theme, w: f32, h: f32) -> El {
                 .a11y_hidden(),
         );
     kit::focus_ring(tile, t)
-}
-
-/// "See all": quiet text that you press, so it is round under the pointer.
-fn see_all(t: &Theme) -> El {
-    let style = font::LABEL_S;
-    let el = row()
-        .h(size::CONTROL_SM)
-        .px(10.0)
-        .center()
-        .radius(radius::FULL)
-        .role("link")
-        .focusable(true)
-        .hover_group()
-        .hover_fill(t.line)
-        .press_fill(t.line_2)
-        .hover_motion(motion::SNAP, motion::SNAP)
-        .child(
-            text(tr("tile.see_all"))
-                .font(style)
-                .color(t.fg_3)
-                .group_color(t.fg)
-                .a11y_hidden(),
-        );
-    kit::focus_ring(el, t)
 }
 
 /// A page spans the visible cards plus the gap to the first card on the next page.
