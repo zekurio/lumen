@@ -44,6 +44,13 @@ struct Change {
     through: String,
 }
 
+#[cfg(test)]
+pub(crate) fn idle(s: &State) -> bool {
+    let n = &s.shell.notifications;
+    // A write resets next_count to zero. The list can finish before poll starts the count.
+    !n.loading && !n.counting && n.next_count > 0.
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) {
     if s.session != Session::SignedIn || matches!(s.route, Route::Player(_)) {
         return;

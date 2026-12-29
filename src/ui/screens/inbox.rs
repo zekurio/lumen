@@ -278,7 +278,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
 mod tests {
     use super::*;
     use crate::app::{Route, Session};
-    use crate::ui::tv::testing::Remote;
+    use crate::ui::{shell::inbox::idle, tv::testing::Remote};
     use lumen_silo::test_server::Server;
     use serde_json::json;
     use std::{
@@ -358,10 +358,6 @@ mod tests {
         let mut remote = Remote::new(s);
         remote.wait(idle);
         remote
-    }
-
-    fn idle(s: &State) -> bool {
-        !s.shell.notifications.loading
     }
 
     fn unread(remote: &Remote) -> usize {
