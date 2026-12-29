@@ -213,6 +213,35 @@ impl<'a> Span<'a> {
     }
 }
 
+/// A production credit opens a list across the profile's libraries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Production {
+    Studio,
+    Network,
+}
+
+impl Production {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Studio => "lumen:studio/",
+            Self::Network => "lumen:network/",
+        }
+    }
+
+    pub fn list(self, name: &str) -> Id {
+        // A literal '?' must not start the track filters in Filter::list.
+        let name = name.replace('%', "%25").replace('?', "%3F");
+        format!("{}{name}", self.prefix())
+    }
+
+    pub fn parse(list: &str) -> Option<(Self, String)> {
+        [Self::Studio, Self::Network].into_iter().find_map(|kind| {
+            let name = list.strip_prefix(kind.prefix())?;
+            Some((kind, name.replace("%3F", "?").replace("%25", "%")))
+        })
+    }
+}
+
 /// One library, as `GET /api/v2/libraries` lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Library {

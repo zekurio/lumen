@@ -72,7 +72,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         .child(spacer());
     if !account {
         addr = addr.child(
-            link(t, tr("common.change_server"))
+            kit::link::label(t, tr("common.change_server"), font::STRONG)
                 .key("signin-change-server")
                 .on_press(|s: &mut State| super::leave(s)),
         );
@@ -555,18 +555,4 @@ pub(super) fn verification_address<'a>(uri: &'a str, fallback: &'a str) -> &'a s
     } else {
         address
     }
-}
-
-/// Accent text that does something.
-fn link(t: &Theme, label: &'static str) -> El {
-    let el = text(label)
-        .font(font::STRONG)
-        .color(t.accent_text)
-        .hover_group()
-        .group_color(t.fg)
-        .role("link")
-        .label(label)
-        .focusable(true)
-        .radius(radius::R1);
-    kit::focus_ring(el, t)
 }

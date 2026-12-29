@@ -636,7 +636,7 @@ fn details(s: &State, t: &Theme, target: &Target) -> El {
     }
     let credits = s.catalog.billing(item);
     for line in credits {
-        body = body.child(labelled(t, line.job, &line.names.join(", ")));
+        body = body.child(labelled(t, line.job, &line.names));
     }
     if let Some(playable) = s.catalog.playable(item)
         && let Some(version) = playable.versions.first()

@@ -91,7 +91,7 @@ pub fn loader<S>(t: &Theme, cx: &Cx<S>, size: f32) -> El {
 /// names starts under the first name, leaving the job column easy to scan.
 pub fn billing(
     t: &Theme,
-    credits: impl IntoIterator<Item = (&'static str, String)>,
+    credits: impl IntoIterator<Item = (&'static str, El)>,
     on_art: bool,
 ) -> El {
     let (label, ink) = if on_art {
@@ -110,7 +110,7 @@ pub fn billing(
                 .gap(space::S3)
                 .child(text(job).w(108.).font(style).color(label))
                 .child(
-                    text(names)
+                    names
                         .font(style)
                         .color(ink)
                         .grow(1.)

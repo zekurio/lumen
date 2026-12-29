@@ -11,7 +11,7 @@ mod mark;
 mod row;
 mod shelf;
 
-pub use artwork::{Pose, Shape, Tile, card, more_button, on_hover, on_remote, play_button};
+pub use artwork::{Pose, Shape, Tile, card, more_button, on_hover, play_button};
 pub use grid::{
     COL_GAP, Lane, POSTER_W, ROW_GAP, cell_height, columns, grid, poster_target, poster_width,
     row_gap, settled, step, virtual_grid,

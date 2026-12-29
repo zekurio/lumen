@@ -9,14 +9,11 @@ use crate::i18n::{job, tr, trf};
 use crate::model::{ImageRef, Item, Kind};
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::{
     font,
-    kit::{
-        self,
-        tile::{Lane, Shape, Shelf, on_remote, poster_width},
-    },
+    kit::tile::{Lane, Pose, Shape, Shelf, poster_width},
     screens::cards,
     shell,
 };
@@ -115,32 +112,26 @@ pub(in crate::ui) fn portrait(
     }
     let roles: Vec<_> = person.roles.iter().copied().map(job).collect();
     let roles = roles.join(", ");
-    if t.tv {
-        image = on_remote(image, t);
-    }
-    let words = text(person.name.to_owned())
+    let pose = Pose::actionable(!person.id.trim().is_empty());
+    let words = pose
+        .title(t, person.name)
         .mt(if t.tv { space::S4 } else { space::S2 })
         .w_full()
-        .font(name)
-        .color(t.fg);
+        .font(name);
     let words = if lines > 1 {
         words.wrap().max_lines(lines)
     } else {
         words.truncate()
     };
-    let mut tile = col()
+    let mut tile = pose
+        .card(t, image, w, h)
         .key(key)
-        .w(w)
-        .radius(radius::R3)
-        .focusable(true)
-        .role("group")
         .label(if roles.is_empty() {
             person.name.to_owned()
         } else {
             format!("{}, {roles}", person.name)
         })
-        .child(image)
-        .child(words.help_when_truncated(person.name.to_owned()));
+        .child(words);
     if !roles.is_empty() {
         tile = tile.child(
             text(roles.clone())
@@ -152,24 +143,12 @@ pub(in crate::ui) fn portrait(
                 .help_when_truncated(roles),
         );
     }
-    if t.tv {
-        tile = tile
-            .hover_group()
-            .hover_motion(motion::SETTLE, motion::SETTLE);
-    }
-    if person.id.is_empty() {
-        // The remote walks past everyone in the row, also past those without a page.
-        return tile.focusable(t.tv);
+    if pose == Pose::Passive {
+        return tile;
     }
     let id = person.id.to_owned();
-    let name = person.name.to_owned();
-    let tile = tile.role("link");
-    let tile = if t.tv {
-        tile
-    } else {
-        kit::focus_ring(tile.hover_fill(t.surface_1), t)
-    };
-    tile.on_press(move |s: &mut State| open(s, &id, &name))
+    tile.role("link")
+        .on_press(move |s: &mut State| s.go(Route::Person(id.clone())))
 }
 
 /// A shelf of tiles about `target` points wide.
@@ -351,10 +330,6 @@ fn paging_counts_visible_portraits_and_titles() {
         assert!(rt.find(&format!("{key}-prev")).is_none());
         assert!(rt.find(&format!("{key}-next")).is_none());
     }
-}
-
-pub(super) fn open(s: &mut State, id: &str, _name: &str) {
-    s.go(Route::Person(id.to_owned()));
 }
 
 /// When and where someone was born, and when they died.

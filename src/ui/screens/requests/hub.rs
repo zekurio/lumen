@@ -12,12 +12,12 @@ use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::kit::{
     self, Button,
     controls::Segmented,
-    tile::{self, Lane, Shape, Shelf, poster_width},
+    tile::{self, Lane, Pose, Shape, Shelf, poster_width},
 };
 use crate::ui::shell::{self, Page};
 use crate::ui::{font, icons};
@@ -361,25 +361,18 @@ fn shelf(s: &State, t: &Theme, sizes: Sizes, slot: &Slot, first: bool) -> Option
 fn brand(s: &State, t: &Theme, of: Brands, brand: &Brand, (w, h): (f32, f32)) -> El {
     let ground = brand.gradient.as_ref();
     let ground = ground.map(|(from, to)| (rune::hex(from), rune::hex(to)));
-    let mut tile = row()
+    let mut picture = row()
         .size(w, h)
         .center()
         .radius(radius::R3)
         .fill(t.ink)
-        .border(1., t.line_2)
-        .role("link")
-        .label(brand.name.clone())
-        .focusable(true)
-        .hover_group()
-        .hover_scale(if t.tv { 1.05 } else { 1.02 })
-        .hover_motion(motion::SETTLE, motion::SETTLE)
-        .press_scale(0.98);
+        .border(1., t.line_2);
     if let Some((Some(from), Some(to))) = ground {
-        tile = tile.linear_gradient(2.2, [(0., from), (1., to)]);
+        picture = picture.linear_gradient(2.2, [(0., from), (1., to)]);
     }
     let (lw, lh) = ((w * 0.7).round(), (h * 0.5).round());
     let logo = super::picture(&brand.name, &brand.logo);
-    tile = tile.child(match s.still(&logo).logo(t, lw, lh) {
+    picture = picture.child(match s.still(&logo).logo(t, lw, lh) {
         Some(logo) => logo.a11y_hidden(),
         None => text(brand.name.clone())
             .font(font::HEAD_M)
@@ -391,5 +384,9 @@ fn brand(s: &State, t: &Theme, of: Brands, brand: &Brand, (w, h): (f32, f32)) ->
             .a11y_hidden(),
     });
     let route = Route::RequestList(List::Brand(of, brand.slug.clone()));
-    kit::focus_ring(tile, t).on_press(move |s: &mut State| s.go(route.clone()))
+    Pose::Live
+        .card(t, picture, w, h)
+        .role("link")
+        .label(brand.name.clone())
+        .on_press(move |s: &mut State| s.go(route.clone()))
 }

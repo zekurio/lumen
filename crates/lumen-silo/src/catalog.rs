@@ -13,8 +13,8 @@ use super::{Client, Error, Result};
 use crate::{Change, FAVOURITES, WATCHLIST};
 use lumen_catalog::{
     AudioTrack, Availability, CastCredit, Chapter, CrewCredit, Date, Filter, Id, ImageRef, Item,
-    Kind, Marker, MediaVersion, PictureRef, Rating, ShowStatus, Span, SubtitleTrack, UserData,
-    VideoRange,
+    Kind, Marker, MediaVersion, PictureRef, Production, Rating, ShowStatus, Span, SubtitleTrack,
+    UserData, VideoRange,
 };
 
 /// The languages of the audio tracks and of the subtitles in a list.
@@ -27,9 +27,15 @@ pub struct Languages {
     pub subtitles: Vec<String>,
 }
 
-/// Says in `query` which titles belong to `list`, and returns the library they are in when
-/// there is only one.
-fn scope<'a>(list: &'a str, query: &mut Vec<(&str, &'a str)>) -> &'a str {
+/// The library a card belongs to and any production rule for the catalogue query.
+/// The language facets take the same scope but do not accept rules.
+fn scope<'a>(
+    list: &'a str,
+    query: &mut Vec<(&str, &'a str)>,
+) -> (&'a str, Option<(Production, String)>) {
+    if let Some(credit) = Production::parse(list) {
+        return ("", Some(credit));
+    }
     match list {
         WATCHLIST => query.push(("source", "watchlist")),
         FAVOURITES => query.push(("source", "favorites")),
@@ -45,10 +51,10 @@ fn scope<'a>(list: &'a str, query: &mut Vec<(&str, &'a str)>) -> &'a str {
             if !library.is_empty() {
                 query.push(("library_id", library));
             }
-            return library;
+            return (library, None);
         }
     }
-    ""
+    ("", None)
 }
 
 #[derive(Deserialize)]
@@ -557,9 +563,9 @@ impl Client {
             query.push(("cursor", cursor));
         }
         let (list, audio, subtitles) = Filter::split_list(library);
-        let library = scope(list, &mut query);
+        let (library, production) = scope(list, &mut query);
         // One language can have several tags on the server.
-        let groups: Vec<_> = [("audio_language", audio), ("subtitle_language", subtitles)]
+        let mut groups: Vec<_> = [("audio_language", audio), ("subtitle_language", subtitles)]
             .into_iter()
             .filter_map(|(field, tags)| {
                 let rules: Vec<_> = tags?
@@ -569,6 +575,16 @@ impl Client {
                 Some(json!({"match": "any", "rules": rules}))
             })
             .collect();
+        if let Some((kind, name)) = production {
+            let field = match kind {
+                Production::Studio => "studio",
+                Production::Network => "network",
+            };
+            groups.push(json!({
+                "match": "all",
+                "rules": [{"field": field, "op": "is", "value": name}],
+            }));
+        }
         let any = !groups.is_empty();
         let groups = json!(groups).to_string();
         if any {
@@ -835,6 +851,48 @@ mod tests {
         ] {
             let found = client.browse(list, None, None).unwrap().items;
             assert_eq!((&*found[0].id, &*found[0].library_id), (id, library));
+        }
+    }
+
+    #[test]
+    fn production_credits_filter_by_exact_name_alongside_track_languages() {
+        let server = Server::new(|target, _, _| {
+            let url = reqwest::Url::parse(&format!("http://silo{target}")).unwrap();
+            let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+            assert!(!query.contains_key("library_id"));
+            if url.path().ends_with("/filters") {
+                return (200, b"{}".to_vec());
+            }
+            let groups: serde_json::Value = serde_json::from_str(&query["groups"]).unwrap();
+            let rules = groups.as_array().unwrap();
+            assert_eq!(rules.len(), 2);
+            assert_eq!(
+                rules[0]["rules"],
+                json!([{"field":"audio_language","op":"is","value":"de"}])
+            );
+            let rule = &rules[1]["rules"][0];
+            assert_eq!(rule["op"], "is");
+            assert_eq!(rule["value"], "A&B, 100%3F?");
+            let page =
+                json!({"items":[{"content_id":rule["field"],"title":"Film","type":"movie"}]});
+            (200, serde_json::to_vec(&page).unwrap())
+        });
+        let client = Client::for_test(&server.url(), "device".into())
+            .unwrap()
+            .as_profile("viewer", None);
+        let filter = Filter {
+            audio: Some("de".into()),
+            ..Filter::default()
+        };
+        for (kind, field) in [
+            (Production::Studio, "studio"),
+            (Production::Network, "network"),
+        ] {
+            let list = kind.list("A&B, 100%3F?");
+            client.languages(&list).unwrap();
+            let page = client.browse(&filter.list(&list), None, None).unwrap();
+            assert_eq!(page.items[0].id, field);
+            assert!(page.items[0].library_id.is_empty());
         }
     }
 

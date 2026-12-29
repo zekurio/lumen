@@ -10,14 +10,14 @@ use crate::i18n::{tr, trf};
 use crate::model::{Availability, Item, format};
 use crate::theme::{
     Theme,
-    tok::{motion, radius, size, space},
+    tok::{radius, size, space},
 };
 use crate::ui::font;
 use crate::ui::kit;
 use crate::ui::kit::Button;
 use crate::ui::kit::controls::Segmented;
 use crate::ui::kit::overlay::Toast;
-use crate::ui::kit::tile::{Lane, Mark, Shape, Shelf, on_hover, on_remote, play_button, seen};
+use crate::ui::kit::tile::{Lane, Mark, Pose, Shape, Shelf, on_hover, play_button, seen};
 use crate::ui::picture::Picture;
 use crate::ui::screens::cards::Selection;
 
@@ -373,41 +373,33 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
     if playable && ep.is_played() {
         spoken = format!("{spoken}, {}", Mark::Watched.spoken());
     }
-    let mut card = col()
+    let pose = Pose::actionable(playable);
+    let mut card = pose
+        .card(t, image, w, h)
         .key(key)
         .min_h(card_height(t, h))
-        .w(w)
-        .hover_group()
-        .role("button")
-        .label(spoken)
-        .focusable(true)
-        .radius(radius::R3);
+        .label(spoken);
     let card = if t.tv {
         let id = ep.id.clone();
-        card.hover_motion(motion::SETTLE, motion::SETTLE)
-            .child(on_remote(image, t))
-            .children(super::tv::episode_words(
-                t,
-                &title,
-                &facts,
-                ep.overview.as_deref(),
-            ))
-            .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
-                if on {
-                    s.screens.detail.episode = Some(id.clone());
-                }
-            })
+        card.children(super::tv::episode_words(
+            t,
+            &title,
+            &facts,
+            ep.overview.as_deref(),
+        ))
+        .on_focus_change(move |s: &mut State, on: bool, _: &mut Tx| {
+            if on {
+                s.screens.detail.episode = Some(id.clone());
+            }
+        })
     } else {
         card = card
-            .child(image)
             .child(
-                text(title.clone())
+                pose.title(t, &title)
                     .w_full()
                     .mt(space::S2)
                     .font(font::TILE)
-                    .color(t.fg)
-                    .truncate()
-                    .help_when_truncated(title),
+                    .truncate(),
             )
             .child(
                 text(facts)
@@ -428,7 +420,7 @@ fn episode(s: &State, t: &Theme, ep: &Item, current: bool, (w, h): (f32, f32)) -
                     .help_when_truncated(synopsis.clone()),
             );
         }
-        kit::focus_ring(card, t)
+        card
     };
     if playable {
         let id = ep.id.clone();

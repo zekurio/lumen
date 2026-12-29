@@ -90,6 +90,24 @@ fn a_series_asks_which_seasons() {
 }
 
 #[test]
+fn the_keyboard_skips_a_season_with_no_library_link_or_request_action() {
+    let mut rt = window(SERIES, false);
+    let focusable = |key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap()
+            .focusable
+    };
+    assert!(!focusable("request-page-seasons-0"));
+    assert!(focusable("request-page-seasons-1"));
+    rt.update(|_, tx| tx.focus("request-page-seasons-1", true));
+    settle(&mut rt);
+    press(&mut rt, Key::Enter);
+    assert_eq!(picked(&rt), [2]);
+}
+
+#[test]
 fn a_season_opens_the_choice_with_only_it_chosen() {
     let mut rt = window(SERIES, true);
     press(&mut rt, Key::Down);
