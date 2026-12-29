@@ -166,15 +166,16 @@ fn address(s: &State, t: &Theme, short: bool) -> El {
     }
 
     // While it connects, the status takes the label's place, so that nothing moves.
-    let label = (busy || !short).then(|| {
-        let label = if busy {
-            text(tr("start.connecting")).role("status")
-        } else {
-            text(tr("start.address")).a11y_hidden()
-        };
-        label.font(font::STRONG).color(t.fg_2)
-    });
-    let field = col().w_full().gap(6.).children(label).child(input);
+    let label = if busy {
+        text(tr("start.connecting")).role("status")
+    } else {
+        text(tr("start.address")).a11y_hidden()
+    };
+    let field = col()
+        .w_full()
+        .gap(6.)
+        .child(label.font(font::STRONG).color(t.fg_2))
+        .child(input);
 
     let action = if busy {
         Button::new(tr("common.cancel"))

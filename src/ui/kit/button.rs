@@ -343,7 +343,7 @@ impl<'a> IconButton<'a> {
         self
     }
 
-    /// The thing the button toggles is on. The icon takes the accent.
+    /// A selected toggle uses the accent, or an inverted disc over artwork.
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
         self
@@ -361,21 +361,25 @@ impl<'a> IconButton<'a> {
 
     pub fn build(self, t: &Theme) -> El {
         let quiet = self.kind == Kind::Quiet;
-        let mut look = look(t, self.kind, self.on_art && !quiet, self.disabled);
+        // A disc over artwork already has a white icon. Invert the disc on selection.
+        let kind = if self.on && self.on_art && !quiet {
+            Kind::Primary
+        } else {
+            self.kind
+        };
+        let mut look = look(t, kind, self.on_art && !quiet, self.disabled);
         if self.on_art && quiet && !self.disabled {
             look = Look {
                 fill: Color::TRANSPARENT,
                 hover: Color::WHITE.alpha(0.14),
                 pressed: Color::WHITE.alpha(0.22),
-                ink: t.on_ink_2,
+                ink: if self.on { t.on_ink } else { t.on_ink_2 },
                 hover_ink: t.on_ink,
                 outline: None,
             };
-        }
-        if self.on && !self.disabled {
-            let ink = if self.on_art { t.on_ink } else { t.accent_text };
-            look.ink = ink;
-            look.hover_ink = ink;
+        } else if self.on && !self.on_art && !self.disabled {
+            look.ink = t.accent_text;
+            look.hover_ink = t.accent_text;
         }
         let size = self.size.on(t);
         let side = if self.kind == Kind::Field {

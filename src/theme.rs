@@ -364,6 +364,16 @@ impl Lch {
         oklch(self.l.clamp(0.0, 1.0), self.c.max(0.0), self.h)
     }
 
+    /// Ink for a solid colour, including swatches that show the original, unadjusted seed.
+    pub fn foreground(self) -> Color {
+        Self::new(
+            if self.l < 0.68 { 0.985 } else { 0.16 },
+            self.c.min(0.02),
+            self.h,
+        )
+        .color()
+    }
+
     fn l(self, l: f32) -> Self {
         Lch { l, ..self }
     }
@@ -617,11 +627,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         seed.l.min(0.56)
     });
     let (hi, lo) = if dark { (0.045, 0.06) } else { (0.05, 0.05) };
-    let on_accent = Lch::new(
-        if fill.l < 0.68 { 0.985 } else { 0.16 },
-        fill.c.min(0.02),
-        fill.h,
-    );
+
     let accent_text = seed.l(if dark {
         seed.l.max(0.78)
     } else {
@@ -686,7 +692,7 @@ pub fn derive(accent: Color, hue: f32, tint: f32, depth: f32, dark: bool) -> The
         accent: fill.color(),
         accent_hi: fill.l(fill.l + hi).color(),
         accent_lo: fill.l(fill.l - lo).color(),
-        on_accent: on_accent.color(),
+        on_accent: fill.foreground(),
         accent_text: accent_text.color(),
         accent_tint: fill.mix(tint_share, surface_1).color(),
         accent_line: fill.mix(line_share, bg).color(),

@@ -16,6 +16,8 @@ mod theme;
 mod ui;
 #[cfg(any(all(debug_assertions, not(windows)), all(test, target_os = "linux")))]
 mod video_bench;
+#[cfg(test)]
+mod visual;
 
 use app::State;
 use lumen_mpv as mpv;

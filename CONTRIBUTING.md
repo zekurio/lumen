@@ -33,6 +33,20 @@ nix flake check
 
 `cargo nextest run` (or `cargo test`) starts real libmpv cores, serves test media over loopback, and drives unit tests through a headless `rune::Runtime`. It needs no display, credentials, or external server.
 
+### Visual tests
+
+The [visual tests](src/visual.rs) run with the normal suite. To keep screenshots for review, run this inside `nix develop`:
+
+```sh
+LUMEN_VISUAL_DIR=target/visual cargo test --locked --bin lumen visual::
+```
+
+Open the PNGs in `target/visual/` to compare the steps of each flow. The Windows CI job keeps its frames in `lumen-visual-windows` for seven days, including frames captured before a test failed.
+
+The tests drive the window with keys and clicks against a sample catalogue and loopback HTTP responses. Rune's CPU renderer draws the frames. It does not check GPU effects or video output. For a new regression, use an element key to locate the affected region and assert what should change or stay the same between frames. Comparing within a run avoids depending on platform font rasterization or native window controls.
+
+### Benchmarks
+
 To run the release performance benchmark suite (scrolling, navigation, layout, and artwork cache timings):
 
 ```sh

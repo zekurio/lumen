@@ -422,7 +422,12 @@ pub(crate) mod tests {
             .collect();
         let extra = |id: &str, kind| Library {
             id: id.into(),
-            name: id.into(),
+            name: match id {
+                crate::backend::WATCHLIST => crate::i18n::tr("common.watchlist"),
+                crate::backend::FAVOURITES => crate::i18n::tr("common.favourites"),
+                _ => id,
+            }
+            .into(),
             kind,
             sort_order: 1,
             total_count: 0,

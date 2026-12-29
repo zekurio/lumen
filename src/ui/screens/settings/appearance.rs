@@ -1315,8 +1315,8 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
         .label(tr("appearance.accents"));
     for (i, (name, color)) in choices.into_iter().enumerate() {
         let label = format!("{name}, {}", hex_of(color));
-        let on = color.hex() == accent.hex();
-        let mut well = Well::new(color, &label)
+        let well = Well::new(color, &label)
+            .selected(color.hex() == accent.hex())
             .build(t)
             .key(format!("settings-picker-well-{i}"))
             .on_press(move |s: &mut State| {
@@ -1327,15 +1327,7 @@ pub(super) fn picker(s: &State, t: &Theme) -> Option<El> {
                     edit_seeds(s, |seeds| seeds.accent = Accent::Fixed(color));
                 }
             });
-        if on {
-            well = well.checked(true).child(
-                el().absolute(7.0, 7.0)
-                    .size(14.0, 14.0)
-                    .center()
-                    .child(icon(&icons::CHECK, 14.0).color(t.on_accent))
-                    .a11y_hidden(),
-            );
-        }
+
         wells = wells.child(well);
     }
     let lch = Lch::of(accent);
