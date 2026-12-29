@@ -137,21 +137,53 @@
             fetchLFS = true;
           };
 
-          commonArgs = {
+          cargoArgs = {
             pname = manifest.name;
-            inherit (manifest) version;
-            src = rustSrc;
             inherit cargoVendorDir;
             strictDeps = true;
-
             nativeBuildInputs = [ pkgs.pkg-config ] ++ pkgs.lib.optionals isLinux [ pkgs.makeWrapper ];
-            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
-
-            env.LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";
+            buildInputs = pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
           };
 
-          # Cached dependency compilation shared by the release package, clippy, and tests.
-          cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+          # Only Crane's stub workspace gets a fixed application version. A release bump
+          # changes both Cargo files, but neither the dependencies nor their features.
+          stubVersion = "0.0.0";
+          stubManifest =
+            args:
+            let
+              toml = craneLib.cleanCargoToml args;
+            in
+            if toml.package.name or null == manifest.name then
+              pkgs.lib.recursiveUpdate toml { package.version = stubVersion; }
+            else
+              toml;
+          lockEntry = version: "name = \"${manifest.name}\"\nversion = \"${version}\"";
+          stubLock = builtins.replaceStrings [ (lockEntry manifest.version) ] [ (lockEntry stubVersion) ] (
+            builtins.readFile ./Cargo.lock
+          );
+          cargoArtifacts = craneLib.buildDepsOnly (
+            cargoArgs
+            // {
+              version = stubVersion;
+              dummySrc = (craneLib.mkDummySrc.override { cleanCargoToml = stubManifest; }) {
+                # mkDummySrc also copies Cargo.lock from src, even with an explicit lock.
+                src = pkgs.lib.cleanSourceWith {
+                  src = rustSrc;
+                  filter = path: _: baseNameOf path != "Cargo.lock";
+                };
+                cargoLock = pkgs.writeText "Cargo.lock" stubLock;
+              };
+            }
+          );
+
+          commonArgs = cargoArgs // {
+            inherit (manifest) version;
+            src = rustSrc;
+            # lumen-mpv links directly. Asking Nix for mpv.dev here rebuilds the
+            # custom FFmpeg even when the runtime is already in the binary cache.
+            buildInputs = cargoArgs.buildInputs ++ [ mpv.out ];
+            env.LUMEN_MPV_LIB_DIR = "${mpv.out}/lib";
+          };
 
           lumen = craneLib.buildPackage (
             commonArgs
@@ -258,6 +290,7 @@
 
           legacyPackages = {
             lumen-deps = cargoArtifacts;
+            lumen-mpv-dev = mpv.dev;
             lumen-vendor = cargoVendorDir;
             lumen-rune-src = runeSrc;
           };
