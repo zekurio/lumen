@@ -78,7 +78,8 @@ Platform tracking: [#1](https://github.com/zekurio/lumen/issues/1) (Windows), [#
 | [Contributing](CONTRIBUTING.md) | Nix dev shell, checks, CI, and live smoke tests |
 | [Releasing](docs/releasing.md) | Release workflow, `changelog:*` labels, packaging, and signing |
 | [Security](SECURITY.md) | Private vulnerability reporting |
-| [AGENTS.md](AGENTS.md) | Codebase map and Silo protocol notes |
+| [Architecture](docs/architecture.md) | Workspace map and request flow |
+| [AGENTS.md](AGENTS.md) | Build, playback, and UI rules for coding agents |
 
 ## License
 

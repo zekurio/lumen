@@ -45,4 +45,4 @@ cargo check --locked --release --workspace
 cargo check --locked --release --workspace --tests
 ```
 
-Member test helpers use dev-dependency features because a dependency does not inherit the caller's `cfg(test)`. [AGENTS.md](../AGENTS.md) covers GPU checks, release scrolling benchmarks and opt-in Silo tests. See [CONTRIBUTING.md](../CONTRIBUTING.md) for platform setup.
+Member test helpers use dev-dependency features because a dependency does not inherit the caller's `cfg(test)`. See [AGENTS.md](../AGENTS.md#playback-and-profiles) for the GPU check and [CONTRIBUTING.md](../CONTRIBUTING.md#check-a-change) for benchmarks, platform setup and live Silo tests.

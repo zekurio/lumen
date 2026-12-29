@@ -115,8 +115,8 @@ LUMEN_TEST_PASSWORD=secret \
 - Never log passwords, PINs, refresh tokens, verification links, or signed media URLs.
 - Put test-only helpers behind `#[cfg(test)]` or `#[cfg(any(debug_assertions, test))]` so release builds and `nix build` stay green.
 
-[AGENTS.md](AGENTS.md) maps the current modules and points to the upstream Silo playback protocol docs.
 The [architecture guide](docs/architecture.md) maps the workspace dependencies and explains where to add code and tests.
+[AGENTS.md](AGENTS.md) summarises project rules and links to Silo's playback protocol.
 
 ## Pull requests
 
