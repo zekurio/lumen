@@ -121,7 +121,7 @@ fn open_highlighted(s: &mut State, tx: &mut Tx) {
 }
 
 /// Keys while the field has focus, before the editor sees them.
-fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx, compact: bool) -> bool {
     if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo || ev.mods.shift {
         return false;
     }
@@ -148,19 +148,23 @@ fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape if s.shell.jump || s.shell.search_open => {
             let empty = s.search.text.is_empty();
             s.shell.close_search(empty);
+            if compact && empty {
+                tx.focus_when_shown(bar::SEARCH_OPEN, true);
+            }
             true
         }
         _ => false,
     }
 }
 
-/// The search field, `width` wide, in the night colours over artwork.
-pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
+/// The search field, in the night colours over artwork.
+pub(super) fn field(s: &State, t: &Theme, clear: bool, cx: &Cx<State>) -> El {
+    let compact = cx.window_width() < size::COMPACT_BELOW;
     let shortcut = s.connection.keys_label(Act::Search);
     let field = TextField::search(FIELD, &s.search, |s| &mut s.search)
         .shortcut(shortcut.as_deref())
         .on_art(clear)
-        .width(width)
+        .width(bar::search_width(s, cx))
         .on_change(|s: &mut State, _: &mut Tx| {
             s.shell.jump = !s.search.text.trim().is_empty();
             s.shell.highlight = 0;
@@ -171,7 +175,7 @@ pub(super) fn field(s: &State, t: &Theme, clear: bool, width: f32) -> El {
         .key("header-search-box")
         .items_center()
         .child(field)
-        .on_key_preview(keys)
+        .on_key_preview(move |s, ev, tx| keys(s, ev, tx, compact))
         .on_focus_within_change(|s: &mut State, on: bool, _: &mut Tx| {
             if !on {
                 // The jump list's rows take no focus, so a press on one keeps the field

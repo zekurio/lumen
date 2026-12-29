@@ -4,7 +4,7 @@
 use rune::{Color, El, el, icon};
 
 use crate::theme::{
-    Theme,
+    Lch, Theme,
     tok::{motion, radius},
 };
 
@@ -16,16 +16,28 @@ use crate::ui::icons;
 pub struct Well<'a> {
     color: Color,
     label: &'a str,
+    selected: Option<bool>,
 }
 
 impl<'a> Well<'a> {
     /// `label` names the colour for a screen reader, such as "Accent, #EF4444".
     pub fn new(color: Color, label: &'a str) -> Self {
-        Well { color, label }
+        Well {
+            color,
+            label,
+            selected: None,
+        }
+    }
+
+    /// In a palette the well is a choice, not the button that opens the picker.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
     }
 
     pub fn build(self, t: &Theme) -> El {
-        el().size(28.0, 28.0)
+        let well = el()
+            .size(28.0, 28.0)
             .radius(radius::FULL)
             .fill(self.color)
             // A hairline 2 points out, with the window between, so any colour holds its edge.
@@ -36,7 +48,15 @@ impl<'a> Well<'a> {
             .focusable(true)
             .press_scale(0.94)
             .hover_motion(motion::SNAP, motion::SNAP)
-            .focus_ring(2.0, 5.0, t.accent_text)
+            .focus_ring(2.0, 5.0, t.accent_text);
+        match self.selected {
+            None => well,
+            Some(on) => well.checked(on).center().children(on.then(|| {
+                icon(&icons::CHECK, 16.)
+                    .color(Lch::of(self.color).foreground())
+                    .a11y_hidden()
+            })),
+        }
     }
 }
 

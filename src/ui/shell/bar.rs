@@ -218,7 +218,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, over_art: bool) -
         // The folded field opens across the bar, in place of the places and the spacer.
         // What is left of the bar after the leading chrome and the bell, the avatar and
         // the window buttons, which the folded search icon no longer sits beside.
-        let field = search::field(s, t, clear, search_width(s, cx));
+        let field = search::field(s, t, clear, cx);
         bar = bar.child(if SHOW_MARK { field.ml(8.0) } else { field });
     } else {
         bar = bar.child(places::nav(s, t, cx, look)).child(spacer());
@@ -244,7 +244,7 @@ pub(super) fn header(s: &State, t: &Theme, cx: &mut Cx<State>, over_art: bool) -
                     .on_press(|s: &mut State, tx: &mut Tx| search::focus(s, tx)),
             )
         } else {
-            bar.child(search::field(s, t, clear, search::field_width(width)).ml(APART))
+            bar.child(search::field(s, t, clear, cx).ml(APART))
         };
     }
     if s.screens.party.available() {
