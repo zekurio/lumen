@@ -1,7 +1,6 @@
 //! A 28-unit radius disc, centred at (32, 32), split by two parallel gaps.
-//! The three bands share a view box so the loader can pulse them independently.
 
-use rune::{Color, Cx, Cycle, El, Icon, el, icon, row, text};
+use rune::{Color, El, Icon, el, icon, row, text};
 
 use crate::theme::{self, Theme, tok::space};
 use crate::ui::font;
@@ -60,31 +59,6 @@ pub fn lockup_on_art(t: &Theme, size: f32) -> El {
         .label(crate::NAME)
         .child(mark_in(theme::projector_light(), size).a11y_hidden())
         .child(word(t.on_ink, size * 1.08).a11y_hidden())
-}
-
-/// Pulse each beam in turn, or keep the complete mark still at full strength.
-pub fn loader<S>(t: &Theme, cx: &Cx<S>, size: f32) -> El {
-    let still = cx.is_reduced_motion();
-    el().size(size, size)
-        .role("progressbar")
-        .label(crate::i18n::tr("common.loading"))
-        .children(
-            rays([t.beam_1, t.beam_2, t.beam_3], size)
-                .enumerate()
-                .map(|(i, beam)| {
-                    if still {
-                        beam
-                    } else {
-                        beam.cycle(Cycle {
-                            period: 1.2,
-                            phase: i as f32 / 3.,
-                            stops: &[(0., 0.4), (0.12, 1.), (0.42, 0.4), (1., 0.4)],
-                            still: 1.,
-                            fps: 30.,
-                        })
-                    }
-                }),
-        )
 }
 
 /// Keep the cast and crew in their original spelling. A wrapping line of

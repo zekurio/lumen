@@ -575,7 +575,7 @@ pub(super) fn view(
     // What goes away while it has focus must not hand it to something nobody sees.
     cx.no_focus_rescue();
     let picture = match &s.player {
-        Some(player) => super::live::picture(player, t, cx, w, h),
+        Some(player) => super::live::picture(player, w, h),
         None => super::picture(s, t, item, w, h),
     };
     let mut root = el()
@@ -586,6 +586,16 @@ pub(super) fn view(
         .on_key_preview(preview)
         .directional_focus()
         .child(picture);
+    if let Some(player) = &s.player
+        && player.loading
+    {
+        // Keep the episode in place while the surface draws its first frame.
+        root = root.child(if player.started {
+            super::live::buffering(t, w, h)
+        } else {
+            opening(t, Some(item), w, h).absolute(0., 0.)
+        });
+    }
     let Some((_, screen)) = current(s) else {
         return root.cursor(Cursor::Hidden);
     };
@@ -644,14 +654,7 @@ pub(super) fn go_back(t: &Theme) -> El {
 }
 
 /// The page while a video opens, or after it failed.
-pub(super) fn pending(
-    s: &State,
-    t: &Theme,
-    cx: &mut Cx<State>,
-    error: Option<&str>,
-    w: f32,
-    h: f32,
-) -> El {
+pub(super) fn pending(s: &State, t: &Theme, error: Option<&str>, w: f32, h: f32) -> El {
     if let Some(reason) = error {
         let retry = Button::new(tr("common.try_again"))
             .lg()
@@ -666,17 +669,22 @@ pub(super) fn pending(
             .role("alert")
             .size(w, h);
     }
+    let item = routed(s).and_then(|id| s.catalog.item(id));
+    opening(t, item, w, h)
+        .fill(crate::theme::VIDEO_BLACK)
+        .cursor(Cursor::Hidden)
+}
+
+fn opening(t: &Theme, item: Option<&Item>, w: f32, h: f32) -> El {
     let mut body = col()
         .key("watch-loading")
         .role("status")
         .label(tr("watch.opening"))
         .size(w, h)
-        .fill(crate::theme::VIDEO_BLACK)
-        .cursor(Cursor::Hidden)
         .center()
         .gap(space::S5)
-        .child(kit::brand::loader(t, cx, 56.));
-    if let Some(item) = routed(s).and_then(|id| s.catalog.item(id)) {
+        .child(kit::loader(t, 56.));
+    if let Some(item) = item {
         body = body.child(
             text(item.heading().to_owned())
                 .font(font::PANE)

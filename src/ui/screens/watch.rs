@@ -267,10 +267,16 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             }
         })
         .child(if let Some(p) = &s.player {
-            live::picture(p, t, cx, w, h)
+            live::picture(p, w, h)
         } else {
             picture(s, t, item, w, h)
         })
+        .children(
+            s.player
+                .as_ref()
+                .filter(|p| p.loading)
+                .map(|_| live::buffering(t, w, h)),
+        )
         .child(drag_band(w, insets.top))
         .child(
             el().key("watch-canvas")

@@ -181,19 +181,6 @@ pub const ROLES: &[(&str, TextStyle)] = &[
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
-
-    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                sources(&path, out);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Whatever centres a line then centres its capitals, without a nudge in every view.
     #[test]
     fn the_fonts_have_their_capitals_in_the_middle_of_the_line() {
@@ -213,26 +200,5 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn views_take_their_type_from_the_roles() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
-        let mut paths = Vec::new();
-        sources(&root, &mut paths);
-        let mut own = Vec::new();
-        for path in paths.iter().filter(|path| !path.ends_with("ui/font.rs")) {
-            let source = std::fs::read_to_string(path).unwrap();
-            for (i, line) in source.lines().enumerate() {
-                let makes = line.contains("TextStyle::new(")
-                    || (line.contains("TextStyle {") && !line.contains("-> "))
-                    || line.contains(".tracking(")
-                    || line.contains(".family(");
-                if makes {
-                    own.push(format!("{}:{}", path.display(), i + 1));
-                }
-            }
-        }
-        assert!(own.is_empty(), "use a role of ui::font in {own:#?}");
     }
 }

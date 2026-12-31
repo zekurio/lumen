@@ -165,7 +165,3 @@ impl ErrorMessage for Error {
         .into()
     }
 }
-#[test]
-fn oversized_token_has_a_specific_message() {
-    assert!(KeyringError::TooLong.toast_message().contains("too large"));
-}

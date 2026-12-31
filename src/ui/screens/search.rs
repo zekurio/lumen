@@ -14,7 +14,7 @@ use crate::theme::{
 };
 use crate::ui::font;
 use crate::ui::kit::{
-    Button, brand, tile,
+    self, Button, tile,
     tile::{Lane, Shape},
     tv::{self, ink, lit},
 };
@@ -386,7 +386,7 @@ fn message(t: &Theme, title: &str, help: Option<&str>) -> El {
         }))
 }
 
-fn results(s: &State, t: &Theme, cx: &Cx<State>, width: f32) -> El {
+fn results(s: &State, t: &Theme, width: f32) -> El {
     let typed = s.search.text.trim();
     let searching = s.online.searching || s.requests.searching();
     let missing_failed = (!typed.is_empty() && s.requests.search_failed()).then(|| {
@@ -414,7 +414,7 @@ fn results(s: &State, t: &Theme, cx: &Cx<State>, width: f32) -> El {
                 .role("status")
                 .items_center()
                 .gap(space::S3)
-                .child(brand::loader(t, cx, 24.).a11y_hidden())
+                .child(kit::loader(t, 24.).a11y_hidden())
                 .child(
                     text(tr("search.busy"))
                         .font(font::BODY_L)
@@ -446,8 +446,7 @@ fn results(s: &State, t: &Theme, cx: &Cx<State>, width: f32) -> El {
                         .role("heading"),
                 )
                 .children(
-                    (searching && !typed.is_empty())
-                        .then(|| brand::loader(t, cx, 18.).a11y_hidden()),
+                    (searching && !typed.is_empty()).then(|| kit::loader(t, 18.).a11y_hidden()),
                 ),
         );
         for (line, items) in items.chunks(ACROSS).enumerate() {
@@ -507,7 +506,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .h_full()
         .scroll(ScrollSpec::default())
         .scroll_margin(space::S8 + space::S3)
-        .child(results(s, t, cx, width))
+        .child(results(s, t, width))
         .on_key(on_results);
     let body = row()
         .w_full()

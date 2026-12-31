@@ -1,6 +1,6 @@
 //! The forms shown inside the centred onboarding card after server discovery.
 
-use rune::{Cx, El, Span, col, el, icon, rich, row, spacer, text};
+use rune::{El, Span, col, el, icon, rich, row, spacer, text};
 
 use crate::app::{Server, Session, State};
 use crate::i18n::{tr, trf};
@@ -9,12 +9,12 @@ use crate::theme::{
     tok::{radius, space},
 };
 use crate::ui::kit::controls::TextField;
-use crate::ui::kit::{self, Button, brand, button::Size};
+use crate::ui::kit::{self, Button, button::Size};
 use crate::ui::{font, icons};
 
 const LABEL: rune::TextStyle = font::medium(font::SMALL);
 
-pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bool) -> El {
+pub fn form(s: &State, t: &Theme, server: &Server, short: bool) -> El {
     let host = server.host();
     let action_size = if short { Size::Md } else { Size::Lg };
     let field_h = if short { 36. } else { 42. };
@@ -85,7 +85,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
         .child(addr)
         .child(el().w_full().h(1.).fill(t.line).a11y_hidden());
     if account {
-        return profiles(s, t, cx, addr, short);
+        return profiles(s, t, addr, short);
     }
     let pairing = matches!(&s.session, Session::Pairing(_));
     if page.browser_only || pairing {
@@ -172,7 +172,6 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     }
     form = form.child(submit_button(
         t,
-        cx,
         tr("common.sign_in"),
         tr("signin.busy"),
         busy,
@@ -182,7 +181,7 @@ pub fn form(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server, short: bo
     form
 }
 
-fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> El {
+fn profiles(s: &State, t: &Theme, addr: El, short: bool) -> El {
     let page = &s.screens.signin;
     let title = page
         .locked
@@ -224,7 +223,6 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
             )
             .child(submit_button(
                 t,
-                cx,
                 tr("signin.unlock"),
                 tr("signin.unlocking"),
                 page.busy,
@@ -250,7 +248,6 @@ fn profiles(s: &State, t: &Theme, cx: &mut Cx<State>, addr: El, short: bool) -> 
     } else if page.profiles.is_empty() {
         form = form.child(submit_button(
             t,
-            cx,
             tr("common.try_again"),
             tr("signin.loading_profiles"),
             page.busy,
@@ -373,7 +370,6 @@ fn field(
 /// The primary button, full width. While busy it waits, with the loader beside its label.
 fn submit_button(
     t: &Theme,
-    cx: &mut Cx<State>,
     label: &'static str,
     busy_label: &'static str,
     busy: bool,
@@ -386,7 +382,7 @@ fn submit_button(
             .size(size)
             .disabled(true)
             .build(t)
-            .child(brand::loader(t, cx, 14.0))
+            .child(kit::loader(t, 14.0))
     } else {
         Button::new(label)
             .primary()

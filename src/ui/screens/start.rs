@@ -102,7 +102,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .border(1.0, t.line_2)
         .child(match &s.server {
             None => address(s, t, short),
-            Some(server) => signin::form(s, t, cx, server, short),
+            Some(server) => signin::form(s, t, server, short),
         });
     if let Err(why) = &s.engine {
         card = card.child(

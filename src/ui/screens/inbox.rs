@@ -11,7 +11,7 @@ use crate::theme::{
     tok::{size, space},
 };
 use crate::ui::kit::{
-    self, Button, brand,
+    self, Button,
     controls::kbd::is_context_menu_shortcut,
     overlay::{Entry, Item, Menu},
     tv::{ink, lit},
@@ -199,7 +199,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .items_center()
         .child(kit::tv::page_title(t, tr("common.notifications")).grow(1.));
     if n.loading && !entries.is_empty() {
-        head = head.child(brand::loader(t, cx, 20.).a11y_hidden());
+        head = head.child(kit::loader(t, 20.).a11y_hidden());
     }
     if unread && !n.inbox.read_cutoff.is_empty() {
         head = head.child(
@@ -250,7 +250,7 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
                 .gap(space::S4)
                 .items_center()
                 .child(Button::new(words).build(t).key(AGAIN).on_press(load))
-                .children(n.loading.then(|| brand::loader(t, cx, 24.).a11y_hidden())),
+                .children(n.loading.then(|| kit::loader(t, 24.).a11y_hidden())),
         );
     }
     let mut page = Page::new(body);

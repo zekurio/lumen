@@ -72,12 +72,6 @@ pub fn tile_rgba(n: u32) -> Vec<u8> {
     rgba
 }
 
-/// The shared tile, for the test that checks it is built once.
-#[cfg(test)]
-pub fn pixels() -> &'static Pixels {
-    &PIXELS
-}
-
 /// Film grain `w` by `h` points, at the kit's opacity. Lay it over a large dark scrim, never
 /// over flat UI surfaces or a light theme's hero, where it looks like dirt. It ignores the pointer and is hidden from assistive technology.
 pub fn grain(w: f32, h: f32) -> El {

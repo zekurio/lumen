@@ -14,7 +14,7 @@ use crate::theme::{
     tok::{motion, radius, space},
 };
 use crate::ui::kit::controls::TextField;
-use crate::ui::kit::{self, Button, brand, tv as remote};
+use crate::ui::kit::{self, Button, tv as remote};
 use crate::ui::shell::{self, Chrome, Page};
 use crate::ui::tv::keyboard;
 use crate::ui::{font, icons};
@@ -44,12 +44,12 @@ pub(in crate::ui::screens) fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> 
             .as_ref()
             .is_some_and(crate::backend::Client::signed_in);
     let (types, step) = match (&s.server, &page.locked) {
-        (None, _) => (true, address(s, t, cx)),
-        (_, Some(person)) => (page.letters, pin(s, t, cx, person)),
-        _ if account && page.profiles.is_empty() => (false, loading(s, t, cx)),
+        (None, _) => (true, address(s, t)),
+        (_, Some(person)) => (page.letters, pin(s, t, person)),
+        _ if account && page.profiles.is_empty() => (false, loading(s, t)),
         _ if account => (false, profiles(s, t)),
-        _ if page.with_password && !page.browser_only => (true, password(s, t, cx)),
-        (Some(server), _) => (false, code(s, t, cx, server)),
+        _ if page.with_password && !page.browser_only => (true, password(s, t)),
+        (Some(server), _) => (false, code(s, t, server)),
     };
     let step = match &s.engine {
         Ok(_) => step,
@@ -117,13 +117,13 @@ fn note(t: &Theme, problem: &str) -> El {
 }
 
 /// Something is on its way.
-fn waiting(t: &Theme, cx: &Cx<State>, about: &str) -> El {
+fn waiting(t: &Theme, about: &str) -> El {
     row()
         .key("signin-status")
         .role("status")
         .gap(space::S3)
         .items_center()
-        .child(brand::loader(t, cx, 24.).a11y_hidden())
+        .child(kit::loader(t, 24.).a11y_hidden())
         .child(words(t, about).shrink())
 }
 
@@ -134,7 +134,7 @@ fn first(button: El, key: &'static str) -> El {
         .on_mount(move |_: &mut State, tx: &mut Tx| tx.focus(key, true))
 }
 
-fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+fn address(s: &State, t: &Theme) -> El {
     let page = &s.screens.signin;
     let error = if page.missing.address {
         Some(tr("start.address_missing"))
@@ -156,7 +156,7 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             }
         });
     if page.busy {
-        return form.child(waiting(t, cx, tr("start.connecting"))).child(
+        return form.child(waiting(t, tr("start.connecting"))).child(
             first(Button::new(tr("common.cancel")).build(t), "signin-back")
                 .on_press(cancel_connect),
         );
@@ -191,19 +191,17 @@ fn address(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
     )
 }
 
-fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
+fn code(s: &State, t: &Theme, server: &Server) -> El {
     let page = &s.screens.signin;
     let pairing = match &s.session {
         Session::Pairing(pairing) => Some(pairing),
         _ => None,
     };
     let middle = match pairing {
-        Some(pairing) => invitation(s, t, cx, pairing, server.host()).min_h(INVITATION),
-        None if page.busy => {
-            col()
-                .min_h(INVITATION)
-                .child(waiting(t, cx, tr("signin.getting_code")))
-        }
+        Some(pairing) => invitation(s, t, pairing, server.host()).min_h(INVITATION),
+        None if page.busy => col()
+            .min_h(INVITATION)
+            .child(waiting(t, tr("signin.getting_code"))),
         None => col()
             .items_start()
             .gap(space::S5)
@@ -272,7 +270,7 @@ fn code(s: &State, t: &Theme, cx: &mut Cx<State>, server: &Server) -> El {
 }
 
 /// Where to go with the phone, and what to enter there. Scanning the QR code does both.
-fn invitation(s: &State, t: &Theme, cx: &Cx<State>, pairing: &Pairing, host: &str) -> El {
+fn invitation(s: &State, t: &Theme, pairing: &Pairing, host: &str) -> El {
     let page = &s.screens.signin;
     let place = super::view::verification_address(&pairing.verification_uri, host);
     let scans = page.pending.as_ref().is_some_and(|p| p.qr.is_some());
@@ -309,7 +307,7 @@ fn invitation(s: &State, t: &Theme, cx: &Cx<State>, pairing: &Pairing, host: &st
         )
         .child(match page.problem.as_deref() {
             Some(problem) => note(t, problem).mt(space::S3),
-            None => waiting(t, cx, tr("signin.waiting")).mt(space::S3),
+            None => waiting(t, tr("signin.waiting")).mt(space::S3),
         })
 }
 
@@ -321,7 +319,7 @@ fn label(t: &Theme, words: &'static str) -> El {
         .a11y_hidden()
 }
 
-fn password(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
+fn password(s: &State, t: &Theme) -> El {
     let page = &s.screens.signin;
     let name = TextField::new("signin-name", tr("signin.username"), &page.name, |s| {
         &mut s.screens.signin.name
@@ -345,7 +343,7 @@ fn password(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
         .as_deref()
         .map(|problem| note(t, problem).mt(space::S2));
     let button = if page.busy {
-        waiting(t, cx, tr("signin.busy"))
+        waiting(t, tr("signin.busy"))
     } else {
         row()
             .gap(remote::BUTTONS)
@@ -405,14 +403,14 @@ fn sign_out(t: &Theme) -> El {
         .on_press(|s: &mut State| shell::sign_out(s, SIGN_OUT))
 }
 
-fn loading(s: &State, t: &Theme, cx: &Cx<State>) -> El {
+fn loading(s: &State, t: &Theme) -> El {
     let page = &s.screens.signin;
     let step = col()
         .key("signin-profiles-loading")
         .items_center()
         .gap(space::S5);
     if page.busy {
-        return step.child(waiting(t, cx, tr("signin.loading_profiles")));
+        return step.child(waiting(t, tr("signin.loading_profiles")));
     }
     step.children(page.problem.as_deref().map(|p| note(t, p)))
         .child(
@@ -511,7 +509,7 @@ fn face(s: &State, t: &Theme, person: &Profile) -> El {
         })
 }
 
-fn pin(s: &State, t: &Theme, cx: &Cx<State>, person: &Profile) -> El {
+fn pin(s: &State, t: &Theme, person: &Profile) -> El {
     let page = &s.screens.signin;
     let head = row()
         .gap(space::S4)
@@ -525,7 +523,7 @@ fn pin(s: &State, t: &Theme, cx: &Cx<State>, person: &Profile) -> El {
         .key("signin-submit")
         .on_press(submit);
     let state = if page.busy {
-        waiting(t, cx, tr("signin.unlocking"))
+        waiting(t, tr("signin.unlocking"))
     } else if let Some(problem) = &page.problem {
         note(t, problem)
     } else {

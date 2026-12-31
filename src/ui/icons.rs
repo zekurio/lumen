@@ -72,7 +72,7 @@ pub static CALENDAR: Icon = Icon {
 pub static BOOKMARK: Icon = Icon {
     name: "bookmark",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.8L6 20V5.5a1 1 0 0 1 1-1Z"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.25h10a1 1 0 0 1 1 1V19.75l-6-3.8L6 19.75V5.25a1 1 0 0 1 1-1Z"/></g>"##,
 };
 pub static HEART: Icon = Icon {
     name: "heart",
@@ -203,12 +203,12 @@ pub static REQUEST: Icon = Icon {
 pub static USER: Icon = Icon {
     name: "user",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.7"/><path d="M5 20a7 7 0 0 1 14 0"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.1" r="3.7"/><path d="M5 19.6a7 7 0 0 1 14 0"/></g>"##,
 };
 pub static USERS: Icon = Icon {
     name: "users",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="3.2"/><path d="M3 19.5a6 6 0 0 1 12 0"/><path d="M15.5 6a3.2 3.2 0 0 1 0 6M17.5 14.6a6 6 0 0 1 3.5 4.9"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.35" r="3.2"/><path d="M3 18.85a6 6 0 0 1 12 0"/><path d="M15.5 5.35a3.2 3.2 0 0 1 0 6M17.5 13.95a6 6 0 0 1 3.5 4.9"/></g>"##,
 };
 pub static INFO: Icon = Icon {
     name: "info",
@@ -238,7 +238,7 @@ pub static FILTER: Icon = Icon {
 pub static BELL: Icon = Icon {
     name: "bell",
     view: 24.0,
-    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 20.5h4"/></g>"##,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15.75V10.25a6 6 0 0 1 12 0v5.5l1.5 2h-15l1.5-2ZM10 19.75h4"/></g>"##,
 };
 pub static LAYERS: Icon = Icon {
     name: "layers",

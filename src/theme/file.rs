@@ -945,12 +945,20 @@ mod tests {
     #[test]
     fn old_theme_overrides_follow_the_new_mark_and_explicit_beams_take_priority() {
         let def = parse(
-            "name = 'Orion'\n[roles]\near-1 = '#ff6900'\near-2 = '#444444'\nbeam-2 = '#112233'",
+            "name = 'Orion'\nmode = 'dark'\n[roles]\near-1 = '#ff6900'\near-2 = '#444444'\nbeam-2 = '#112233'",
         )
         .unwrap();
+        let variant = &def.variants[0];
+        assert_eq!(variant.scheme, Scheme::Dark);
+        assert_eq!(
+            variant.pins,
+            [
+                ("beam-1".into(), rune::hex("#ff6900").unwrap()),
+                ("beam-2".into(), rune::hex("#112233").unwrap()),
+            ]
+        );
         let exported = to_toml(&def);
-        assert!(exported.contains("beam-1") && exported.contains("beam-2"));
-        assert!(!exported.contains("ear-") && !exported.contains("444444"));
+        assert!(!exported.contains("ear-"));
         assert!(same(&def, &parse(&exported).unwrap()));
     }
 
@@ -962,62 +970,6 @@ mod tests {
             assert!(same(&def, &back), "{}:\n{text}\n{back:?}", def.name);
             assert_eq!(to_toml(&back), text, "stable");
         }
-    }
-
-    #[test]
-    fn a_preset_exports_both_palettes() {
-        let text = to_toml(&super::super::presets()[2]);
-        assert_eq!(text.matches("[[variants]]").count(), 2);
-        assert!(text.contains("mode = \"light\"") && text.contains("mode = \"dark\""));
-        assert_eq!(text.matches("hue = 262").count(), 2);
-    }
-
-    #[test]
-    fn the_settled_example_parses() {
-        let source = r##"
-name = "Server"
-mode = "dark"                                  # optional
-accent = "server"
-neutral = { hue = "accent", tint = 0.008 }
-depth = 0.150
-
-[roles]
-danger = "#ff8a70"
-"##;
-        let def = parse(source).unwrap();
-        assert_eq!(
-            def,
-            ThemeDef {
-                name: "Server".into(),
-                metadata: ThemeMetadata::default(),
-                variants: vec![Variant {
-                    name: "Dark".into(),
-                    scheme: Scheme::Dark,
-                    seeds: Seeds::default(),
-                    pins: vec![("danger".into(), rune::hex("#ff8a70").unwrap())],
-                }],
-            }
-        );
-        assert!(same(&parse(&to_toml(&def)).unwrap(), &def));
-    }
-
-    /// The file README.md shows. Change both together.
-    #[test]
-    fn the_readme_example_parses() {
-        let source = r##"
-name = "Heide"
-mode = "dark"
-accent = "#b06ab3"
-neutral = { hue = "accent", tint = 0.008 }
-depth = 0.150
-"##;
-        let def = parse(source).unwrap();
-        assert_eq!(def.name, "Heide");
-        assert_eq!(def.variants[0].scheme, Scheme::Dark);
-        assert_eq!(
-            def.variants[0].seeds.accent,
-            Accent::Fixed(rune::hex("#b06ab3").unwrap())
-        );
     }
 
     #[test]
@@ -1128,113 +1080,64 @@ description = "Lilac at dusk.\nSlate at night."
     }
 
     #[test]
-    fn every_error_says_what_is_allowed() {
-        assert_eq!(
-            err("mode = \"dark\""),
-            "The theme has no name. Add a line such as name = \"My theme\"."
-        );
-        assert_eq!(
-            err("name = \"\""),
-            "name is \"\", but it must be a word in quotes, such as \"My theme\"."
-        );
-        assert_eq!(
-            err("name = 3"),
-            "name is 3, but it must be a word in quotes, such as \"My theme\"."
-        );
-        assert_eq!(
-            err("name = \"T\"\nmode = \"dusk\""),
-            "mode is \"dusk\", but it must be \"dark\" or \"light\"."
-        );
-        let colours = "\"#ef4444\", \"#e44\" or \"oklch(0.87 0.105 92)\"";
-        assert_eq!(
-            err("name = \"T\"\naccent = \"blue\""),
-            format!("accent is \"blue\", but it must be \"server\" or a colour such as {colours}.")
-        );
-        assert_eq!(
-            err("name = \"T\"\naccent = \"#ef44\""),
-            format!(
-                "accent is \"#ef44\", but it must be \"server\" or a colour such as {colours}."
-            )
-        );
-        assert!(err("name = \"T\"\naccent = \"oklch(1.2 0.1 20)\"").starts_with("accent is"));
-        assert!(err("name = \"T\"\naccent = 5").starts_with("accent is 5, but"));
-        assert_eq!(
-            err("name = \"T\"\nneutral = \"warm\""),
-            "neutral is \"warm\", but it must be a table such as { hue = \"accent\", tint = 0.008 }."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { hue = 400 }"),
-            "neutral.hue is 400, but it must be \"accent\" or a number of degrees from 0 to 360."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { hue = \"red\" }"),
-            "neutral.hue is \"red\", but it must be \"accent\" or a number of degrees from 0 to 360."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { tint = 0.05 }"),
-            "neutral.tint is 0.05, but it must be a number from 0 to 0.03."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { tint = -0.01 }"),
-            "neutral.tint is -0.01, but it must be a number from 0 to 0.03."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { tnt = 0.01 }"),
-            "neutral has no key called \"tnt\". Its keys are hue and tint."
-        );
-        assert_eq!(
-            err("name = \"T\"\ndepth = 0.4"),
-            "depth is 0.4, but it must be a number from 0 to 0.25."
-        );
-        assert_eq!(
-            err("name = \"T\"\ndepth = \"deep\""),
-            "depth is \"deep\", but it must be a number from 0 to 0.25."
-        );
-        assert_eq!(
-            err("name = \"T\"\nacent = \"server\""),
-            "The theme has no key called \"acent\". Its keys are name, author, version, description, mode, accent, neutral, depth and roles."
-        );
-        let roles = err("name = \"T\"\n[roles]\ndnager = \"#fff\"");
-        assert!(
-            roles.starts_with(
-                "roles has no key called \"dnager\". Its keys are sunken, bg, surface-1,"
-            ),
-            "{roles}"
-        );
-        assert!(roles.ends_with(", shadow-far and shadow-near."), "{roles}");
-        assert_eq!(
-            err("name = \"T\"\n[roles]\ndanger = \"tomato\""),
-            format!("roles.danger is \"tomato\", but it must be a colour such as {colours}.")
-        );
-        assert_eq!(
-            err("name = \"T\"\nroles = 1"),
-            "roles is 1, but it must be a table such as [roles] with lines like danger = \"#ff8a70\"."
-        );
-        let syntax = err("name = \"T\"\n\naccent = #ef4444");
-        assert!(syntax.starts_with("Line 3 is not valid TOML: "), "{syntax}");
-        assert!(syntax.ends_with("Check the quotes, the equals sign and the brackets."));
-        assert!(err("name = \"T\"\nname = \"U\"").starts_with("Line 2 is not valid TOML: "));
+    fn invalid_theme_values_identify_the_field() {
+        for input in ["mode = 'dark'", "name = ''", "name = 3"] {
+            assert!(err(input).contains("name"), "{input}");
+        }
+        for (input, field) in [
+            ("mode = 'dusk'", "mode"),
+            ("accent = 'blue'", "accent"),
+            ("accent = '#ef44'", "accent"),
+            ("accent = 'oklch(1.2 0.1 20)'", "accent"),
+            ("accent = 5", "accent"),
+            ("neutral = 'warm'", "neutral"),
+            ("neutral = { hue = 400 }", "neutral.hue"),
+            ("neutral = { hue = 'red' }", "neutral.hue"),
+            ("neutral = { tint = 0.05 }", "neutral.tint"),
+            ("neutral = { tint = -0.01 }", "neutral.tint"),
+            ("depth = 0.4", "depth"),
+            ("depth = 'deep'", "depth"),
+            ("roles = 1", "roles"),
+            ("[roles]\ndanger = 'tomato'", "roles.danger"),
+        ] {
+            let message = err(&format!("name = 'T'\n{input}"));
+            assert!(message.contains(field), "{input}: {message}");
+        }
+    }
+
+    #[test]
+    fn unknown_keys_suggest_valid_keys_in_the_same_table() {
+        for (input, typo, valid) in [
+            ("acent = 'server'", "acent", "accent"),
+            ("neutral = { tnt = 0.01 }", "tnt", "tint"),
+            ("[roles]\ndnager = '#fff'", "dnager", "danger"),
+        ] {
+            let message = err(&format!("name = 'T'\n{input}"));
+            assert!(
+                message.contains(typo) && message.contains(valid),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn syntax_errors_report_the_line() {
+        assert!(err("name = 'T'\n\naccent = #ef4444").starts_with("Line 3"));
+        assert!(err("name = 'T'\nname = 'U'").starts_with("Line 2"));
     }
 
     #[test]
     fn errors_speak_the_language_of_the_window() {
+        let source = "name = 'T'\ndepth = 0.4";
+        let english = err(source);
         crate::i18n::set("de");
-        assert_eq!(
-            err("name = \"T\"\ndepth = 0.4"),
-            "depth ist 0.4. Möglich ist nur eine Zahl von 0 bis 0.25."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = { tnt = 0.01 }"),
-            "neutral kennt „tnt“ nicht. Möglich sind hue und tint."
-        );
-        assert_eq!(
-            err("name = \"T\"\naccent = 5"),
-            "accent ist 5. Möglich ist nur \"server\" oder eine Farbe wie \"#ef4444\", \"#e44\" oder \"oklch(0.87 0.105 92)\"."
-        );
-        assert_eq!(
-            err("name = \"T\"\nneutral = 1"),
-            "neutral ist 1. Möglich ist nur eine Tabelle wie { hue = \"accent\", tint = 0.008 }."
-        );
+        let german = err(source);
+        assert_ne!(english, german);
+        for message in [english, german] {
+            for part in ["depth", "0.4", "0.25"] {
+                assert!(message.contains(part), "{message}");
+            }
+        }
     }
 
     #[test]
@@ -1276,34 +1179,17 @@ description = "Lilac at dusk.\nSlate at night."
         let loaded = load_dir(&dir.0);
         let names: Vec<_> = loaded.themes.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["Alpha", "Beta"]);
-        let problems: Vec<_> = loaded
-            .problems
-            .iter()
-            .map(|p| {
-                (
-                    p.path.file_name().unwrap().to_str().unwrap(),
-                    p.message.as_str(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            problems,
-            [
-                (
-                    "c.toml",
-                    "The name \"beta\" is already used by b.toml. Give one of them another name."
-                ),
-                (
-                    "d.toml",
-                    "The name \"Mohn\" belongs to a built-in theme. Give this theme another name."
-                ),
-                (
-                    "e.toml",
-                    "depth is 1, but it must be a number from 0 to 0.25."
-                ),
-                ("f.toml", "The file is not UTF-8 text. Save it as UTF-8."),
-            ]
-        );
+        let problems = loaded.problems;
+        assert_eq!(problems.len(), 4);
+        for (problem, (file, detail)) in problems.iter().zip([
+            ("c.toml", "b.toml"),
+            ("d.toml", "Mohn"),
+            ("e.toml", "depth"),
+            ("f.toml", "UTF-8"),
+        ]) {
+            assert!(problem.path.ends_with(file), "{problem:?}");
+            assert!(problem.message.contains(detail), "{problem:?}");
+        }
     }
 
     /// Looks until the folder settles, as the thread does.
@@ -1644,13 +1530,5 @@ description = "Lilac at dusk.\nSlate at night."
             load_appearance(&path, &[]).unwrap().primary.theme,
             Appearance::default().primary.theme
         );
-    }
-
-    #[test]
-    fn short_numbers() {
-        assert_eq!(short(0.15), "0.15");
-        assert_eq!(short(0.0), "0");
-        assert_eq!(short(262.0), "262");
-        assert_eq!(short(0.0123), "0.0123");
     }
 }

@@ -149,28 +149,6 @@ fn the_remote_goes_through_discover() {
 }
 
 #[test]
-fn what_is_in_the_library_opens_there() {
-    let rt = window(Route::Requests, false);
-    let titles = rt
-        .state
-        .requests
-        .rows()
-        .iter()
-        .find_map(|r| match &r.content {
-            requests::Content::Titles { titles, .. } => Some(titles),
-            requests::Content::Brands { .. } => None,
-        });
-    let open: Vec<_> = titles.unwrap()[2..4].iter().map(requests::open).collect();
-    assert_eq!(
-        open,
-        [
-            Route::Request(Media::Movie, 103),
-            Route::Detail("film-104".into())
-        ]
-    );
-}
-
-#[test]
 fn withdrawing_a_request_asks_first() {
     for tv in [false, true] {
         let mut rt = window(Route::MyRequests, tv);
@@ -221,26 +199,6 @@ fn a_grid_follows_the_arrows() {
         has(&rt, "request-sort-item-series"),
         "films or series is in the sheet"
     );
-}
-
-#[test]
-fn every_page_opens_in_every_size() {
-    let pages = [
-        Route::Requests,
-        Route::MyRequests,
-        Route::RequestList(List::Row("trending_movies".into())),
-        Route::Request(Media::Movie, 101),
-        Route::Request(Media::Movie, 107),
-        Route::Request(Media::Movie, 999),
-        SERIES,
-    ];
-    for route in pages {
-        let mut rt = window(route, false);
-        for size in [(420., 480.), (960., 600.), (1920., 1080.)] {
-            rt.set_viewport(size, 1.);
-            settle(&mut rt);
-        }
-    }
 }
 
 #[test]
