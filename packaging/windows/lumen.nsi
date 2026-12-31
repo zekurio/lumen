@@ -11,6 +11,7 @@ InstallDir "$LOCALAPPDATA\Programs\Lumen"
 !include "FileFunc.nsh"
 !include "x64.nsh"
 
+AutoCloseWindow true
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles

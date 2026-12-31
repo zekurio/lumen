@@ -10,7 +10,12 @@ if ((Test-Path $dir) -or (Test-Path $link) -or (Test-Path $key)) {
     throw "Refusing to overwrite an existing installation"
 }
 $setup = Get-Item "$Dist\*-setup.exe"
-$process = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+# Run setup as a user would. Silent mode skips the progress window entirely.
+$process = Start-Process $setup.FullName -PassThru
+if (-not $process.WaitForExit(120000)) {
+    $process.Kill()
+    throw "Setup did not close on its own within two minutes"
+}
 if ($process.ExitCode -ne 0) { throw "Installation failed (exit $($process.ExitCode))" }
 
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
@@ -46,6 +51,9 @@ try {
 } finally {
     $lock.Dispose()
 }
+
+$process = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+if ($process.ExitCode -ne 0) { throw "Silent upgrade failed (exit $($process.ExitCode))" }
 
 # NSIS copies its uninstaller to a temporary directory. Wait for the child too.
 $process = Start-Process "$dir\Uninstall.exe" -ArgumentList "/S" -Wait -PassThru

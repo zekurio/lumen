@@ -106,6 +106,10 @@ impl ErrorMessage for Error {
             Self::Connection => tr("server_error.connect"),
             Self::Timeout => tr("server_error.timeout"),
             Self::Response => tr("server_error.response"),
+            Self::SavedLoginUnavailable if cfg!(target_os = "macos") => {
+                tr("server_error.keychain_read")
+            }
+            Self::SavedLoginUnavailable => tr("server_error.keyring_read"),
             Self::Expired => tr("server_error.session_expired"),
             Self::Locked => tr("server_error.profile_locked"),
             Self::InstallationChanged => tr("server_error.installation_changed"),
