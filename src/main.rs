@@ -85,9 +85,8 @@ fn trim(s: &mut State, _: &mut rune::Tx) -> bool {
     false
 }
 
-/// How tall AppKit makes a traffic light's frame, whose middle the light sits in. It is 16 for
-/// a binary linked against the macOS SDK in Nix (14.4), and 14 from SDK 26.
-const TRAFFIC_LIGHT_FRAME: f32 = 16.0;
+/// AppKit uses a 14-point traffic light frame for binaries linked against SDK 26 or newer.
+const TRAFFIC_LIGHT_FRAME: f32 = 14.0;
 
 /// How the window draws, scrolls and frames itself. The live benchmark opens the same window.
 fn configure(app: App<State>) -> App<State> {
