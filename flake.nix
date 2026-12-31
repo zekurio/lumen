@@ -267,6 +267,11 @@
               touch "$out"
             '';
           }
+          // pkgs.lib.optionalAttrs isDarwin {
+            # Bundle the release binary as soon as it is ready, alongside nextest.
+            # CI can then verify the same output without a serial packaging build.
+            macos-app = macos.macosApp;
+          }
           // pkgs.lib.optionalAttrs isLinux {
             linux-metadata = pkgs.runCommand "${manifest.name}-linux-metadata" {
               nativeBuildInputs = with pkgs; [

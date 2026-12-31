@@ -19,6 +19,13 @@ For a release build with the desktop entry and icons, run `nix build` and launch
 
 ## Check a change
 
+For quick feedback, keep `nix develop` open and run the tests closest to your edit. For example, these commands exercise saved logins and the sign-in screens with local fixtures. Change the test filter or drop it to run the whole crate.
+
+```sh
+cargo nextest run --locked -p lumen-silo http::tests
+cargo nextest run --locked -p lumen --bin lumen ui::screens::signin
+```
+
 Run `nix flake check` to execute the full CI check suite (`fmt`, `clippy --all-targets`, `cargo-nextest`, `check-rune-pins.py`, Linux metadata validation, and release packages), or run checks individually inside `nix develop`:
 
 ```sh
@@ -70,8 +77,9 @@ multiple platforms runs the union of their checks. Manual dispatch runs all jobs
 | Shared flake, Rune pin checker or Nix workflow | Linux and macOS Nix |
 
 The [Nix workflow](.github/workflows/nix.yml) checks the runner's native system,
-verifies the dev shell and builds the release package. On macOS it also checks
-the standalone app bundle. Keep platform-specific packaging in its own directory.
+verifies the dev shell and builds the release package. On macOS, `nix flake check`
+also builds the standalone app bundle alongside the tests. CI then verifies its
+contents and signature. Keep platform-specific packaging in its own directory.
 Shared files with conditional code still run on every platform that uses them.
 
 ### Building outside Nix (Windows and macOS)
