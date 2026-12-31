@@ -4,8 +4,7 @@
 use crate::model::{CatalogText, ItemText};
 use rune::{Cx, El, TextStyle, Tx, col, el, icon, memo, row, text};
 
-use crate::app::{Route, State, online};
-use crate::backend::Change;
+use crate::app::{Route, State};
 use crate::i18n::{tr, trf};
 use crate::model::{Catalog, Item, Kind, SectionType, format};
 use crate::theme::{
@@ -15,6 +14,7 @@ use crate::theme::{
 use crate::ui::kit::button::Size;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu};
 use crate::ui::kit::{self, Badge, Button, IconButton};
+use crate::ui::screens::title_menu;
 use crate::ui::{art, font, icons};
 
 use super::layout::Metrics;
@@ -40,10 +40,10 @@ pub fn item(c: &Catalog) -> Option<&Item> {
 }
 
 /// The page the secondary button opens: the series for an episode or a season.
-fn info_target(c: &Catalog, item: &Item) -> Item {
+fn info_target<'a>(c: &'a Catalog, item: &'a Item) -> &'a Item {
     match item.kind {
-        Kind::Episode | Kind::Season => c.series_of(item).unwrap_or(item).clone(),
-        _ => item.clone(),
+        Kind::Episode | Kind::Season => c.series_of(item).unwrap_or(item),
+        _ => item,
     }
 }
 
@@ -317,7 +317,10 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
         kit::overlay::menu::trigger(more, MORE_MENU, false)
             .key(MORE_KEY)
             .on_press(|s: &mut State| {
-                let entries = hero_entries(s);
+                let Some(hero) = self::item(&s.catalog) else {
+                    return;
+                };
+                let entries = hero_entries(s, hero);
                 s.menus.toggle(MORE_MENU, &entries);
             }),
     );
@@ -330,12 +333,11 @@ fn actions(c: &Catalog, item: &Item, t: &Theme, m: &Metrics) -> El {
 }
 
 /// What the More menu offers for the hero's item.
-fn hero_entries(s: &State) -> Vec<Entry> {
-    let c = &s.catalog;
-    let Some(item) = item(c) else {
-        return Vec::new();
-    };
-    let target = info_target(c, item);
+fn hero_entries(s: &State, item: &Item) -> Vec<Entry> {
+    if item.kind == Kind::Movie && !s.tv_mode() {
+        return title_menu::card_entries(s, item);
+    }
+    let target = info_target(&s.catalog, item);
     let watched = item.is_played();
     let listed = target.user.in_watchlist;
     let mut out: Vec<Entry> = vec![
@@ -377,12 +379,15 @@ pub fn menu(s: &State, t: &Theme) -> Option<El> {
     if !s.menus.is(MORE_MENU) {
         return None;
     }
-    let entries = hero_entries(s);
-    let subject = item(&s.catalog).map_or("", Item::heading);
-    Menu::new(MORE_MENU, MORE_KEY, &entries)
+    let item = item(&s.catalog)?;
+    let entries = hero_entries(s, item);
+    let mut menu = Menu::new(MORE_MENU, MORE_KEY, &entries)
         .label(tr("actions.more"))
-        .subject(subject)
-        .build(t, &s.menus, menus, pick)
+        .subject(item.heading());
+    if item.kind == Kind::Movie && !t.tv {
+        menu = menu.width(size::TITLE_MENU);
+    }
+    menu.build(t, &s.menus, menus, pick)
 }
 
 /// Where the window keeps its open menu.
@@ -390,17 +395,14 @@ fn menus(s: &mut State) -> &mut kit::overlay::Open {
     &mut s.menus
 }
 
-/// Does what the menu item `id` names.
-fn pick(s: &mut State, id: &str, _tx: &mut Tx) {
+/// An episode's watchlist and details belong to the show. Watched belongs to the episode.
+fn pick(s: &mut State, action: &str, tx: &mut Tx) {
     let Some(item) = item(&s.catalog) else { return };
-    let item_id = item.id.clone();
-    let target = info_target(&s.catalog, item);
-    match id {
-        "watched" => online::change(s, item_id, Change::Watched(!item.user.played)),
-        "watchlist" => online::change(s, target.id, Change::Watchlist(!target.user.in_watchlist)),
-        "info" => s.go(Route::Detail(target.id)),
-        _ => {}
-    }
+    let target = match action {
+        "info" | "watchlist" => info_target(&s.catalog, item),
+        _ => item,
+    };
+    title_menu::pick(s, target.id.clone(), action, tx);
 }
 
 #[cfg(test)]

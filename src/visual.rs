@@ -203,6 +203,52 @@ fn compact_search_restores_the_header() {
 }
 
 #[test]
+fn movie_menus_match_on_home_and_details() {
+    let mut win = Window::new((960., 960.), Mode::Dark, "de", |s| {
+        signed_in(s);
+        let user = s.catalog.user_mut("item-0").unwrap();
+        user.position_seconds = Some(600);
+        user.is_favorite = true;
+        user.in_watchlist = true;
+    });
+    let check = |win: &mut Window, menu: &str, name: &str| {
+        let [_, y, width, height] = win.bounds(&format!("{menu}-menu"));
+        let mut bottom = y;
+        for id in [
+            "restart",
+            "party",
+            "watchlist",
+            "favourite",
+            "watched",
+            "copy-link",
+            "refresh",
+            "forget",
+        ] {
+            let [_, top, _, h] = win.bounds(&format!("{menu}-item-{id}"));
+            assert!(top >= bottom && top + h <= y + height, "{menu} {id}");
+            bottom = top + h;
+        }
+        win.shot(name);
+        width
+    };
+    win.click("home-hero-more");
+    let width = check(&mut win, "home-hero-menu", "movie-menu-hero");
+    win.press(Key::Escape);
+
+    let (x, y) = win.rt.find("home-shelf-0-0").unwrap();
+    win.rt.pointer_move(x, y);
+    win.settle();
+    win.click("home-shelf-0-0-more");
+    assert_eq!(width, check(&mut win, "card-actions", "movie-menu-card"));
+    win.click("card-actions-item-info");
+    assert_eq!(win.rt.state.route, Route::Detail("item-0".into()));
+
+    win.click("detail-more-trigger");
+    assert!(win.rt.find("detail-more-item-info").is_none());
+    assert_eq!(width, check(&mut win, "detail-more", "movie-menu-details"));
+}
+
+#[test]
 fn marking_a_movie_watched_changes_the_button_on_artwork() {
     let server = Server::new(|target, _, _| {
         if target == "/api/v2/watched/item-0" {

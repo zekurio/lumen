@@ -1,5 +1,4 @@
-//! What the page does: play, the watchlist, favourite, mark as watched, the More menu and the
-//! version menu. Changes go through `s.catalog.item_mut` and confirm with a toast.
+//! The detail page's buttons, More menu and version picker.
 
 use crate::model::{ItemText, MediaVersionText};
 use rune::{Align, El, Side, Tx, row};
@@ -9,10 +8,14 @@ use crate::app::{Route, State, online, requests::Media};
 use crate::backend::Change;
 use crate::i18n::{mid_sentence, tr, trf};
 use crate::model::{Kind, format};
-use crate::theme::{Theme, tok::space};
+use crate::theme::{
+    Theme,
+    tok::{size, space},
+};
 use crate::ui::icons;
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu, Toast, menu};
 use crate::ui::kit::{Button, IconButton, button::Size};
+use crate::ui::screens::title_menu;
 
 /// The key of the More menu.
 pub const MORE_MENU: &str = "detail-more";
@@ -49,7 +52,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     .build(t)
     .key(format!("{prefix}-favourite"))
     .checked(fav)
-    .on_press(toggle_favourite);
+    .on_press(|s: &mut State, tx: &mut Tx| pick_more(s, "favourite", tx));
 
     let buttons = row()
         .key(format!("{prefix}-actions"))
@@ -62,7 +65,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
         return buttons;
     }
 
-    let watched = is_watched(s, target);
+    let watched = item.is_played();
     let mark = IconButton::new(
         &icons::CHECK,
         if watched {
@@ -78,7 +81,7 @@ pub(super) fn actions(s: &State, t: &Theme, target: &Target, layout: Layout) -> 
     .build(t)
     .key("detail-watched")
     .checked(watched)
-    .on_press(|s: &mut State, tx: &mut Tx| toggle_watched(s, tx));
+    .on_press(|s: &mut State, tx: &mut Tx| pick_more(s, "watched", tx));
 
     let open = s.menus.is(MORE_MENU);
     let more = menu::trigger(
@@ -159,56 +162,15 @@ pub(super) fn watchlist(t: &Theme, target: &Target, layout: Layout) -> El {
     }
     .key(format!("{}-watchlist", prefix(pinned)))
     .checked(listed)
-    .on_press(toggle_watchlist)
+    .on_press(|s: &mut State, tx: &mut Tx| pick_more(s, "watchlist", tx))
 }
 
 /// The More menu's items for the page's subject.
-pub fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
-    let item = target.item;
-    let mut out: Vec<Entry> = Vec::new();
-    let playable = s.catalog.play_id(item);
-    out.push(
-        MenuItem::new("restart", tr("detail.play_from_start"))
-            .icon(&icons::SKIP_BACK)
-            .disabled(playable.is_none())
-            .into(),
-    );
-    if playable.is_some() && s.screens.party.available() {
-        out.push(party_entry());
-    }
-    out.extend(season_entry(s, target));
-    out.extend(seasons_entry(s, target));
-    out.push(Entry::Separator);
-    out.push(
-        MenuItem::new("copy-link", tr("detail.copy_link"))
-            .icon(&icons::COPY)
-            .into(),
-    );
-    out.push(refresh_entry());
-    if item.kind != Kind::Series && item.is_in_progress() {
-        out.push(Entry::Separator);
-        out.push(forget_entry());
-    }
-    out
-}
-
-pub(super) fn party_entry() -> Entry {
-    MenuItem::new("party", tr("party.title"))
-        .icon(&icons::USERS)
-        .into()
-}
-
-pub(super) fn refresh_entry() -> Entry {
-    MenuItem::new("refresh", tr("detail.refresh"))
-        .icon(&icons::REFRESH)
-        .into()
-}
-
-pub(super) fn forget_entry() -> Entry {
-    MenuItem::new("forget", tr("detail.clear_progress"))
-        .icon(&icons::X)
-        .danger()
-        .into()
+fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
+    let seasons = season_entry(s, target)
+        .into_iter()
+        .chain(seasons_entry(s, target));
+    title_menu::more_entries(s, target.item, seasons)
 }
 
 /// Leads to where missing seasons can be asked for. Only that page knows which there are, as
@@ -290,7 +252,7 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
         out.extend(
             Menu::new(MORE_MENU, "detail-more-trigger", &entries)
                 .label(tr("common.more"))
-                .width(264.0)
+                .width(size::TITLE_MENU)
                 .place(Side::Bottom, Align::Start)
                 .build(t, &s.menus, |s| &mut s.menus, pick_more),
         );
@@ -307,28 +269,21 @@ pub fn menus(s: &State, t: &Theme, target: &Target) -> Vec<El> {
     out
 }
 
-pub(super) fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
-    match id {
-        "restart" => restart(s, tx),
-        "party" => crate::ui::screens::party::open(s),
-        "season-watched" => toggle_season(s, tx),
+pub(super) fn pick_more(s: &mut State, action: &str, tx: &mut Tx) {
+    let Some(target) = target(s) else { return };
+    match action {
+        "season-watched" => {
+            let Some(season) = target.season else { return };
+            let (total, watched) = s.catalog.season_tally(&season.id);
+            let played = !(total > 0 && watched >= total);
+            online::change(s, season.id.clone(), Change::Watched(played));
+        }
         "request-seasons" => {
-            if let Some(route) = target(s).and_then(|target| more_seasons(s, &target)) {
+            if let Some(route) = more_seasons(s, &target) {
                 s.go(route);
             }
         }
-        "copy-link" => {
-            if let Some(client) = s.client.as_ref()
-                && let Some(id) = subject(s)
-                && let Ok(url) = client.item_link(&id)
-            {
-                tx.copy(url);
-                s.toasts.push(Toast::ok(tr("detail.link_copied")), tx);
-            }
-        }
-        "refresh" => s.online.refresh(),
-        "forget" => forget(s, tx),
-        _ => {}
+        _ => title_menu::pick(s, target.item.id.clone(), action, tx),
     }
 }
 
@@ -340,61 +295,4 @@ pub(super) fn pick_version(s: &mut State, id: &str, tx: &mut Tx) {
         s.online.versions.insert(item_id, file);
         s.toasts.push(Toast::ok(tr("detail.version_selected")), tx);
     }
-}
-
-/// The id of the page's subject.
-fn subject(s: &State) -> Option<String> {
-    target(s).map(|t| t.item.id.clone())
-}
-
-fn toggle_watchlist(s: &mut State, _tx: &mut Tx) {
-    let Some(id) = subject(s) else { return };
-    let Some(user) = s.catalog.user_mut(&id) else {
-        return;
-    };
-    let add = !user.in_watchlist;
-    online::change(s, id, Change::Watchlist(add));
-}
-
-pub(super) fn toggle_favourite(s: &mut State, _tx: &mut Tx) {
-    let Some(id) = subject(s) else { return };
-    let Some(user) = s.catalog.user_mut(&id) else {
-        return;
-    };
-    let add = !user.is_favorite;
-    online::change(s, id, Change::Favourite(add));
-}
-
-/// Whether the subject counts as watched.
-pub fn is_watched(_s: &State, target: &Target) -> bool {
-    target.item.is_played()
-}
-
-pub(super) fn toggle_watched(s: &mut State, _tx: &mut Tx) {
-    let Some(target) = target(s) else { return };
-    let watched = is_watched(s, &target);
-    online::change(s, target.item.id.clone(), Change::Watched(!watched));
-}
-
-fn toggle_season(s: &mut State, _tx: &mut Tx) {
-    let Some(target) = target(s) else { return };
-    let Some(season) = target.season else { return };
-    let (total, watched) = s.catalog.season_tally(&season.id);
-    let played = !(total > 0 && watched >= total);
-    online::change(s, season.id.clone(), Change::Watched(played));
-}
-
-/// Plays from the start: forgets where playback stopped and opens the player.
-fn restart(s: &mut State, _tx: &mut Tx) {
-    let Some(target) = target(s) else { return };
-    let Some(id) = s.catalog.play_id(target.item) else {
-        return;
-    };
-    s.online.restart = Some(id.clone());
-    s.go(Route::Player(id));
-}
-
-fn forget(s: &mut State, _tx: &mut Tx) {
-    let Some(id) = subject(s) else { return };
-    online::change(s, id, Change::ClearProgress);
 }

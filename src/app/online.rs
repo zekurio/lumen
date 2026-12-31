@@ -734,6 +734,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+/// A movie card can request fresh details without opening its page.
+pub fn refresh_details(s: &mut State, id: &str) {
+    let key = Resource::Detail(id.to_owned());
+    if current(s).as_ref() == Some(&key) {
+        s.online.refresh();
+    } else if let Some(client) = s.client.clone() {
+        s.online.invalidate(&key);
+        request(s, client, key);
+    }
+}
+
 /// Reads a title's page again, with the episodes when it belongs to a series. What is on
 /// screen stays until the answer arrives.
 pub(super) fn reload(s: &mut State, id: &str) {
@@ -847,6 +858,43 @@ mod tests {
         for _ in 0..4 {
             rt.frame(0.1);
         }
+    }
+
+    #[test]
+    fn refreshing_a_movie_from_home_updates_only_its_details() {
+        let server = lumen_silo::test_server::Server::new(|path, _, _| {
+            if path.starts_with("/api/v2/catalog/items/item-1?") {
+                (
+                    200,
+                    br#"{"type":"movie","content_id":"item-1","title":"Updated"}"#.to_vec(),
+                )
+            } else {
+                (404, vec![])
+            }
+        });
+        let mut s = offline(Route::Home);
+        s.client = Some(
+            crate::backend::client(&server.url(), "device".into())
+                .unwrap()
+                .as_profile("one", None),
+        );
+        pretend_loaded(&mut s);
+        let mut rt = rune::Runtime::new(s, crate::ui::view, (1280., 960.), rune::Env::default());
+        rt.frame(0.);
+        rt.update(|_, tx| tx.focus("home-shelf-0-1", true));
+        crate::ui::tv::tests::press(&mut rt, rune::Key::ContextMenu);
+        rt.click("card-actions-item-refresh");
+        let start = std::time::Instant::now();
+        while !rt.state.jobs.idle() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            rt.update(|s, tx| {
+                crate::app::jobs::poll(s, tx);
+            });
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(rt.state.catalog.item("item-1").unwrap().title, "Updated");
+        assert_eq!(rt.state.route, Route::Home);
+        assert!(rt.state.online.requests[&Resource::Home].done);
     }
 
     #[test]

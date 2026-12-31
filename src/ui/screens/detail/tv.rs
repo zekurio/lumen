@@ -19,7 +19,7 @@ use crate::theme::{
 use crate::ui::kit::overlay::{Entry, Item as MenuItem, Menu, Open, menu};
 use crate::ui::kit::tile::{Shape, Shelf, poster_width};
 use crate::ui::kit::{Button, tv};
-use crate::ui::screens::cards;
+use crate::ui::screens::{cards, title_menu};
 use crate::ui::tv::{GLIDE, edge, focus_sidebar, top};
 use crate::ui::{art, font, icons, shell};
 
@@ -464,7 +464,7 @@ fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
         (&icons::HEART, tr("actions.favourite_add"))
     };
     out.push(MenuItem::new("favourite", favourite).icon(heart).into());
-    let watched = if actions::is_watched(s, target) {
+    let watched = if item.is_played() {
         tr("actions.mark_unwatched")
     } else {
         tr("actions.mark_watched")
@@ -473,7 +473,7 @@ fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
     out.extend(actions::season_entry(s, target));
     out.extend(actions::seasons_entry(s, target));
     if playable.is_some() && s.screens.party.available() {
-        out.push(actions::party_entry());
+        out.push(title_menu::party_entry());
     }
     if playable.is_some_and(|p| p.versions.len() > 1) {
         out.push(
@@ -484,9 +484,9 @@ fn more_entries(s: &State, target: &Target) -> Vec<Entry> {
         );
     }
     out.push(Entry::Separator);
-    out.push(actions::refresh_entry());
+    out.push(title_menu::refresh_entry());
     if item.kind != Kind::Series && item.is_in_progress() {
-        out.push(actions::forget_entry());
+        out.push(title_menu::forget_entry());
     }
     out
 }
@@ -577,8 +577,6 @@ pub(super) fn sheets(s: &State, t: &Theme, target: &Target) -> Vec<El> {
 
 fn pick_more(s: &mut State, id: &str, tx: &mut Tx) {
     match id {
-        "favourite" => actions::toggle_favourite(s, tx),
-        "watched" => actions::toggle_watched(s, tx),
         "version" => {
             let Some(target) = target(s) else { return };
             let entries = actions::version_entries(s, &target);

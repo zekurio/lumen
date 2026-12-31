@@ -33,7 +33,8 @@ pub struct Party {
     /// It opened by itself as the player closed, so the page under it still waits for focus.
     unbidden: bool,
     create_with_vote: bool,
-    episode: Option<String>,
+    /// A specific movie or episode chosen from a menu, independent of the current page.
+    selected_item: Option<String>,
     busy: bool,
     access: Option<Access>,
     socket: Option<Connection>,
@@ -84,16 +85,16 @@ pub fn open(s: &mut State) {
     s.menus.close();
     s.shell.jump = false;
     let p = &mut s.screens.party;
-    p.episode = None;
+    p.selected_item = None;
     p.open = true;
     p.unbidden = false;
     p.joining = false;
     p.line = television::CREATE;
 }
 
-pub fn episode(s: &mut State, id: String) {
+pub(super) fn for_item(s: &mut State, id: String) {
     open(s);
-    s.screens.party.episode = Some(id);
+    s.screens.party.selected_item = Some(id);
 }
 
 pub fn back(s: &mut State) {
