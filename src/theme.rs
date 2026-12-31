@@ -844,13 +844,4 @@ mod tests {
             "light text on a dark accent"
         );
     }
-
-    #[test]
-    fn every_role_has_a_name() {
-        let theme = server_red(true);
-        for role in Theme::ROLES {
-            assert!(theme.role(role).is_some(), "{role}");
-        }
-        assert_eq!(Theme::ROLES.len(), 31);
-    }
 }

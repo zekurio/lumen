@@ -22,6 +22,8 @@ const READER: f32 = 640.;
 /// How tall a line is, and one with a second row of words.
 pub const LINE: f32 = 52.;
 pub const LINE_TALL: f32 = 68.;
+/// Keep the icon and the label's line box the same height at fractional zoom.
+const LINE_ICON: f32 = 22.;
 
 /// Every page starts this far below the top edge, with its name in a row [`HEAD`] tall and its
 /// content [`BELOW`] that. The sidebar's first row is level with the name.
@@ -53,8 +55,8 @@ pub fn lit(el: El, t: &Theme) -> El {
         .focus_fill(t.fg)
         .press_fill(t.fg_2)
         .no_focus_ring()
-        // Focus fills the row at once, so what is on it may not take longer to turn.
-        .hover_motion(Anim::INSTANT, motion::SNAP)
+        // The highlight and its ink must leave one row as soon as they reach the next.
+        .hover_motion(Anim::INSTANT, Anim::INSTANT)
 }
 
 /// The colour of something inside a [`lit`] row, at rest and while the row is lit.
@@ -207,13 +209,13 @@ impl<'a> Line<'a> {
         if let Some(picture) = self.picture {
             line = line.child(picture.a11y_hidden());
         } else if let Some(i) = self.icon {
-            line = line.child(ink(icon(i, 22.), t, glyph).a11y_hidden());
+            line = line.child(ink(icon(i, LINE_ICON), t, glyph).a11y_hidden());
         } else if self.slot {
-            line = line.child(el().size(22., 1.).a11y_hidden());
+            line = line.child(el().size(LINE_ICON, 1.).a11y_hidden());
         }
         let mut label = col().grow(1.).shrink().min_w(0.).child(
             ink(text(self.label.to_owned()), t, words)
-                .font(font::SETTING)
+                .font(font::SETTING.lh(LINE_ICON))
                 .wrap()
                 .max_lines(2),
         );
@@ -237,7 +239,9 @@ impl<'a> Line<'a> {
         }
         line = match self.end {
             End::None => line,
-            End::Check => line.child(ink(icon(&icons::CHECK, 22.), t, t.accent_text).a11y_hidden()),
+            End::Check => {
+                line.child(ink(icon(&icons::CHECK, LINE_ICON), t, t.accent_text).a11y_hidden())
+            }
             End::More => line.child(ink(icon(&icons::CHEVRON_RIGHT, 20.), t, t.fg_3).a11y_hidden()),
             End::Switch(on) => line.child(switch(t, on)),
         };

@@ -32,7 +32,7 @@ pub mod tv;
 
 pub use badge::Badge;
 pub use button::{Button, IconButton};
-pub use progress::progress;
+pub use progress::{loader, progress};
 
 /// The keyboard focus ring: 2 points of `accent_text`, 2 points out. A television is read from
 /// across the room, so its ring is thicker.

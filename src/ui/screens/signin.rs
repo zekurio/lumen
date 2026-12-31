@@ -729,6 +729,8 @@ mod tests {
             assert!(rt.find("signin-address").is_none());
             if tv {
                 rt.key(Key::Escape.into());
+                // Unlike click, key only queues the input. Cancel before polling the 503.
+                rt.frame(0.);
             } else {
                 rt.click("signin-back");
             }

@@ -12,12 +12,19 @@ pub mod testing;
 /// How a page or a shelf follows the remote. It keeps its speed while an arrow is held.
 pub const GLIDE: Spring = Spring::new(0.22, 0.);
 
+#[derive(Clone, Copy, Default)]
+struct Zoom {
+    scale: f32,
+    applied: f32,
+    requested: f32,
+}
+
 #[derive(Default)]
 pub struct Television {
     pub launch: bool,
     pub focused: Cell<bool>,
     pub controller: Option<Controller>,
-    zoom: Cell<f32>,
+    zoom: Cell<Zoom>,
     // One return target per history entry. Never keep text field contents.
     returns: Vec<(Route, String)>,
     keyboard: Option<keyboard::Board>,
@@ -87,17 +94,24 @@ impl State {
 
 pub fn configure(s: &State, cx: &mut Cx<State>) {
     s.tv.focused.set(cx.window_focused());
-    // Rune re-runs the view with the new logical viewport on zoom changes.
-    // Recover the unzoomed window dimensions before choosing the next scale.
-    let (w, h) = cx.window_size();
-    let last = s.tv.zoom.get().max(1.);
-    let zoom = if s.tv_mode() {
-        ((w / 1024.).min(h / 576.) * last * 64.).round().max(64.) / 64.
+    // Rune can measure a virtual grid several times before applying cx.zoom.
+    // Only the pass at the new scale sees a viewport divided by the requested zoom.
+    let mut zoom = s.tv.zoom.get();
+    let scale = cx.env().scale;
+    if zoom.scale != scale {
+        zoom.scale = scale;
+        zoom.applied = zoom.requested.max(1.);
+    }
+    zoom.requested = if s.tv_mode() {
+        let (w, h) = cx.window_size();
+        let fit = (w / 1024.).min(h / 576.) * zoom.applied;
+        // Keep the request within Rune's zoom limit so the next pass agrees with it.
+        ((fit * 64.).round() / 64.).clamp(1., 10.)
     } else {
         1.
     };
     s.tv.zoom.set(zoom);
-    cx.zoom(zoom);
+    cx.zoom(zoom.requested);
 }
 
 fn remember(s: &mut State, key: &str) {
@@ -511,6 +525,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tv_zoom_fits_the_window_after_tiling() {
+        let mut rt = window(Route::Home);
+        rt.update(|s, _| s.go(Route::Library("films".into())));
+        rt.frame(0.1);
+        for (size, scale, expected) in [
+            ((2560., 1440.), 1., 2.5),
+            ((1268., 686.), 1., 1.1875),
+            ((1268., 1384.), 1., 1.234375),
+            ((960., 540.), 1., 1.),
+            ((1280., 720.), 1.5, 1.25),
+            ((1920., 1080.), 1., 1.875),
+        ] {
+            rt.set_viewport(size, scale);
+            for _ in 0..3 {
+                rt.frame(0.1);
+                assert_eq!(rt.zoom(), expected, "{size:?} {:?}", rt.viewport());
+            }
+        }
+        press(&mut rt, Key::Function(9));
+        assert_eq!(rt.zoom(), 1.);
+        press(&mut rt, Key::Function(9));
+        assert_eq!(rt.viewport(), (1024., 576.));
+    }
+
+    #[test]
     fn settings_navigation() {
         let mut rt = window(Route::Settings(SettingsPane::Appearance));
         assert_eq!(rt.viewport(), (1024., 576.));
@@ -669,7 +708,7 @@ pub(crate) mod tests {
             (SettingsPane::Audio, "settings-output-trigger"),
             (SettingsPane::Profiles, "settings-profile-one"),
             (SettingsPane::Server, "settings-server-refresh"),
-            (SettingsPane::Shortcuts, "settings-pad-7"),
+            (SettingsPane::Shortcuts, "settings-watching-2"),
             (SettingsPane::About, "settings-about-source"),
         ] {
             rt.update(move |s, tx| {

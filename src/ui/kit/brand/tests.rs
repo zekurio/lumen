@@ -1,4 +1,4 @@
-use rune::{Env, Runtime, col};
+use rune::{Cx, Env, Runtime, col};
 
 use super::*;
 use crate::app::State;
@@ -10,12 +10,10 @@ fn sample(s: &State, cx: &mut Cx<State>) -> El {
         .child(mark(&t, 24.0).key("mark-24"))
         .child(mark(&t, 20.0).key("mark-20"))
         .child(mark(&t, 16.0).key("mark-16"))
-        .child(loader(&t, cx, 16.0).key("loader"))
 }
 
-fn runtime(reduced: bool) -> Runtime<State> {
+fn runtime() -> Runtime<State> {
     let mut rt = Runtime::new(State::default(), sample, (640.0, 480.0), Env::default());
-    rt.set_system_reduced_motion(reduced);
     rt.frame(0.0);
     rt
 }
@@ -48,32 +46,10 @@ fn desktop_and_window_marks_have_the_same_silhouette() {
 
 #[test]
 fn the_mark_uses_three_layers_in_the_same_box_at_each_size() {
-    let rt = runtime(false);
+    let rt = runtime();
     for size in [16, 20, 24, 32] {
         let parts = beams(&rt, &format!("mark-{size}"));
         assert_eq!(parts.len(), 3);
         assert!(parts.iter().all(|beam| beam.rect == parts[0].rect));
-    }
-}
-
-#[test]
-fn the_loader_cycles_with_motion() {
-    let rt = runtime(false);
-    let beams = beams(&rt, "loader");
-    assert_eq!(beams.len(), 3);
-    assert!(beams.iter().all(|g| g.loop_phase.is_some()));
-}
-
-#[test]
-fn the_loader_holds_still_under_reduced_motion() {
-    let mut rt = runtime(true);
-    for at in [0.0, 0.25, 0.5, 0.9] {
-        rt.frame(at);
-        let beams = beams(&rt, "loader");
-        assert_eq!(beams.len(), 3);
-        for g in beams {
-            assert!(g.loop_phase.is_none(), "{:?}", g.path);
-            assert_eq!(g.opacity, 1.0);
-        }
     }
 }

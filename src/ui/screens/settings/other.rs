@@ -1,23 +1,27 @@
 //! Device preferences apply to the next playback. The account panes reuse
 //! the same session and profile gates as the window header.
 
-use crate::i18n::{later, tr, trf};
+use crate::i18n::{tr, trf};
 use crate::player::Preferences;
 use crate::ui::{
     icons,
     kit::{
         Button,
-        controls::{Kbd, Segmented, Switch, kbd},
+        controls::{Segmented, Switch, kbd},
+        focus_ring,
         overlay::{Entry, Item, Menu, menu},
     },
 };
-use rune::{Align, El, Side, Tx, col, row, text};
+use rune::{Align, Chord, ChordKey, El, Side, Tx, col, row, text};
 
 use crate::app::{
     SettingsPane, State,
     keys::{Act, Place, SHORTCUTS, Shortcut},
 };
-use crate::theme::{Theme, tok::space};
+use crate::theme::{
+    Theme,
+    tok::{radius, size, space},
+};
 use crate::ui::font;
 use crate::ui::kit::controls::SettingRow;
 
@@ -342,13 +346,13 @@ fn skip_row(s: &State, t: &Theme, forward: bool) -> El {
 }
 
 /// What `act` answers to that cannot be changed.
-fn always(act: Act) -> &'static [&'static str] {
+fn always(act: Act) -> &'static [Chord] {
     match act {
-        Act::PlayPause => const { &[later("shortcuts.space")] },
-        Act::SkipBack => &["←"],
-        Act::SkipForward => &["→"],
-        Act::VolumeUp => &["↑"],
-        Act::VolumeDown => &["↓"],
+        Act::PlayPause => const { &[Chord::new(ChordKey::Char(' '))] },
+        Act::SkipBack => const { &[Chord::new(ChordKey::Left)] },
+        Act::SkipForward => const { &[Chord::new(ChordKey::Right)] },
+        Act::VolumeUp => const { &[Chord::new(ChordKey::Up)] },
+        Act::VolumeDown => const { &[Chord::new(ChordKey::Down)] },
         Act::Fullscreen => kbd::FULLSCREEN_SHORTCUTS,
         _ => &[],
     }
@@ -364,14 +368,28 @@ fn shortcut_row(s: &State, t: &Theme, shortcut: &'static Shortcut) -> El {
     let act = shortcut.act;
     let page = &s.screens.settings;
     let recording = page.recording == Some(act);
-    let keys = s.connection.keys_label(act);
-    let label = match &keys {
-        _ if recording => tr("shortcuts.press"),
-        Some(keys) => keys,
-        None => tr("shortcuts.set"),
+    let (label, button) = if !recording && let Some(keys) = s.connection.keys(act) {
+        let target = row()
+            .role("button")
+            .focusable(true)
+            .center()
+            .h(size::CONTROL)
+            .px(space::S2)
+            .radius(radius::R2)
+            .fill(t.surface_2)
+            .hover_fill(t.surface_3)
+            .press_fill(t.surface_3)
+            .child(kbd::keycaps(t, keys, true).a11y_hidden());
+        (keys.label(), focus_ring(target, t))
+    } else {
+        let label = if recording {
+            tr("shortcuts.press")
+        } else {
+            tr("shortcuts.set")
+        };
+        (label.to_owned(), Button::new(label).build(t))
     };
-    let button = Button::new(label)
-        .build(t)
+    let button = button
         .key(shortcut_key(shortcut))
         .min_w(KEY)
         .label(trf!(
@@ -417,13 +435,11 @@ fn shortcut_row(s: &State, t: &Theme, shortcut: &'static Shortcut) -> El {
 /// How wide a button with a key is at least, so that they stand in a column.
 const KEY: f32 = 88.;
 
-/// Key caps. What is printed on a key is the same in every language, so it has no text key and
-/// `tr` leaves it.
-fn caps(t: &Theme, keys: &[&'static str]) -> El {
+fn caps(t: &Theme, keys: &[Chord]) -> El {
     row()
         .gap(space::S2)
         .items_center()
-        .children(keys.iter().map(|keys| Kbd::new(tr(keys)).build(t)))
+        .children(keys.iter().map(|&keys| kbd::keycaps(t, keys, false)))
 }
 
 fn key_row(t: &Theme, name: &str, keys: El) -> El {
@@ -454,10 +470,21 @@ fn shortcuts(s: &State, t: &Theme, body: El) -> El {
         });
     body.child(title(t, tr("shortcuts.watching")))
         .children(rows(&watching))
-        .child(key_row(t, tr("shortcuts.tenth"), caps(t, &["0 – 9"])))
+        .child(key_row(
+            t,
+            tr("shortcuts.tenth"),
+            row()
+                .child(kbd::keycaps(t, Chord::new(ChordKey::Char('0')), false))
+                .child(text("–").font(font::STRONG).color(t.fg_2))
+                .child(kbd::keycaps(t, Chord::new(ChordKey::Char('9')), false)),
+        ))
         .child(title(t, tr("shortcuts.everywhere")).mt(space::S6))
         .children(rows(&[Act::Search, Act::PlayTitle]))
-        .child(key_row(t, tr("shortcuts.open_item"), caps(t, &["Enter"])))
+        .child(key_row(
+            t,
+            tr("shortcuts.open_item"),
+            caps(t, &[Chord::new(ChordKey::Enter)]),
+        ))
         .child(key_row(
             t,
             tr("shortcuts.close"),

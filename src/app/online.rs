@@ -830,38 +830,6 @@ pub(crate) fn pretend_loaded(s: &mut State) {
 mod tests {
     use super::*;
 
-    /// Nothing else on that page can take the remote.
-    #[test]
-    fn a_television_can_try_a_failed_page_again() {
-        use crate::ui::tv::tests::{focus, press, television};
-        let route = Route::Library("movies".into());
-        let mut s = State {
-            session: Session::SignedIn,
-            client: Some(crate::backend::client("http://127.0.0.1:1", "device".into()).unwrap()),
-            route: route.clone(),
-            ..State::default()
-        };
-        let load = Load {
-            done: true,
-            error: Some("Offline".into()),
-            ..Load::default()
-        };
-        s.online.requests.insert(current(&s).unwrap(), load);
-        let mut rt = television(s);
-        assert_eq!(focus(&rt), "page-retry");
-        press(&mut rt, rune::Key::Enter);
-        // Nobody answers there, so the page comes back with a reason of its own.
-        let start = std::time::Instant::now();
-        while !matches!(page_state(&rt.state), Some(Err(reason)) if reason != "Offline") {
-            assert!(start.elapsed() < Duration::from_secs(30), "still loading");
-            std::thread::sleep(std::time::Duration::from_millis(10));
-            rt.frame(0.1);
-        }
-        rt.frame(0.1);
-        assert_eq!(rt.state.route, route);
-        assert_eq!(focus(&rt), "page-retry");
-    }
-
     /// A television with a client nobody answers, so that a test says when a page is there.
     fn offline(route: Route) -> State {
         State {

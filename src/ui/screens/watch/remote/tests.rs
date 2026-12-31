@@ -212,6 +212,64 @@ fn plays(rt: &mut Runtime<State>, bench: &Bench, position: f64) {
 }
 
 #[test]
+fn opening_keeps_one_indicator_and_the_episode_until_playback_starts() {
+    let (mut rt, bench) = television("e1", 0.);
+    let mut info = None;
+    rt.update(|s, _| {
+        s.client = Some(crate::backend::client("http://127.0.0.1:9", "test".into()).unwrap());
+        s.screens.watch.id = None;
+        let player = s.player.as_mut().unwrap();
+        info = player.info.take();
+        player.loading = true;
+        player.started = false;
+    });
+    wait(&mut rt, 0.2);
+    let opening = |rt: &Runtime<State>| {
+        assert!(there(rt, "watch-loading") && !there(rt, "watch-buffering"));
+        assert!(says(rt, "Tidewater") && says(rt, "Part 1"));
+        let elements = rt.elements();
+        assert!(
+            !elements
+                .iter()
+                .any(|e| e.test_id.as_deref() == Some("light-beam"))
+        );
+        let mut indicators = elements
+            .iter()
+            .filter(|e| !e.exiting && e.role == "progressbar");
+        let rect = indicators.next().unwrap().rect;
+        assert!(indicators.next().is_none());
+        rect
+    };
+    let before = opening(&rt);
+    let item = rt.state.catalog.item("e1").unwrap().clone();
+    bench
+        .updates
+        .send(Update::Ready(Box::new(item), info.unwrap()))
+        .unwrap();
+    wait(&mut rt, 0.2);
+    assert!(there(&rt, "watch-picture"));
+    assert_eq!(opening(&rt), before);
+
+    bench
+        .updates
+        .send(Update::Time {
+            position: 0.,
+            buffered: 0.,
+            paused: false,
+            buffering: true,
+        })
+        .unwrap();
+    wait(&mut rt, 0.2);
+    assert_eq!(opening(&rt), before);
+
+    plays(&mut rt, &bench, 1.);
+    assert!(!there(&rt, "watch-loading") && !there(&rt, "watch-buffering"));
+    bench.updates.send(Update::Loading).unwrap();
+    wait(&mut rt, 0.2);
+    assert!(there(&rt, "watch-buffering") && !says(&rt, "Part 1"));
+}
+
+#[test]
 fn the_bare_picture_takes_the_keys() {
     let (mut rt, bench) = television("e1", 300.);
     assert_eq!(focus(&rt), None);

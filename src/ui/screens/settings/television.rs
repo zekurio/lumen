@@ -1,7 +1,7 @@
 //! Settings on a television. The list of panes stays on the left and the pane beside it is one
 //! list of lines. A line is the whole control: it switches, or opens a sheet with its choices.
 
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
 
 use super::{NAV, PANES, index_of, menus, open_pane, other, overview, pane_of};
 use crate::app::{Route, SettingsPane, State};
@@ -11,11 +11,11 @@ use crate::theme::{
     Mode, Theme,
     tok::{radius, size, space},
 };
-use crate::ui::kit::controls::ThemeSwatch;
+use crate::ui::icons;
+use crate::ui::kit::controls::{Prompt, ThemeSwatch};
 use crate::ui::kit::overlay::{Entry, Item, Menu, menu};
 use crate::ui::kit::tv::{self, Line};
 use crate::ui::shell::{self, Page};
-use crate::ui::{font, icons};
 use other::List;
 
 const NAVIGATION: &str = "settings-navigation";
@@ -107,6 +107,8 @@ fn navigation(t: &Theme, pane: SettingsPane) -> El {
     let mut list = tv::list("settings-nav")
         .role("navigation")
         .label(tr("common.settings"))
+        // The current pane follows focus, so its tint must move with the highlight.
+        .motion(rune::Spring::NONE)
         .focus_group_active(nav_key(pane))
         .focus_follows();
     for (to, &(glyph, label)) in PANES.into_iter().zip(NAV) {
@@ -644,23 +646,15 @@ impl Build<'_> {
         for (heading, id, buttons) in [
             (tr("remote.remote"), "remote", REMOTE),
             (tr("remote.controller"), "pad", PAD),
+            (tr("shortcuts.watching"), "watching", WATCHING),
         ] {
             self.heading(heading);
             for (i, button) in buttons.iter().enumerate() {
-                let cap = row().w(128.).child(
-                    row()
-                        .h(34.)
-                        .min_w(34.)
-                        .px(space::S3)
-                        .center()
-                        .radius(radius::FULL)
-                        .fill(self.t.surface_3)
-                        .child(
-                            text(tr(button.name))
-                                .font(font::HEAD_S)
-                                .color(self.t.fg)
-                                .single_line(),
-                        ),
+                let cap = row().w(size::CONTROL_XL * 2. + space::S2).center().child(
+                    button
+                        .prompt
+                        .build(self.t)
+                        .key(format!("settings-{id}-{i}-prompt")),
                 );
                 let watching = button
                     .watching
@@ -673,11 +667,19 @@ impl Build<'_> {
                     .flatten()
                     .collect::<Vec<_>>()
                     .join("  ·  ");
-                self.says(
-                    &format!("settings-{id}-{i}"),
-                    Line::new(tr(button.does))
+                let action = tr(button.does);
+                let spoken = [button.prompt.name(), action, &detail]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.add(
+                    Line::new(action)
                         .detail(Some(detail.as_str()).filter(|d| !d.is_empty()))
-                        .picture(cap),
+                        .picture(cap)
+                        .build(self.t)
+                        .label(spoken)
+                        .key(format!("settings-{id}-{i}")),
                 );
             }
         }
@@ -749,15 +751,15 @@ fn leave_entries() -> Vec<Entry> {
 }
 
 struct Button {
-    name: &'static str,
+    prompt: Prompt,
     does: &'static str,
     watching: Option<&'static str>,
     typing: Option<&'static str>,
 }
 
-const fn button(name: &'static str, does: &'static str) -> Button {
+const fn button(prompt: Prompt, does: &'static str) -> Button {
     Button {
-        name,
+        prompt,
         does,
         watching: None,
         typing: None,
@@ -779,30 +781,35 @@ impl Button {
 const PLAY_PAUSE: &str = later("shortcuts.play_pause");
 const SKIP: &str = later("shortcuts.skip");
 
-// What is printed on a button is the same in every language, so it has no key and `tr` leaves it.
 const REMOTE: &[Button] = &[
-    button(later("remote.arrows"), later("remote.move")).watching(SKIP),
-    button("OK", later("remote.select")).watching(PLAY_PAUSE),
-    button(later("common.back"), later("remote.close")),
-    button(later("remote.menu"), later("remote.actions")),
-    button(later("remote.media"), later("remote.media_help")),
+    button(Prompt::Ring, later("remote.move")),
+    button(Prompt::Ok, later("remote.select")).watching(PLAY_PAUSE),
+    button(Prompt::Back, later("remote.close")),
+    button(Prompt::Menu, later("remote.actions")),
+    button(Prompt::Media, later("remote.media_help")),
 ];
 
 const PAD: &[Button] = &[
-    button(later("remote.stick"), later("remote.move")).watching(SKIP),
-    button("A", later("remote.select"))
+    button(Prompt::PadAndStick, later("remote.move")),
+    button(Prompt::Face("A"), later("remote.select"))
         .watching(PLAY_PAUSE)
         .typing(later("remote.keyboard")),
-    button("B", later("remote.close")),
-    button("X", later("remote.actions"))
+    button(Prompt::Face("B"), later("remote.close")),
+    button(Prompt::Face("X"), later("remote.actions"))
         .watching(PLAY_PAUSE)
         .typing(later("remote.delete")),
-    button("Y", later("common.search")).watching(later("common.subtitles")),
-    button("LB, RB", later("remote.groups")).watching(SKIP),
-    button("Start", later("remote.sidebar"))
+    button(Prompt::Face("Y"), later("common.search")).watching(later("common.subtitles")),
+    button(Prompt::Bumpers, later("remote.groups")).watching(SKIP),
+    button(Prompt::Start, later("remote.sidebar"))
         .watching(PLAY_PAUSE)
         .typing(later("remote.done")),
-    button("View", later("common.fullscreen")),
+    button(Prompt::View, later("common.fullscreen")),
+];
+
+const WATCHING: &[Button] = &[
+    button(Prompt::Left, later("shortcuts.skip_back")),
+    button(Prompt::Right, later("shortcuts.skip_forward")),
+    button(Prompt::UpDown, later("remote.show_controls")),
 ];
 
 #[cfg(test)]
@@ -815,7 +822,7 @@ mod tests {
     /// The pane says what `controller::key` does. When this fails, the pane needs new words.
     #[test]
     fn the_pad_does_what_the_pane_says() {
-        let name = |does: &str| PAD.iter().find(|b| b.does == does).map(|b| b.name);
+        let name = |does: &str| PAD.iter().find(|b| b.does == does).map(|b| b.prompt.name());
         let browsing = |button| key(button, false, false, false).map(|k| k.key.clone());
         let watching = |button| key(button, false, true, false).map(|k| k.key.clone());
         let typing = |button| key(button, false, false, true).map(|k| k.key.clone());

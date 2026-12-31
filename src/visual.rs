@@ -416,6 +416,153 @@ fn a_pale_accent_has_a_visible_checkmark() {
 }
 
 #[test]
+fn tv_profile_icons_are_centred() {
+    let mut win = Window::new((2560., 1440.), Mode::Dark, "de", |s| {
+        signed_in(s);
+        s.connection.tv_mode = true;
+    });
+    for key in [Key::Function(2), Key::Up, Key::Enter] {
+        win.press(key);
+    }
+    assert_eq!(focus(&win.rt), "shell-profile-item-inbox");
+    let image = win.shot("tv-profile");
+    let scale = win.rt.zoom();
+    for item in ["inbox", "watchlist", "party", "switch"] {
+        let key = format!("shell-profile-item-{item}");
+        let [x, y, _, h] = place(&win.rt, &key).map(|p| (p * scale).round() as u32);
+        let px = |offset: f32| x + (scale * offset).round() as u32;
+        let background = image.get_pixel(px(46.), y + h / 2)[0];
+        let centre = |left, right| {
+            let mut rows = (y..y + h).filter(|&j| {
+                (px(left)..px(right)).any(|i| image.get_pixel(i, j)[0].abs_diff(background) > 90)
+            });
+            let top = rows.next().expect("top of the glyph");
+            let bottom = rows.next_back().expect("bottom of the glyph");
+            (top + bottom + 1) as f32 / 2.
+        };
+        // Compare the visible icon to the initial capital, excluding any descenders.
+        let icon = centre(16., 38.);
+        let capital = centre(54., 66.);
+        assert!((icon - capital).abs() <= 1., "{item}: {icon} vs {capital}");
+    }
+}
+
+#[test]
+fn tv_focus_leaves_no_trail() {
+    fn step(win: &mut Window, from: &str, arrow: Key, to: &str) {
+        assert_eq!(focus(&win.rt), from);
+        let [x, y, w, h] = win.bounds(from);
+        win.rt.key(arrow.into());
+        win.rt.frame(1. / 60.);
+        assert_eq!(focus(&win.rt), to);
+        let first = win.shot(&format!("{from}-first"));
+        win.settle();
+        let settled = win.shot(&format!("{from}-settled"));
+        // Check the empty end of the row for even a faint tint, and the icon and label too.
+        let fill = |image: &RgbaImage| *image.get_pixel(x + w - 12, y + h / 2);
+        assert_eq!(fill(&first), fill(&settled), "{from}");
+        assert!(
+            changed_pixels(&first, &settled, [x, y, w, h]) < 20,
+            "{from}"
+        );
+    }
+
+    let mut win = Window::new((1024., 576.), Mode::Dark, "en", |s| {
+        signed_in(s);
+        s.connection.tv_mode = true;
+        s.route = Route::Settings(SettingsPane::Appearance);
+    });
+    step(&mut win, "settings-nav-0", Key::Down, "settings-nav-1");
+    win.press(Key::Function(2));
+    win.press(Key::Up);
+    step(&mut win, "tv-favourites", Key::Up, "tv-shows");
+}
+
+#[test]
+fn keyboard_prompts_follow_a_rebound_shortcut() {
+    let mut win = Window::new(SIZE, Mode::Light, "en", |s| {
+        signed_in(s);
+        s.route = Route::Settings(SettingsPane::Shortcuts);
+    });
+    win.click("shortcut-m");
+    win.rt.key(rune::KeyEvent {
+        key: Key::Text("Q".into()),
+        mods: rune::Mods::SHIFT,
+    });
+    win.settle();
+    win.shot("keyboard");
+    let keys: Vec<_> = win
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting && e.path.contains("shortcut-m/"))
+        .filter_map(|e| e.text)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            if cfg!(target_os = "macos") {
+                "⇧"
+            } else {
+                "Shift"
+            },
+            "+",
+            "Q"
+        ]
+    );
+}
+
+#[test]
+fn controls_show_the_direction_to_press() {
+    let mut win = Window::new(SIZE, Mode::Dark, "de", |s| {
+        signed_in(s);
+        s.route = Route::Settings(SettingsPane::Shortcuts);
+        s.connection.tv_mode = true;
+    });
+    win.press(Key::Right);
+    assert_eq!(focus(&win.rt), "settings-remote-0");
+    win.shot("tv-remote");
+    for _ in 0..8 {
+        win.press(Key::Down);
+    }
+    assert_eq!(focus(&win.rt), "settings-pad-3");
+    win.shot("tv-controller");
+    for _ in 0..7 {
+        win.press(Key::Down);
+    }
+    assert_eq!(focus(&win.rt), "settings-watching-2");
+    let image = win.shot("tv-directions");
+    // Both the remote ring and the D-pad should turn with the instruction. Measure
+    // contrast against the row itself, since focus inverts the last row.
+    for (i, active) in [
+        [false, false, false, true],
+        [false, true, false, false],
+        [true, false, true, false],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let [x, y, w, h] = place(&win.rt, &format!("settings-watching-{i}-prompt"))
+            .map(|p| (p * win.rt.zoom()).round() as u32);
+        let bg = image.get_pixel(x, y)[0];
+        for left in [x, x + w - h] {
+            let lit = |dx, dy| {
+                image
+                    .view(left + dx, y + dy, h / 3, h / 3)
+                    .pixels()
+                    .any(|(_, _, p)| p[0].abs_diff(bg) > 150)
+            };
+            let mid = h / 3;
+            let end = h - mid;
+            assert_eq!(
+                [lit(mid, 0), lit(end, mid), lit(mid, end), lit(0, mid)],
+                active
+            );
+        }
+    }
+}
+
+#[test]
 fn remote_opens_a_movie_and_returns_to_its_tile() {
     let mut win = Window::new((1024., 576.), Mode::Dark, "de", |s| {
         signed_in(s);

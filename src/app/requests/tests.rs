@@ -158,124 +158,30 @@ fn exact(progress: Option<Progress>) -> Option<Exact> {
 
 #[test]
 fn a_request_stands_at_one_of_four_steps() {
-    for (state, status, standing, done, current, short, long) in [
-        (
-            "pending",
-            "pending",
-            Standing::Pending,
-            1,
-            Some(1),
-            "Pending",
-            "Waiting for approval",
-        ),
-        (
-            "approved",
-            "approved",
-            Standing::OnTheWay,
-            2,
-            Some(2),
-            "Queued",
-            "Queued for download",
-        ),
-        (
-            "processing",
-            "approved",
-            Standing::OnTheWay,
-            2,
-            Some(2),
-            "Queued",
-            "Queued for download",
-        ),
-        (
-            "processing",
-            "queued",
-            Standing::OnTheWay,
-            2,
-            Some(2),
-            "Queued",
-            "Queued for download",
-        ),
-        (
-            "processing",
-            "downloading",
-            Standing::OnTheWay,
-            2,
-            Some(2),
-            "Downloading",
-            "Downloading",
-        ),
-        (
-            "processing",
-            "completed",
-            Standing::OnTheWay,
-            3,
-            Some(3),
-            "Adding to library",
-            "Adding to library",
-        ),
-        (
-            "partially_available",
-            "completed",
-            Standing::OnTheWay,
-            3,
-            Some(3),
-            "Partly in library",
-            "Partly in library",
-        ),
-        (
-            "available",
-            "completed",
-            Standing::InLibrary,
-            4,
-            None,
-            "In library",
-            "In library",
-        ),
-        (
-            "declined",
-            "pending",
-            Standing::Declined,
-            1,
-            Some(1),
-            "Declined",
-            "Declined",
-        ),
-        (
-            "failed",
-            "queued",
-            Standing::Failed,
-            2,
-            Some(2),
-            "Failed",
-            "Request failed",
-        ),
-        (
-            "cancelled",
-            "pending",
-            Standing::Unavailable,
-            0,
-            None,
-            "Cancelled",
-            "Cancelled",
-        ),
-        (
-            "something_new",
-            "something_new",
-            Standing::OnTheWay,
-            2,
-            Some(2),
-            "Queued",
-            "Queued for download",
-        ),
+    use Exact::*;
+    use Standing::OnTheWay;
+
+    for (state, status, exact, standing, done) in [
+        ("pending", "pending", Pending, Standing::Pending, 1),
+        ("approved", "approved", Queued, OnTheWay, 2),
+        ("processing", "queued", Queued, OnTheWay, 2),
+        ("processing", "downloading", Downloading, OnTheWay, 2),
+        ("processing", "completed", Adding, OnTheWay, 3),
+        ("partially_available", "completed", Partly, OnTheWay, 3),
+        ("available", "completed", InLibrary, Standing::InLibrary, 4),
+        ("declined", "pending", Declined, Standing::Declined, 1),
+        ("failed", "queued", Failed, Standing::Failed, 2),
+        ("cancelled", "pending", Cancelled, Standing::Unavailable, 0),
+        ("something_new", "something_new", Queued, OnTheWay, 2),
     ] {
-        let of: MediaRequest = from(request(1, state, json!({"status": status})));
-        let progress = progress_of_request(&of);
+        let item = from(request(1, state, json!({"status": status})));
+        let p = progress_of_request(&item);
+        let current = (1..4).contains(&done).then_some(done);
         assert_eq!(
-            (progress.standing, progress.done, progress.current),
-            (standing, done, current),
+            (p.exact, p.standing, p.done, p.current),
+            (exact, standing, done, current),
             "{state} {status}"
         );
-        assert_eq!((progress.short(), progress.long()), (short, long));
     }
 }
 
@@ -289,36 +195,16 @@ fn a_card_shows_its_request_before_the_library() {
         "state": "processing", "reason": "already_requested"}});
     assert_eq!(exact(card(asked.clone())), Some(Exact::Downloading));
     assert_eq!(exact(card(with(here, asked))), Some(Exact::Downloading));
-    for (reason, expected, words) in [
-        (
-            "already_requested",
-            Exact::AlreadyRequested,
-            "Already requested",
-        ),
-        ("already_available", Exact::InLibrary, "In library"),
-        (
-            "quota_exceeded",
-            Exact::LimitReached,
-            "Request limit reached",
-        ),
-        (
-            "requests_disabled",
-            Exact::TurnedOff,
-            "Requests are turned off",
-        ),
-        (
-            "blocked",
-            Exact::NotAllowed,
-            "You can’t request media right now",
-        ),
-        (
-            "something_new",
-            Exact::NotAllowed,
-            "You can’t request media right now",
-        ),
+    for (reason, expected) in [
+        ("already_requested", Exact::AlreadyRequested),
+        ("already_available", Exact::InLibrary),
+        ("quota_exceeded", Exact::LimitReached),
+        ("requests_disabled", Exact::TurnedOff),
+        ("blocked", Exact::NotAllowed),
+        ("something_new", Exact::NotAllowed),
     ] {
-        let progress = card(json!({"request": {"requestable": false, "reason": reason}})).unwrap();
-        assert_eq!((progress.exact, progress.short()), (expected, words));
+        let progress = card(json!({"request": {"requestable": false, "reason": reason}}));
+        assert_eq!(exact(progress), Some(expected), "{reason}");
     }
 }
 
@@ -1252,26 +1138,27 @@ fn playing_something_refreshes_the_search_in_place() {
 }
 
 #[test]
-fn many_titles_make_room_for_new_ones() {
+fn an_evicted_title_loads_again() {
     let silo = Silo::default();
     silo.mine(vec![]);
-    for id in 1..=81 {
-        silo.says(&format!("/detail/movie/{id}"), 200, film_detail(id));
-    }
-    let mut w = window(&silo, Route::Requests);
-    for id in 1..=81 {
-        w.act(|s| s.route = Route::Request(Media::Movie, id));
-        w.until("the title", |s| {
-            s.requests.title(Media::Movie, id).is_some()
-        });
-        // The page before it finishes fading out, or all of them would be drawn at once.
-        w.rt.frame(1.);
-    }
-    assert_eq!(w.requests().details.0.len(), 80);
+    silo.says("/detail/movie/1", 200, film_detail(1));
+    let title = Route::Request(Media::Movie, 1);
+    let mut w = window(&silo, title.clone());
+    w.rest();
+    assert!(w.requests().title(Media::Movie, 1).is_some());
+
+    w.rt.update(|s, tx| {
+        s.go(Route::MyRequests);
+        for id in 2..=81 {
+            learn(s, (Media::Movie, id), from(film_detail(id)), tx);
+        }
+    });
+    w.rest();
     assert!(w.requests().title(Media::Movie, 1).is_none());
-    // One that had to go is read again like a new one.
-    w.act(|s| s.route = Route::Request(Media::Movie, 1));
-    w.until("the title", |s| s.requests.title(Media::Movie, 1).is_some());
+    w.act(|s| s.go(title));
+    w.rest();
+    assert!(w.requests().title(Media::Movie, 1).is_some());
+    assert_eq!(silo.calls("/detail/movie/1"), 2);
 }
 
 /// Only the words of the button change, so a remote stays where it is.

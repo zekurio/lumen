@@ -177,6 +177,7 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 w.paused = paused;
                 p.buffered = buffered;
                 p.loading = buffering;
+                p.started |= !buffering;
                 if !s.screens.party.active
                     && s.connection.playback.skip_intro
                     && !w.skipped_intro
@@ -327,7 +328,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     let mut body = col().size(w, h).center().gap(space::S4).px(space::S5);
     let error = current.and_then(|p| p.error.as_deref());
     if t.tv {
-        return Some(remote::pending(s, t, cx, error, w, h));
+        return Some(remote::pending(s, t, error, w, h));
     }
     let insets = cx.chrome_insets();
     let mut arrow = None;
@@ -364,7 +365,7 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
             .key("watch-loading")
             .role("status")
             .label(tr("watch.opening"))
-            .child(kit::brand::loader(t, cx, 32.));
+            .child(kit::loader(t, 32.));
         // The loader and the arrow stay where they are once the player takes over.
         let on = player::on_action(|s, _, tx| leave(s, tx));
         arrow = Some(player::back_alone(t, insets, &on));
@@ -379,23 +380,21 @@ pub(super) fn pending(s: &State, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) 
     )
 }
 
-pub(super) fn picture(p: &Player, t: &Theme, cx: &mut Cx<State>, w: f32, h: f32) -> El {
-    let mut picture = el()
-        .key("watch-picture")
+pub(super) fn picture(p: &Player, w: f32, h: f32) -> El {
+    el().key("watch-picture")
         .size(w, h)
         .absolute(0., 0.)
         .a11y_hidden()
-        .native_surface(&p.surface, SurfaceFit::Fit);
-    if p.loading {
-        picture = picture.child(
-            col()
-                .key("watch-buffering")
-                .size(w, h)
-                .center()
-                .child(kit::brand::loader(t, cx, if t.tv { 56. } else { 32. })),
-        );
-    }
-    picture
+        .native_surface(&p.surface, SurfaceFit::Fit)
+}
+
+pub(super) fn buffering(t: &Theme, w: f32, h: f32) -> El {
+    col()
+        .key("watch-buffering")
+        .absolute(0., 0.)
+        .size(w, h)
+        .center()
+        .child(kit::loader(t, if t.tv { 56. } else { 32. }))
 }
 
 #[cfg(test)]

@@ -61,9 +61,9 @@ pub fn view(s: &State, t: &Theme, cx: &mut Cx<State>) -> El {
             Ok(()) => body
                 .key("page-loading")
                 .role("status")
-                // Most pages arrive within a blink. A mark that only shows for that long is a flicker.
+                // Delay the indicator so it never flashes on fast loads.
                 .child(
-                    kit::brand::loader(t, cx, 28.)
+                    kit::loader(t, 28.)
                         .animated_changes()
                         .transition(rune::Transition::opacity())
                         .enter_delay(0.3),

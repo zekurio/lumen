@@ -1,37 +1,79 @@
 //! Key caps and platform-aware shortcut labels and matchers.
 
-use rune::{Color, El, Key, KeyEvent, row, text};
+use rune::{Chord, ChordKey, ChordMod, Color, El, Key, KeyEvent, KeyPlatform, row, text};
 
-use crate::theme::{Theme, tok::radius};
+use crate::i18n::tr;
+use crate::theme::{
+    Theme,
+    tok::{radius, space},
+};
 use crate::ui::font;
 
 const MACOS: bool = cfg!(target_os = "macos");
 
 /// What closes something or goes back, for the Settings Shortcuts table.
-pub const BACK_SHORTCUTS: &[&str] = back_shortcuts(MACOS);
+pub const BACK_SHORTCUTS: &[Chord] = if MACOS {
+    &[
+        Chord::new(ChordKey::Escape),
+        Chord::new(ChordKey::Char('[')).with(ChordMod::Primary),
+        Chord::new(ChordKey::Left).with(ChordMod::Primary),
+    ]
+} else {
+    &[
+        Chord::new(ChordKey::Escape),
+        Chord::new(ChordKey::Left).with(ChordMod::Alt),
+    ]
+};
 /// The system's own keys for full screen, for the same table.
-pub const FULLSCREEN_SHORTCUTS: &[&str] = fullscreen_shortcuts(MACOS);
+pub const FULLSCREEN_SHORTCUTS: &[Chord] = if MACOS {
+    &[Chord::new(ChordKey::Char('f'))
+        .with(ChordMod::Ctrl)
+        .with(ChordMod::Primary)]
+} else {
+    &[
+        Chord::new(ChordKey::Function(11)),
+        Chord::new(ChordKey::Enter).with(ChordMod::Alt),
+    ]
+};
 /// Context-menu shortcut description for focused media cards.
 pub const CONTEXT_MENU_SHORTCUT: &str = context_menu_shortcut(MACOS);
 
-pub const fn back_shortcuts(macos: bool) -> &'static [&'static str] {
-    if macos {
-        &["Esc", "⌘[", "⌘←"]
-    } else {
-        &["Esc", "Alt+←"]
-    }
-}
-
-pub const fn fullscreen_shortcuts(macos: bool) -> &'static [&'static str] {
-    if macos {
-        &["⌃⌘F"]
-    } else {
-        &["F11", "Alt+Enter"]
-    }
-}
-
 pub const fn context_menu_shortcut(macos: bool) -> &'static str {
     if macos { "Control+Return" } else { "Shift+F10" }
+}
+
+/// One cap per physical key. Only keys held together have a plus between them.
+pub fn keycaps(t: &Theme, chord: Chord, editable: bool) -> El {
+    let (fill, ink, edge) = if editable {
+        (t.fg, t.bg, t.fg_3)
+    } else {
+        (t.surface_3, t.fg, t.fg_4)
+    };
+    let mut keys = chord.keycaps_on(KeyPlatform::current());
+    if matches!(chord.key(), ChordKey::Char(' '))
+        && let Some(space) = keys.last_mut()
+    {
+        *space = tr("shortcuts.space").into();
+    }
+    let mut caps = row().gap(space::S1).items_center().label(keys.join("+"));
+    for (i, key) in keys.into_iter().enumerate() {
+        if i > 0 {
+            caps = caps.child(text("+").font(font::STRONG).color(t.fg_2).a11y_hidden());
+        }
+        caps = caps.child(
+            row()
+                .min_w(space::S5)
+                .h(space::S5)
+                .px(space::S2)
+                .center()
+                .radius(radius::R2)
+                .fill(fill)
+                .shadow(2., 0., edge)
+                .child(text(key).font(font::STRONG).color(ink).single_line())
+                .a11y_hidden(),
+        );
+    }
+    caps
 }
 
 /// True for browser-style back navigation shortcuts: `Alt+Left` everywhere, plus `Cmd+[` and
@@ -138,16 +180,6 @@ mod tests {
     use rune::Mods;
 
     use super::*;
-
-    #[test]
-    fn platform_shortcut_labels_match_macos_and_other_targets() {
-        assert_eq!(back_shortcuts(true), ["Esc", "⌘[", "⌘←"]);
-        assert_eq!(back_shortcuts(false), ["Esc", "Alt+←"]);
-        assert_eq!(fullscreen_shortcuts(true), ["⌃⌘F"]);
-        assert_eq!(fullscreen_shortcuts(false), ["F11", "Alt+Enter"]);
-        assert_eq!(context_menu_shortcut(true), "Control+Return");
-        assert_eq!(context_menu_shortcut(false), "Shift+F10");
-    }
 
     #[test]
     fn back_fullscreen_and_context_menu_chords_match_expected_modifiers() {
