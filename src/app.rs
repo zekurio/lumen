@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use rune::{Color, KeyEvent, TextEdit, Tx};
 
+use crate::backend::KeyringMessage;
 use crate::i18n::tr;
 use crate::model::{self, Catalog};
 use crate::mpv;
@@ -569,6 +570,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.toasts.television = s.tv_mode();
     let tv_changed = crate::ui::tv::poll(s, tx);
     let mut changed = jobs::poll(s, tx) || tv_changed;
+    if !s.screens.signin.busy
+        && let Some(client) = &s.client
+        && let Some(error) = client.take_keyring_warning()
+    {
+        // The saved token predates the refresh. Don't try it on the next launch.
+        s.connection
+            .set_server(Some(client.base().to_owned()), true);
+        s.toasts
+            .push(overlay::Toast::new(error.toast_message()), tx);
+        changed = true;
+    }
     if s.appearance.tint_with_artwork && matches!(s.route, Route::Detail(_)) {
         changed |= s.artwork.as_ref().is_some_and(|a| a.tint_changed());
     }

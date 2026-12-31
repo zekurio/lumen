@@ -19,6 +19,10 @@ After sign-in, pick a profile and enter its PIN if it is locked. You can switch 
 
 Lumen stores its refresh token in Windows Credential Manager, macOS Keychain or Linux Secret Service. If the credential store is unavailable, you can still watch normally and sign in again on the next launch. **Sign out** in **Settings → Server** (or the avatar menu) clears the saved login.
 
+If Lumen can’t read a saved login, reopen Lumen to retry before signing in manually. A manual sign-in after that warning lasts for the current run. Lumen leaves the unreadable entry alone and skips it on the next launch.
+
+On macOS, Keychain may ask for access again after you update an ad-hoc signed preview. If the prompt keeps returning, please [report it](https://github.com/zekurio/lumen/issues/2) with the macOS and Lumen versions and whether it happens on the same build or only after updates. Leave out passwords, server addresses and sign-in codes.
+
 ## Browse your library
 
 Home follows the section order configured for your profile. Scroll vertically anywhere on the page, even with the pointer over a horizontal row. To move sideways along a row, use a horizontal touchpad gesture, hold **Shift** while scrolling, or click the row arrows.

@@ -1,6 +1,11 @@
 Unicode true
 RequestExecutionLevel user
+ManifestDPIAware true
+XPStyle on
+SetFont "Segoe UI" 9
 Name "Lumen"
+Caption "Lumen Setup"
+SubCaption 3 " "
 OutFile "${OUTPUT}"
 Icon "../../assets/logo/lumen.ico"
 UninstallIcon "../../assets/logo/lumen.ico"
@@ -10,8 +15,11 @@ InstallDir "$LOCALAPPDATA\Programs\Lumen"
 
 !include "FileFunc.nsh"
 !include "x64.nsh"
+!include "setup.nsh"
 
-Page instfiles
+AutoCloseWindow true
+InstProgressFlags smooth
+Page instfiles "" ShowSetup LeaveSetup
 UninstPage uninstConfirm
 UninstPage instfiles
 

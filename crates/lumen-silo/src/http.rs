@@ -159,6 +159,7 @@ pub enum Error {
     Timeout,
     Response,
     Status(u16, Option<u64>),
+    SavedLoginUnavailable,
     Expired,
     Locked,
     InstallationChanged,
@@ -186,11 +187,28 @@ struct Site {
     avoid_duplicates: OnceLock<HashSet<String>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Persistence {
+    SessionOnly,
+    Stored,
+    SaveFailed(KeyringError),
+}
+
+impl Persistence {
+    fn after_rotation(result: std::result::Result<(), SecretChangeError>) -> Self {
+        match result {
+            Ok(()) => Self::Stored,
+            // A different login owns this entry now. Leave it alone.
+            Err(SecretChangeError::Mismatch) => Self::SessionOnly,
+            Err(SecretChangeError::Keyring(error)) => Self::SaveFailed(error),
+        }
+    }
+}
+
 struct Login {
     tokens: Credentials,
     expires: Instant,
-    /// Only interactive logins can enable the system credential store.
-    remember: bool,
+    persistence: Persistence,
     ended: bool,
 }
 
@@ -204,7 +222,7 @@ impl Login {
         Ok(Self {
             tokens,
             expires,
-            remember: false,
+            persistence: Persistence::SessionOnly,
             ended: false,
         })
     }
@@ -251,36 +269,40 @@ pub fn address(input: &str) -> Result<Url> {
 /// Migrate the previous desktop identity only when the new entry is
 /// definitely absent. A locked keyring or a newer login wins. Confirm the
 /// copy before removing the old credential. The caller holds KEYRING.
-fn read_saved(current: &keyring::Entry, previous: Option<&keyring::Entry>) -> Option<String> {
-    match current.get_password() {
-        Ok(saved) => Some(saved),
-        Err(keyring::Error::NoEntry) => {
-            let previous = previous?;
-            let secret = match previous.get_password() {
-                Ok(secret) => secret,
-                Err(keyring::Error::NoEntry) => return None,
-                Err(error) => {
-                    log_keyring_error("read", KeyringError::from_keyring(&error));
-                    return None;
-                }
-            };
-            if let Err(error) = current.set_password(&secret) {
-                log_keyring_error("store", KeyringError::from_keyring(&error));
-                return None;
+fn read_saved(
+    current: &keyring::Entry,
+    previous: Option<&keyring::Entry>,
+) -> Result<Option<String>> {
+    fn read(entry: &keyring::Entry) -> Result<Option<String>> {
+        match entry.get_password() {
+            Ok(secret) => Ok(Some(secret)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => {
+                log_keyring_error("read", KeyringError::from_keyring(&error));
+                Err(Error::SavedLoginUnavailable)
             }
-            if current.get_password().ok().as_ref() != Some(&secret) {
-                return None;
-            }
-            if previous.get_password().ok().as_ref() == Some(&secret) {
-                let _ = previous.delete_credential();
-            }
-            Some(secret)
-        }
-        Err(error) => {
-            log_keyring_error("read", KeyringError::from_keyring(&error));
-            None
         }
     }
+    if let Some(secret) = read(current)? {
+        return Ok(Some(secret));
+    }
+    let Some(previous) = previous else {
+        return Ok(None);
+    };
+    let Some(secret) = read(previous)? else {
+        return Ok(None);
+    };
+    current.set_password(&secret).map_err(|error| {
+        log_keyring_error("store", KeyringError::from_keyring(&error));
+        Error::SavedLoginUnavailable
+    })?;
+    if read(current)?.as_ref() != Some(&secret) {
+        return Err(Error::SavedLoginUnavailable);
+    }
+    if previous.get_password().ok().as_ref() == Some(&secret) {
+        let _ = previous.delete_credential();
+    }
+    Ok(Some(secret))
 }
 
 impl Client {
@@ -392,15 +414,12 @@ impl Client {
         .map_err(|error| KeyringError::from_keyring(&error))
     }
 
-    fn saved_secret(&self) -> Option<String> {
+    fn saved_secret(&self) -> Result<Option<String>> {
         let _guard = KEYRING.lock().unwrap();
-        let entry = match self.entry() {
-            Ok(entry) => entry,
-            Err(error) => {
-                log_keyring_error("open", error);
-                return None;
-            }
-        };
+        let entry = self.entry().map_err(|error| {
+            log_keyring_error("open", error);
+            Error::SavedLoginUnavailable
+        })?;
         let previous = keyring::Entry::new("dev.zekurio.Korn", &self.credential_account()).ok();
         read_saved(&entry, previous.as_ref())
     }
@@ -413,24 +432,29 @@ impl Client {
         if login.ended {
             return Err(KeyringError::Other);
         }
-        match self.change_secret(None, Some(&login.tokens.refresh_token)) {
-            Ok(()) => {
-                login.remember = true;
-                Ok(())
-            }
-            Err(SecretChangeError::Keyring(error)) => {
-                login.remember = false;
-                Err(error)
-            }
-            Err(SecretChangeError::Mismatch) => {
-                login.remember = false;
-                Err(KeyringError::Other)
-            }
-        }
+        login.persistence = Persistence::SessionOnly;
+        self.change_secret(None, Some(&login.tokens.refresh_token))
+            .map_err(|error| match error {
+                SecretChangeError::Keyring(error) => error,
+                SecretChangeError::Mismatch => KeyringError::Other,
+            })?;
+        login.persistence = Persistence::Stored;
+        Ok(())
+    }
+
+    /// Report a failed token rotation once across all profiles. The UI must
+    /// never wait for a worker that is refreshing or prompting for access.
+    pub fn take_keyring_warning(&self) -> Option<KeyringError> {
+        let mut login = self.login.as_ref()?.try_lock().ok()?;
+        let Persistence::SaveFailed(error) = login.persistence else {
+            return None;
+        };
+        login.persistence = Persistence::SessionOnly;
+        Some(error)
     }
 
     pub fn restore(&self) -> Result<Option<Self>> {
-        let Some(secret) = self.saved_secret() else {
+        let Some(secret) = self.saved_secret()? else {
             return Ok(None);
         };
         let credentials = match self.refresh(&secret) {
@@ -443,9 +467,9 @@ impl Client {
         let client = self.with_login(credentials)?;
         if let Some(login) = &client.login {
             let mut login = login.lock().unwrap();
-            login.remember = self
-                .change_secret(Some(&secret), Some(&login.tokens.refresh_token))
-                .is_ok();
+            login.persistence = Persistence::after_rotation(
+                self.change_secret(Some(&secret), Some(&login.tokens.refresh_token)),
+            );
         }
         Ok(Some(client))
     }
@@ -486,7 +510,7 @@ impl Client {
             let pair = match self.refresh(&login.tokens.refresh_token) {
                 Err(Error::Status(401, _)) => {
                     login.ended = true;
-                    if login.remember {
+                    if login.persistence == Persistence::Stored {
                         let _ = self.change_secret(Some(&login.tokens.refresh_token), None);
                     }
                     return Err(Error::Expired);
@@ -494,13 +518,13 @@ impl Client {
                 result => result?,
             };
             let mut renewed = Login::new(pair)?;
-            renewed.remember = login.remember
-                && self
-                    .change_secret(
-                        Some(&login.tokens.refresh_token),
-                        Some(&renewed.tokens.refresh_token),
-                    )
-                    .is_ok();
+            renewed.persistence = match login.persistence {
+                Persistence::Stored => Persistence::after_rotation(self.change_secret(
+                    Some(&login.tokens.refresh_token),
+                    Some(&renewed.tokens.refresh_token),
+                )),
+                other => other,
+            };
             *login = renewed;
         }
         Ok(Some(login.tokens.access_token.clone()))
@@ -518,10 +542,10 @@ impl Client {
         let bearer = self.bearer(None);
         let mut login = login.lock().unwrap();
         login.ended = true;
-        if login.remember {
+        if login.persistence == Persistence::Stored {
             let _ = self.change_secret(Some(&login.tokens.refresh_token), None);
-            login.remember = false;
         }
+        login.persistence = Persistence::SessionOnly;
         drop(login);
         let Some(bearer) = bearer? else { return Ok(()) };
         let url = self.endpoint(&["auth", "logout"])?;
@@ -769,11 +793,17 @@ mod tests {
         let old = mock_entry();
         let new = mock_entry();
         old.set_password("previous").unwrap();
-        assert_eq!(read_saved(&new, Some(&old)).as_deref(), Some("previous"));
+        assert_eq!(
+            read_saved(&new, Some(&old)).unwrap().as_deref(),
+            Some("previous")
+        );
         assert!(matches!(old.get_password(), Err(keyring::Error::NoEntry)));
         old.set_password("stale").unwrap();
         new.set_password("rotated").unwrap();
-        assert_eq!(read_saved(&new, Some(&old)).as_deref(), Some("rotated"));
+        assert_eq!(
+            read_saved(&new, Some(&old)).unwrap().as_deref(),
+            Some("rotated")
+        );
         assert_eq!(old.get_password().unwrap(), "stale");
     }
 
@@ -786,8 +816,27 @@ mod tests {
             .downcast_ref::<keyring::mock::MockCredential>()
             .unwrap()
             .set_error(keyring::Error::BadEncoding(vec![]));
-        assert!(read_saved(&new, Some(&old)).is_none());
+        assert_eq!(
+            read_saved(&new, Some(&old)),
+            Err(Error::SavedLoginUnavailable)
+        );
         assert_eq!(old.get_password().unwrap(), "previous");
+    }
+
+    #[test]
+    fn cancelling_keychain_access_is_distinct_from_a_missing_login() {
+        let entry = mock_entry();
+        assert_eq!(read_saved(&entry, None), Ok(None));
+        entry.set_password("saved").unwrap();
+        entry
+            .get_credential()
+            .downcast_ref::<keyring::mock::MockCredential>()
+            .unwrap()
+            .set_error(keyring::Error::PlatformFailure(Box::new(
+                std::io::Error::from_raw_os_error(-128),
+            )));
+        assert_eq!(read_saved(&entry, None), Err(Error::SavedLoginUnavailable));
+        assert_eq!(entry.get_password().unwrap(), "saved");
     }
 
     #[test]
@@ -884,6 +933,27 @@ mod tests {
             })
             .unwrap()
             .as_profile("viewer", Some("proof".into()))
+    }
+
+    #[test]
+    fn a_failed_rotation_warns_once_without_blocking_or_ending_the_session() {
+        let server = Server::new(|_, _, _| panic!("unexpected request"));
+        let client = account(&server);
+        let mut login = client.login.as_ref().unwrap().lock().unwrap();
+        login.persistence =
+            Persistence::after_rotation(Err(SecretChangeError::Keyring(KeyringError::Denied)));
+        assert_eq!(client.take_keyring_warning(), None);
+        drop(login);
+        assert_eq!(
+            client.account().take_keyring_warning(),
+            Some(KeyringError::Denied)
+        );
+        assert_eq!(client.take_keyring_warning(), None);
+        assert!(client.bearer(None).unwrap().is_some());
+        assert!(
+            Persistence::after_rotation(Err(SecretChangeError::Mismatch))
+                == Persistence::SessionOnly
+        );
     }
 
     #[test]
