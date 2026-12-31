@@ -225,6 +225,18 @@ pub fn surface_key(menu: &str) -> String {
     format!("{menu}-menu")
 }
 
+const ROW_HEIGHT: f32 = 30.;
+const RULE_HEIGHT: f32 = 1.;
+
+/// Space for a desktop action menu before any compact labels wrap.
+pub fn height(entries: &[Entry]) -> f32 {
+    let rows = entries.iter().map(|entry| match entry {
+        Entry::Separator => RULE_HEIGHT + 2. * space::S1,
+        _ => ROW_HEIGHT,
+    });
+    2. * space::S1 + rows.sum::<f32>()
+}
+
 /// Marks `trigger` as the button that opens the menu keyed `menu`, for assistive technology.
 pub fn trigger(trigger: El, menu: &str, open: bool) -> El {
     trigger
@@ -531,7 +543,7 @@ impl<'a> Menu<'a> {
                     self.item(t, &look, item, i, highlight == Some(i), slot, wiring)
                 }
                 Entry::Separator => el()
-                    .h(1.0)
+                    .h(RULE_HEIGHT)
                     .mx(6.0)
                     .my(space::S1)
                     .fill(look.line)
@@ -615,9 +627,11 @@ impl<'a> Menu<'a> {
             .grow(1.)
             .a11y_hidden();
         el = if compact {
-            el.min_h(30.).py(5.).child(label.min_w(0.).shrink().wrap())
+            el.min_h(ROW_HEIGHT)
+                .py(5.)
+                .child(label.min_w(0.).shrink().wrap())
         } else {
-            el.h(30.).child(label)
+            el.h(ROW_HEIGHT).child(label)
         };
         el = match &item.end {
             End::None => el,

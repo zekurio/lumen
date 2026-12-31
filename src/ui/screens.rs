@@ -24,6 +24,7 @@ pub mod requests;
 pub mod search;
 pub mod settings;
 pub mod signin;
+mod title_menu;
 pub mod watch;
 
 /// What each page keeps between frames.

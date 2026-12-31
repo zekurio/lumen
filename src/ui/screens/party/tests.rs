@@ -249,6 +249,35 @@ fn stale_http_receipts_cannot_erase_socket_readiness_or_reopen_playback() {
 }
 
 #[test]
+fn watch_party_from_a_related_movie_uses_that_movie() {
+    let mut s = State {
+        session: Session::SignedIn,
+        route: Route::Detail("item-0".into()),
+        catalog: crate::ui::tv::tests::catalogue(),
+        ..State::default()
+    };
+    s.screens.party = Party::offered();
+    s.online
+        .similar
+        .insert("item-0".into(), vec!["item-1".into()]);
+    let mut rt = Runtime::new(s, crate::ui::view, (1280., 1200.), Env::default());
+    settle(&mut rt);
+    rt.update(|_, tx| tx.focus("detail-similar-0", true));
+    press(&mut rt, rune::Key::ContextMenu);
+    assert!(rt.find("card-actions-item-forget").is_none());
+    rt.click("card-actions-item-party");
+    settle(&mut rt);
+    assert!(rt.state.screens.party.open);
+    let lobby = Room {
+        self_can_manage_room: true,
+        ..Default::default()
+    };
+    assert_eq!(view::candidate(&rt.state, &lobby).unwrap().0.id, "item-1");
+    rt.update(|s, _| open(s));
+    assert_eq!(view::candidate(&rt.state, &lobby).unwrap().0.id, "item-0");
+}
+
+#[test]
 fn party_dialog_opens_from_the_header_and_escape_returns_to_the_page() {
     let mut s = State {
         session: crate::app::Session::SignedIn,

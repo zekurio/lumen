@@ -4,12 +4,12 @@
 use crate::model::ItemText;
 use rune::{Align, Cx, El, KeyEvent, PointerPress, Side, Tx};
 
-use super::library;
+use super::title_menu::{self, open};
 use crate::app::{Route, State, curation, keys::Act, online};
 use crate::backend::Change;
 use crate::i18n::{tr, trf};
 use crate::model::{Availability, Id, Item, Kind};
-use crate::theme::Theme;
+use crate::theme::{Theme, tok::size};
 use crate::ui::{
     icons,
     kit::{
@@ -33,14 +33,6 @@ pub(in crate::ui) struct Selection {
 enum Place {
     Card,
     Episode,
-}
-
-fn open(s: &mut State, id: &str, route: Route, tx: &mut Tx) {
-    if matches!(s.route, Route::Library(_)) {
-        library::open(id, route, tx);
-    } else {
-        s.go(route);
-    }
 }
 
 /// What a title's play button says when the pointer rests on it.
@@ -172,7 +164,7 @@ impl Selection {
 
     fn entries(&self, s: &State, item: &Item) -> Vec<Entry> {
         match self.place {
-            Place::Card => entries(item),
+            Place::Card => title_menu::card_entries(s, item),
             Place::Episode => episode_entries(s, item),
         }
     }
@@ -249,45 +241,6 @@ fn about_entry() -> Entry {
         .into()
 }
 
-fn entries(item: &Item) -> Vec<Entry> {
-    vec![
-        MenuItem::new("info", tr("actions.details"))
-            .icon(&icons::INFO)
-            .into(),
-        Entry::Separator,
-        MenuItem::new(
-            "watchlist",
-            if item.user.in_watchlist {
-                tr("actions.watchlist_remove")
-            } else {
-                tr("actions.watchlist_add")
-            },
-        )
-        .icon(&icons::BOOKMARK)
-        .into(),
-        MenuItem::new(
-            "favourite",
-            if item.user.is_favorite {
-                tr("actions.favourite_remove")
-            } else {
-                tr("actions.favourite_add")
-            },
-        )
-        .icon(&icons::HEART)
-        .into(),
-        MenuItem::new(
-            "watched",
-            if item.is_played() {
-                tr("actions.mark_unwatched")
-            } else {
-                tr("actions.mark_watched")
-            },
-        )
-        .icon(&icons::CHECK)
-        .into(),
-    ]
-}
-
 /// The button of the open menu, over the page. The tile shows its own only under the pointer,
 /// which the menu takes away, and drawing it here spares the page a rebuild. A menu opened at
 /// the pointer has no button to hang from.
@@ -327,14 +280,20 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
     }
     let anchor = selected.artwork_key();
     let (width, height) = cx.window_size();
-    // Match the artwork as the grid resizes. Wide 16:9 stills keep the
-    // normal menu width. If four rows cannot fit vertically, open beside it.
+    // Open beside the artwork if the menu would have to scroll above and below it.
     let (menu_width, side) = if t.tv {
         (0., Side::Right)
     } else {
         let [x, y, w, h] = cx.window_layout(&anchor)?;
-        let menu_width = if w > h { w.min(200.) } else { w };
-        let beside = y.max(height - y - h) < 152. && x.max(width - x - w) >= menu_width + 14.;
+        let menu_width = if item.kind == Kind::Movie {
+            size::TITLE_MENU
+        } else if w > h {
+            w.min(200.)
+        } else {
+            w
+        };
+        let beside = y.max(height - y - h) < menu::height(&entries) + 14.
+            && x.max(width - x - w) >= menu_width + 14.;
         (menu_width, if beside { Side::Right } else { Side::Bottom })
     };
     Menu::new(ACTIONS, &anchor, &entries)
@@ -346,19 +305,7 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
             t,
             &s.menus,
             |s: &mut State| &mut s.menus,
-            move |s, action, tx| {
-                let Some(item) = s.catalog.item(&id) else {
-                    return;
-                };
-                let change = match action {
-                    "info" => return open(s, &id, Route::Detail(id.clone()), tx),
-                    "watchlist" => Change::Watchlist(!item.user.in_watchlist),
-                    "favourite" => Change::Favourite(!item.user.is_favorite),
-                    "watched" => Change::Watched(!item.is_played()),
-                    _ => return,
-                };
-                online::change(s, id.clone(), change);
-            },
+            move |s, action, tx| title_menu::pick(s, id.clone(), action, tx),
         )
         .map(|menu| menu.focus_return(&selected.tile))
 }
@@ -372,7 +319,7 @@ fn pick_episode(s: &mut State, id: &str, action: &str, tx: &mut Tx) {
         }
         "mark-watched" => online::change(s, id, Change::Watched(true)),
         "mark-unwatched" => online::change(s, id, Change::Watched(false)),
-        "party" => super::party::episode(s, id),
+        "party" => super::party::for_item(s, id),
         "history" => curation::open_history(s, &id, tx),
         "metadata" => curation::refresh_metadata(s, id),
         "about" => super::detail::open_about(s, id),

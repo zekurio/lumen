@@ -62,6 +62,8 @@ pub mod tok {
         pub const CONTROL_XL: f32 = 48.0;
         pub const SEARCH: f32 = 36.0;
         pub const AVATAR: f32 = SEARCH;
+        /// A title's desktop menu, including the longer watchlist and favourite labels.
+        pub const TITLE_MENU: f32 = 264.0;
         /// The header is the navigation and the title bar.
         pub const HEADER: f32 = 56.0;
         /// Page margin, and the tighter one below [`COMPACT_BELOW`].

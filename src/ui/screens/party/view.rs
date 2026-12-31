@@ -407,25 +407,21 @@ fn lobby(s: &State, t: &Theme, r: &Room) -> El {
     })
 }
 
-/// The title of the page under the dialog, when this viewer can bring it to the party, and what
-/// doing so is called.
+/// The selected movie or episode, or the page's title when opened from the header.
 pub(super) fn candidate<'a>(s: &'a State, r: &Room) -> Option<(&'a Item, &'static str, Action)> {
     let voting = r.selection_mode == "vote";
     if r.phase == "playing" || !(r.self_can_manage_room || voting) {
         return None;
     }
     let p = &s.screens.party;
-    let item = p
-        .episode
-        .as_deref()
-        .and_then(|id| s.catalog.item(id))
-        .or_else(|| {
-            detail::target(s)
-                .and_then(|target| s.catalog.play_id(target.item))
-                .and_then(|id| s.catalog.item(&id))
-        })
-        .filter(|item| item.availability == Availability::Available)
-        .filter(|item| matches!(item.kind, Kind::Movie | Kind::Episode))?;
+    let item = match &p.selected_item {
+        Some(id) => s.catalog.item(id),
+        None => detail::target(s)
+            .and_then(|target| s.catalog.play_id(target.item))
+            .and_then(|id| s.catalog.item(&id)),
+    }
+    .filter(|item| item.availability == Availability::Available)
+    .filter(|item| matches!(item.kind, Kind::Movie | Kind::Episode))?;
     let file = s.online.versions.get(&item.id);
     if !voting
         && r.selected_content_id.as_ref() == Some(&item.id)
