@@ -106,6 +106,10 @@ Lumen's own source code and binaries are licensed under the [MIT License](../LIC
 
 Platform signing and notarization are opt-in through repository secrets. When unset, Windows binaries remain unsigned and macOS bundles are ad-hoc signed so Apple Silicon can launch them locally.
 
+For macOS, keep the Developer ID team and bundle identifier stable across updates. Keychain uses the app’s [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) to recognize it. Ad-hoc signing ties that requirement to one build. Notarization checks the software for distribution.
+
+To check an update, sign in with a test account on a disposable server, quit and reopen the same app, then replace it with the next build and reopen it twice. Check whether Keychain prompts again and whether the login survives each launch. Test the transition from a preview separately from an update between two Developer ID builds.
+
 For Windows, configure both PFX secrets together. Packaging rejects partial
 configuration and uses SignTool to verify the signature, trust chain and timestamp
 on both executables. A self-signed certificate will fail on a clean runner.
@@ -143,5 +147,5 @@ Each platform script runs locally as well as in CI:
   python scripts/check-windows-package.py dist
   ```
 
-  The pinned libmpv imports `vulkan-1.dll` even with software decoding. When updating the loader, use the x64 Components ZIP and digest from [LunarG](https://vulkan.lunarg.com/sdk/files.json) and retain its license. Windows CI verifies the installer payload and PE resources, checks the Start Menu shortcut and Apps & Features metadata, tests the running-instance guard on upgrade and uninstall, and verifies clean removal on a fresh runner.
+  The pinned libmpv imports `vulkan-1.dll` even with software decoding. When updating the loader, use the x64 Components ZIP and digest from [LunarG](https://vulkan.lunarg.com/sdk/files.json) and retain its license. Windows CI verifies the installer payload and PE resources, checks that interactive setup closes automatically, and validates the Start Menu shortcut and Apps & Features metadata. It also tests the running-instance guard, silent upgrade and clean removal on a fresh runner.
 - **macOS (`Lumen.app`):** `nix build .#macos-app` (produces a self-contained `result/Lumen.app`)

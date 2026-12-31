@@ -33,6 +33,8 @@ pub struct Screen {
     pub missing: Missing,
     pub problem: Option<String>,
     pub busy: bool,
+    /// Don't prompt again or overwrite an unreadable login after manual sign-in.
+    session_only: bool,
     browser_only: bool,
     provider: Option<String>,
     pub branding: backend::Branding,
@@ -65,11 +67,15 @@ impl Screen {
         self.tried = None;
         self.problem = None;
         self.busy = false;
+        self.session_only = false;
         self.missing = Missing::default();
     }
 
     fn fail(&mut self, error: Error) {
         self.busy = false;
+        if error == Error::SavedLoginUnavailable {
+            self.session_only = true;
+        }
         self.problem = Some(error.message());
     }
 }
@@ -258,9 +264,15 @@ fn with_code(s: &mut State) {
 
 fn authenticated(s: &mut State, client: Client, _tx: &mut Tx, save: bool) {
     s.session = Session::SignedOut;
+    let session_only = s.screens.signin.session_only;
+    if save && session_only {
+        // The unreadable credential may belong to a different account.
+        s.connection
+            .set_server(Some(client.base().to_owned()), true);
+    }
     s.screens.signin.clear_account();
     s.client = Some(client);
-    load_profiles(s, save);
+    load_profiles(s, save && !session_only);
 }
 
 fn load_profiles(s: &mut State, save: bool) {
@@ -594,6 +606,50 @@ mod tests {
 
     fn texts(rt: &Runtime<State>) -> Vec<String> {
         rt.elements().into_iter().filter_map(|e| e.text).collect()
+    }
+
+    #[test]
+    fn an_unreadable_login_keeps_manual_sign_in_local_to_this_run() {
+        use serde_json::json;
+        let server = lumen_silo::test_server::Server::new(|path, _, _| {
+            let data = match path {
+                "/api/v2/auth/login" => json!({
+                    "access_token":"access","refresh_token":"refresh","expires_in":900
+                }),
+                "/api/v2/profiles" => json!({"items":[]}),
+                _ => panic!("unexpected path {path}"),
+            };
+            (200, data.to_string().into_bytes())
+        });
+        let client = backend::client(&server.url(), String::new()).unwrap();
+        let mut state = State {
+            route: Route::SignIn,
+            server: Some(Server {
+                url: server.url(),
+                name: "Silo".into(),
+                login_subtitle: String::new(),
+                accent: None,
+            }),
+            client: Some(client),
+            ..State::default()
+        };
+        let page = &mut state.screens.signin;
+        page.fail(Error::SavedLoginUnavailable);
+        page.name.insert("viewer");
+        page.password.insert("password");
+        let mut rt = Runtime::new(state, crate::ui::view, SIZE, Env::default());
+        rt.poll = Some(crate::app::poll);
+        rt.frame(0.);
+        assert!(texts(&rt).contains(&Error::SavedLoginUnavailable.message()));
+        rt.click("signin-submit");
+        let start = Instant::now();
+        while !rt.state.client.as_ref().unwrap().signed_in() {
+            rt.frame(0.01);
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(rt.state.connection.signed_out);
+        assert!(!rt.state.screens.signin.session_only);
     }
 
     #[test]
