@@ -142,7 +142,9 @@
             inherit cargoVendorDir;
             strictDeps = true;
             nativeBuildInputs = [ pkgs.pkg-config ] ++ pkgs.lib.optionals isLinux [ pkgs.makeWrapper ];
-            buildInputs = pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
+            buildInputs =
+              pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ])
+              ++ pkgs.lib.optionals isDarwin [ pkgs.apple-sdk_27 ];
           };
 
           # Only Crane's stub workspace gets a fixed application version. A release bump
@@ -328,7 +330,7 @@
                 ]
               );
 
-            buildInputs = [ mpv ] ++ pkgs.lib.optionals isLinux (linuxLibraries ++ [ pkgs.udev ]);
+            buildInputs = [ mpv ] ++ cargoArgs.buildInputs;
             env = {
               LUMEN_MPV_LIB_DIR = "${pkgs.lib.getLib mpv}/lib";
               # Nix packages the standard library sources outside rustc's sysroot.
