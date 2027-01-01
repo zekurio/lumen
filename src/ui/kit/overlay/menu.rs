@@ -13,7 +13,7 @@ use super::{Lens, keycap, surface};
 
 use crate::theme::{
     Theme,
-    tok::{motion, radius, space},
+    tok::{motion, radius, size, space},
 };
 use crate::ui::{font, icons, kit::tv};
 
@@ -225,7 +225,8 @@ pub fn surface_key(menu: &str) -> String {
     format!("{menu}-menu")
 }
 
-const ROW_HEIGHT: f32 = 30.;
+const ROW_HEIGHT: f32 = size::CONTROL;
+const PADDING: f32 = radius::R4 - radius::R3;
 const RULE_HEIGHT: f32 = 1.;
 
 /// Space for a desktop action menu before any compact labels wrap.
@@ -234,7 +235,7 @@ pub fn height(entries: &[Entry]) -> f32 {
         Entry::Separator => RULE_HEIGHT + 2. * space::S1,
         _ => ROW_HEIGHT,
     });
-    2. * space::S1 + rows.sum::<f32>()
+    2. * PADDING + rows.sum::<f32>()
 }
 
 /// Marks `trigger` as the button that opens the menu keyed `menu`, for assistive technology.
@@ -277,13 +278,13 @@ fn look(t: &Theme, on_art: bool) -> Look {
         };
     }
     Look {
-        fill: t.surface_2,
-        edge: t.line_2,
+        fill: t.surface_1,
+        edge: t.line,
         ink: t.fg,
-        icon: t.fg_3,
+        icon: t.fg_2,
         quiet: t.fg_3,
         on: t.accent_text,
-        hover: t.line_2,
+        hover: t.line,
         off: t.fg_4,
         danger: t.danger,
         line: t.line,
@@ -416,7 +417,7 @@ impl<'a> Menu<'a> {
             .modal(true, move |s: &mut S| lens(s).close())
             .focus_return(self.anchor)
             .on_key_preview(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| keys.key(s, ev, tx));
-        let gap = space::S1 + 2.0;
+        let gap = space::S2;
         // The `_fit` forms keep the menu inside the window: it goes to the side with more room
         // and is at most that room long. Its items then scroll.
         Some(match open.at {
@@ -520,8 +521,8 @@ impl<'a> Menu<'a> {
             .key(surface_key(self.key))
             .role("menu")
             .label(self.label)
-            .padding(space::S1)
-            .radius(radius::R3)
+            .padding(PADDING)
+            .radius(radius::R4)
             .fill(look.fill)
             .border(1.0, look.edge);
         body = match self.width {
@@ -544,7 +545,7 @@ impl<'a> Menu<'a> {
                 }
                 Entry::Separator => el()
                     .h(RULE_HEIGHT)
-                    .mx(6.0)
+                    .mx(space::S3)
                     .my(space::S1)
                     .fill(look.line)
                     .role("separator")
@@ -552,7 +553,7 @@ impl<'a> Menu<'a> {
                 Entry::Heading(label) => text(label.clone())
                     .font(font::LABEL_XS)
                     .color(look.quiet)
-                    .px(10.0)
+                    .px(space::S3)
                     .pt(6.0)
                     .pb(space::S1)
                     .role("heading"),
@@ -602,10 +603,10 @@ impl<'a> Menu<'a> {
         };
         let mut el = row()
             .key(item_key(self.key, &item.id))
-            .px(if compact { 6. } else { 10. })
-            .gap(if compact { 6. } else { 10. })
+            .px(if compact { 6. } else { space::S3 })
+            .gap(if compact { 6. } else { space::S2 })
             .items_center()
-            .radius(radius::R2)
+            .radius(radius::R3)
             .role(if item.checked.is_some() {
                 "menuitemradio"
             } else {

@@ -292,8 +292,8 @@ pub(in crate::ui) fn menu(s: &State, t: &Theme, cx: &Cx<State>) -> Option<El> {
         } else {
             w
         };
-        let beside = y.max(height - y - h) < menu::height(&entries) + 14.
-            && x.max(width - x - w) >= menu_width + 14.;
+        let beside = y.max(height - y - h) < menu::height(&entries) + 16.
+            && x.max(width - x - w) >= menu_width + 16.;
         (menu_width, if beside { Side::Right } else { Side::Bottom })
     };
     Menu::new(ACTIONS, &anchor, &entries)
