@@ -27,6 +27,7 @@ devtools = ["rune/devtools"]
 frame-profile = ["rune/frame-profile"]
 
 [dependencies]
+lumen-updater = { path = "crates/lumen-updater" }
 lumen-silo = { path = "crates/lumen-silo" }
 lumen-catalog = { path = "crates/lumen-catalog" }
 lumen-mpv = { path = "crates/lumen-mpv" }
