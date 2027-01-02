@@ -3,7 +3,8 @@
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, Tx, col, el, row};
 
-use super::{NAV, PANES, index_of, menus, open_pane, other, overview, pane_of};
+use super::{NAV, PANES, index_of, menus, open_pane, other, overview, pane_of, updates};
+use crate::app::updates::{Action, act};
 use crate::app::{Route, SettingsPane, State};
 use crate::i18n::{later, tr, trf};
 use crate::player::Preferences;
@@ -173,7 +174,7 @@ impl Build<'_> {
         label: &str,
         help: Option<&str>,
         choices: Vec<(String, bool)>,
-        pick: impl Fn(&mut State, usize) + 'static,
+        pick: impl Fn(&mut State, usize, &mut Tx) + 'static,
     ) {
         let (line, sheet) = tv::choice(
             self.t,
@@ -186,7 +187,7 @@ impl Build<'_> {
                 options: &choices,
                 value_width: VALUE,
             },
-            move |s: &mut State, i: usize, _: &mut Tx| pick(s, i),
+            pick,
         );
         self.layers.extend(sheet);
         self.add(line);
@@ -201,7 +202,7 @@ impl Build<'_> {
             .iter()
             .map(|(id, name)| (name.clone(), id == value))
             .collect();
-        self.choice(key, label, help, choices, move |s, i| {
+        self.choice(key, label, help, choices, move |s, i, _| {
             if let Some((id, _)) = options.get(i) {
                 list.value(&mut s.connection.playback).clone_from(id);
                 s.connection.save();
@@ -261,7 +262,7 @@ impl Build<'_> {
             modes
                 .map(|(mode, name)| (name.to_owned(), mode == s.appearance.mode))
                 .into(),
-            move |s, i| s.appearance.mode = modes[i].0,
+            move |s, i, _| s.appearance.mode = modes[i].0,
         );
         let languages: Vec<_> = std::iter::once(("", tr("common.system")))
             .chain(crate::i18n::languages())
@@ -278,7 +279,7 @@ impl Build<'_> {
                     (name.to_owned(), on)
                 })
                 .collect(),
-            move |s, i| {
+            move |s, i, _| {
                 s.connection.set_language(languages[i].0);
                 // Pages keep some names they loaded, such as Watchlist.
                 s.online.refresh();
@@ -400,7 +401,7 @@ impl Build<'_> {
         let choices = other::STEPS
             .map(|step| (trf!("settings.seconds", count = step), step == seconds))
             .into();
-        self.choice(key, label, None, choices, move |s, i| {
+        self.choice(key, label, None, choices, move |s, i, _| {
             *field(&mut s.connection.playback, forward) = other::STEPS[i];
             s.connection.save();
         });
@@ -417,7 +418,7 @@ impl Build<'_> {
             tr("settings.text_size"),
             Some(tr("settings.text_size_help")),
             choices,
-            |s, i| {
+            |s, i, _| {
                 s.connection.playback.subtitle_scale = other::SCALES[i];
                 s.connection.save();
             },
@@ -685,6 +686,73 @@ impl Build<'_> {
         }
     }
 
+    fn updates(&mut self) {
+        let s = self.s;
+        self.heading(tr("updates.title"));
+        if !s.updates.enabled() {
+            self.says("settings-updates-status", Line::new(tr("updates.disabled")));
+            return;
+        }
+
+        // Keep the focus stop while a check or download is in progress.
+        let summary = updates::summary(s);
+        let mut line = Line::new(&summary.message)
+            .detail(summary.checked.as_deref())
+            .danger(summary.failed);
+        if summary.can_check {
+            line = line.value(tr("updates.check")).value_width(VALUE);
+        }
+        let mut status = line.build(self.t).key("settings-updates-status");
+        if summary.can_check {
+            status = status.on_press(|s: &mut State, tx: &mut Tx| act(s, tx, Action::Check));
+        }
+        self.add(status);
+        if s.updates.managed() {
+            self.says("settings-updates-managed", Line::new(tr("updates.managed")));
+        }
+        for (key, label, action) in updates::actions(s) {
+            self.add(
+                Line::new(&label)
+                    .danger(s.updates.downgrade() && !matches!(action, Action::Notes))
+                    .build(self.t)
+                    .key(key)
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if !matches!(action, Action::Notes) {
+                            tx.focus("settings-updates-status", true);
+                        }
+                        act(s, tx, action);
+                    }),
+            );
+        }
+        let choices = updates::CHANNELS
+            .into_iter()
+            .zip(updates::names())
+            .map(|(channel, name)| (name.to_owned(), s.updates.channel() == channel))
+            .collect();
+        self.choice(
+            "settings-updates-channel",
+            tr("updates.channel"),
+            Some(tr("updates.channel_help")),
+            choices,
+            updates::select,
+        );
+        for toggle in updates::toggles(s) {
+            self.switch(
+                toggle.key,
+                &toggle.label,
+                Some(toggle.help),
+                toggle.on,
+                move |s, tx| {
+                    // Leaving an RC removes its switch until the next check finishes.
+                    if matches!(toggle.action, Action::LeaveRc) {
+                        tx.focus("settings-updates-channel-trigger", true);
+                    }
+                    act(s, tx, toggle.action);
+                },
+            );
+        }
+    }
+
     fn about(&mut self) {
         let s = self.s;
         self.says(
@@ -693,6 +761,8 @@ impl Build<'_> {
                 .value(trf!("about.version", version = env!("CARGO_PKG_VERSION")).as_str())
                 .icon(&icons::INFO),
         );
+        self.updates();
+        self.heading(tr("about.system"));
         let platform = overview::platform();
         self.says(
             "settings-about-platform",
@@ -716,27 +786,20 @@ impl Build<'_> {
                 .detail(overview::connected_to(s).as_str())
                 .icon(&icons::SERVER),
         );
-        for (key, label, glyph, address) in [
-            (
-                "settings-about-releases",
-                tr("about.release_notes"),
-                &icons::LIST,
-                overview::RELEASES,
-            ),
-            (
-                "settings-about-source",
-                tr("about.source"),
-                &icons::GLOBE,
-                overview::SOURCE,
-            ),
-        ] {
+        if s.updates.version().is_none() {
             self.says(
-                key,
-                Line::new(label)
-                    .detail(address.trim_start_matches("https://"))
-                    .icon(glyph),
+                "settings-about-releases",
+                Line::new(tr("about.release_notes"))
+                    .detail(overview::RELEASES.trim_start_matches("https://"))
+                    .icon(&icons::LIST),
             );
         }
+        self.says(
+            "settings-about-source",
+            Line::new(tr("about.source"))
+                .detail(overview::SOURCE.trim_start_matches("https://"))
+                .icon(&icons::GLOBE),
+        );
     }
 }
 

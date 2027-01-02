@@ -1,6 +1,6 @@
 # Lumen architecture
 
-The root [Cargo package](../Cargo.toml) builds the desktop binary. Four private libraries live under `crates/`. Keep the desktop as the place where Rune, the media server and the decoder meet. A change to catalogue queries or playback negotiation can be tested without building the window or linking libmpv.
+The root [Cargo package](../Cargo.toml) builds the desktop binary. Five private libraries live under `crates/`. Keep the desktop as the place where Rune, the media server and the decoder meet. A change to catalogue queries or playback negotiation can be tested without building the window or linking libmpv.
 
 ## Workspace dependencies
 
@@ -10,7 +10,8 @@ The root [Cargo package](../Cargo.toml) builds the desktop binary. Four private 
 | [lumen-catalog](../crates/lumen-catalog/src/lib.rs) | Items, profiles, artwork references, indices, queries, progress and roll-ups | `lumen-media` |
 | [lumen-silo](../crates/lumen-silo/src/lib.rs) | Discovery, authentication, keyring, HTTP, catalogue projection, signed preview manifests and playback sessions | `lumen-catalog`, `lumen-media` |
 | [lumen-mpv](../crates/lumen-mpv/src/lib.rs) | Safe libmpv API, render thread, GPU and CPU output, Rune surface integration | `lumen-media` |
-| [lumen](../src/main.rs) | Window, configuration, translations, active profile, artwork cache and player workers | All four libraries |
+| [lumen-updater](../crates/lumen-updater/src/lib.rs) | Channel policy, signed release feeds, download verification and platform installation | None |
+| [lumen](../src/main.rs) | Window, configuration, translations, active profile, artwork cache and player workers | All five libraries |
 
 Give shared types a single owner. Keep server JSON and request policy inside Silo. Keep the two adapters independent. Only [the mpv implementation](../crates/lumen-mpv/src/mpv.rs) and its children may use unsafe code. [Its build script](../crates/lumen-mpv/build.rs) handles native library discovery. The [desktop build script](../build.rs) embeds Windows resources.
 
@@ -25,6 +26,7 @@ Give shared types a single owner. Keep server JSON and request policy inside Sil
 ## Desktop components
 
 - [Configuration](../src/config.rs) resolves the one folder for settings and themes, and imports old preferences. [Appearance](../src/theme/appearance.rs) owns editable theme choices. [Theme files](../src/theme/file.rs) handle parsing, saving and watching.
+- [Update checks](../src/app/updates.rs) have their own worker mailbox. A channel switch discards old results. A profile switch leaves the download alone. The updater has no access to the Silo client or its credentials.
 - The [shell](../src/ui/shell.rs) owns notifications. The [watch feature](../src/ui/screens/watch/subtitles.rs) keeps its finder beside the playback snapshot in [Screens](../src/ui/screens.rs). Cloning the snapshot leaves the editable field and pending search in place.
 - [Cards](../src/ui/screens/cards.rs) owns shared gestures, poster construction for Home and Detail, and mark selection for all three catalogue pages. A watched flag takes priority over an unplayed count. [Library](../src/ui/screens/library/grid.rs) keeps grid layout, memoization and focus behaviour.
 - [Controls](../src/ui/kit/controls.rs) receive presentation values. The avatar takes optional pixels. The slider, overlay handlers and player callbacks are generic over host state. The shell and shelves use the same [margin function](../src/theme.rs). Keep tests in sibling files.
@@ -36,7 +38,7 @@ The desktop still owns the kit, which shares fonts, theme roles, artwork drawing
 Run commands in `nix develop`. Use a focused test while changing one boundary, then check the workspace.
 
 ```sh
-cargo test --locked -p lumen-media -p lumen-catalog -p lumen-silo
+cargo test --locked -p lumen-media -p lumen-catalog -p lumen-silo -p lumen-updater
 cargo test --locked -p lumen-mpv
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings

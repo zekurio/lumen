@@ -108,6 +108,8 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
         .key("settings-about")
         .w_full()
         .child(panorama)
+        .child(super::updates::desktop(s, t))
+        .child(rule(t).mt(space::S3))
         .child(
             row()
                 .w_full()
@@ -175,7 +177,12 @@ pub(super) fn about(s: &State, t: &Theme, width: f32) -> El {
                     .color(t.fg_3)
                     .grow(1.),
             )
-            .child(link(tr("about.release_notes"), RELEASES))
+            .children(
+                s.updates
+                    .version()
+                    .is_none()
+                    .then(|| link(tr("about.release_notes"), RELEASES)),
+            )
             .child(link(tr("about.source"), SOURCE)),
     )
 }

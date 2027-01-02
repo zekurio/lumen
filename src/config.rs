@@ -4,6 +4,7 @@
 //! | --- | --- |
 //! | `connection.toml` | Server, playback preferences and shortcuts |
 //! | `appearance.toml` | The Appearance settings |
+//! | `updates.toml` | Update preferences and last verified feed versions |
 //! | `themes/` | Theme files, watched while Lumen runs |
 //!
 //! Artwork goes to the system's cache folder instead. See `artwork.rs`.
