@@ -193,6 +193,9 @@
               inherit cargoArtifacts;
               src = pkgSrc;
               cargoExtraArgs = "--locked -p lumen";
+              # The bundled macOS app and Nix packages check the signed feeds.
+              # Executables in the Nix store never replace themselves.
+              env = commonArgs.env // { LUMEN_OFFICIAL_BUILD = "1"; };
               # Tests run in checks.${system}.lumen-nextest so `nix build` does not run them twice.
               doCheck = false;
 

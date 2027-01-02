@@ -38,13 +38,10 @@ fn parse_fixed_version(version: &str) -> (u16, u16, u16, u16) {
     let major = parts.next().unwrap_or(0);
     let minor = parts.next().unwrap_or(0);
     let patch = parts.next().unwrap_or(0);
-    let digits = pre
-        .as_bytes()
-        .iter()
-        .rev()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
-    let build = pre[pre.len() - digits..].parse::<u16>().unwrap_or(0);
+    // The fourth WORD holds the RC number or Actions run number, not YYYYMMDD.
+    // FileVersion and ProductVersion strings preserve the complete SemVer.
+    let number = pre.rsplit_once('.').map_or("", |(_, n)| n);
+    let build = number.parse::<u64>().unwrap_or(0).min(u16::MAX.into()) as u16;
     (major, minor, patch, build)
 }
 
@@ -204,6 +201,7 @@ fn build_version_info(version: &str, fixed: (u16, u16, u16, u16)) -> Vec<u8> {
 
     let ver_ms = (u32::from(fixed.0) << 16) | u32::from(fixed.1);
     let ver_ls = (u32::from(fixed.2) << 16) | u32::from(fixed.3);
+    let flags = if version.contains('-') { 2 } else { 0 }; // VS_FF_PRERELEASE
     let mut ffi = Vec::with_capacity(52);
     for word in [
         0xFEEF_04BDu32, // dwSignature
@@ -213,7 +211,7 @@ fn build_version_info(version: &str, fixed: (u16, u16, u16, u16)) -> Vec<u8> {
         ver_ms,         // dwProductVersionMS
         ver_ls,         // dwProductVersionLS
         0x0000_003F,    // dwFileFlagsMask
-        0,              // dwFileFlags
+        flags,          // dwFileFlags
         0x0004_0004,    // dwFileOS (VOS_NT_WINDOWS32)
         1,              // dwFileType (VFT_APP)
         0,              // dwFileSubtype

@@ -44,6 +44,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci-jobs.py >> "$GITHUB_OUTPUT"
+      - name: test release planning and signed feed inputs
+        run: python3 -m unittest discover -s scripts -p 'test_release*.py'
 
   nix:
     needs: changes
@@ -79,9 +81,12 @@ jobs:
           # keyring's crypto-rust feature puts the optional async Secret Service
           # backend in Cargo.lock. Lumen uses the synchronous backend instead.
           deps=$(cargo tree --locked --workspace --all-features --target all --color never --prefix none --format '{p}')
-          if grep -Fxq 'keyring v3.6.3' <<< "$deps" && grep -q '^dbus-secret-service ' <<< "$deps" && ! grep -q '^zbus ' <<< "$deps"; then
-            echo '::notice::RUSTSEC-2026-0724 is lockfile-only. No workspace target builds zbus.'
-            cargo audit --ignore RUSTSEC-2026-0724
+          if grep -Fxq 'keyring v3.6.3' <<< "$deps" &&
+             grep -q '^dbus-secret-service ' <<< "$deps" &&
+             ! grep -Eq '^(zbus|zvariant) ' <<< "$deps"; then
+            echo '::notice::No workspace target builds zbus or zvariant. Ignoring their lockfile-only advisories.'
+            cargo audit --ignore RUSTSEC-2026-0724 --ignore RUSTSEC-2026-0740 \
+                        --ignore RUSTSEC-2026-0752 --ignore RUSTSEC-2026-0741
           else
             cargo audit
           fi

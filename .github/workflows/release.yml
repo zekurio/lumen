@@ -1,23 +1,28 @@
 name: release
 
-run-name: "release ${{ inputs.version || inputs.bump }}"
+run-name: "release ${{ inputs.channel || 'nightly' }} ${{ inputs.version || inputs.source || inputs.bump }}"
 
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
+      channel:
+        description: "Stable promotes an approved RC. Direct releases main without an RC."
+        type: choice
+        options: [rc, stable, direct, nightly]
+        default: rc
+      version:
+        description: "Target X.Y.Z, exact X.Y.Z-rc.N, or a pending version to recover"
+        type: string
+      source:
+        description: "Stable: approved vX.Y.Z-rc.N (default latest). RC: full SHA on main (default HEAD)"
+        type: string
       bump:
-        description: "Bump major, minor, or patch"
-        required: false
+        description: "Target after the last stable (ignored for promotion or exact versions)"
         type: choice
         default: patch
-        options:
-          - patch
-          - minor
-          - major
-      version:
-        description: "Exact version override (e.g. 0.2.0 or 0.2.0-rc.1)"
-        required: false
-        type: string
+        options: [patch, minor, major]
 
 permissions:
   contents: read
@@ -29,11 +34,12 @@ concurrency:
 env:
   CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
+  RELEASE_PUBLIC_KEY: RWShFubYbHVOiCBrFBIUoKY9RS4xvZ2hDRXpTDL3k3yiyEm5AMRJSYIV
 
 jobs:
   preflight:
     name: preflight and tag
-    if: github.ref == 'refs/heads/main'
+    if: github.repository == 'zekurio/lumen' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -41,6 +47,8 @@ jobs:
 
     outputs:
       version: ${{ steps.release.outputs.version }}
+      channel: ${{ steps.release.outputs.channel }}
+      previous_stable: ${{ steps.release.outputs.previous_stable }}
       tag: ${{ steps.release.outputs.tag }}
       ref: ${{ steps.release.outputs.ref }}
 
@@ -52,92 +60,25 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.ref }}
 
+      - name: test release planning and feed generation
+        run: python3 -m unittest discover -s scripts -p 'test_release*.py'
+
       - id: release
         name: prepare release commit locally
-        shell: bash
         env:
+          RELEASE_MODE: ${{ inputs.channel || 'nightly' }}
           INPUT_BUMP: ${{ inputs.bump }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_SOURCE: ${{ inputs.source }}
+          NIGHTLY_TARGET: ${{ vars.NIGHTLY_TARGET }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-
-          current="$(python3 - <<'PY'
-          from pathlib import Path
-          import re, sys, tomllib
-
-          with Path("Cargo.toml").open("rb") as f:
-              version = str(tomllib.load(f)["package"]["version"])
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?", version):
-              print(f"Invalid Cargo.toml version: {version}", file=sys.stderr)
-              sys.exit(1)
-          print(version)
-          PY
-          )"
-
-          release_published() {
-            gh release view "$1" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null |
-              grep -qx "published"
-          }
-
-          if [[ -n "$INPUT_VERSION" ]]; then
-            if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
-              echo "Version override must be X.Y.Z or X.Y.Z-rc.N, got: $INPUT_VERSION" >&2
-              exit 1
-            fi
-            version="$INPUT_VERSION"
-          elif ! git rev-parse -q --verify "refs/tags/v$current" >/dev/null; then
-            # Either the first release or a previous run failed after committing.
-            echo "Using untagged checked-in version $current."
-            version="$current"
-          elif ! release_published "v$current"; then
-            # The tag exists without a published GitHub Release: finish it instead of bumping again.
-            echo "Recovering unpublished release v$current."
-            version="$current"
-          elif [[ "$current" == *-rc.* ]]; then
-            echo "Set an exact version to publish the next RC or the stable release." >&2
-            exit 1
-          else
-            version="$(CURRENT="$current" BUMP="${INPUT_BUMP:-patch}" python3 - <<'PY'
-          import os
-          major, minor, patch = (int(p) for p in os.environ["CURRENT"].split("."))
-          bump = os.environ["BUMP"]
-          if bump == "major":
-              print(f"{major + 1}.0.0")
-          elif bump == "minor":
-              print(f"{major}.{minor + 1}.0")
-          else:
-              print(f"{major}.{minor}.{patch + 1}")
-          PY
-          )"
-          fi
-
-          tag="v$version"
-
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            if release_published "$tag"; then
-              echo "Release $tag is already published." >&2
-              exit 1
-            fi
-            # Rebuild the pending release from the exact tagged commit.
-            git checkout --detach "refs/tags/$tag"
-          else
-            if [[ "$version" != "$current" ]]; then
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              python3 scripts/bump-version.py "$version"
-              git commit -m "chore: release $tag" -- Cargo.toml Cargo.lock
-            fi
-            echo "push=true" >> "$GITHUB_OUTPUT"
-          fi
-
-          {
-            echo "version=$version"
-            echo "tag=$tag"
-            echo "ref=$(git rev-parse HEAD)"
-          } >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/release_version.py
 
       - name: install nix
+        if: steps.release.outputs.version
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
@@ -147,9 +88,11 @@ jobs:
             extra-trusted-public-keys = zekurio:G+JTWo2guoIkJkulhc/yIuW5iP2HSihgqxYWofoTISg= ${{ vars.NIX_EXTRA_TRUSTED_PUBLIC_KEYS }}
 
       - name: verify release commit
+        if: steps.release.outputs.version
         run: nix flake check --all-systems --print-build-logs
 
       - name: publish linux release outputs to R2 binary cache
+        if: steps.release.outputs.version
         shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -196,13 +139,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
           RELEASE_REF: ${{ steps.release.outputs.ref }}
+          MAIN_REF: ${{ steps.release.outputs.main }}
         run: |
           git diff --exit-code "$RELEASE_REF"
           git tag "$RELEASE_TAG" "$RELEASE_REF"
-          git push --atomic "https://x-access-token:${GH_TOKEN}@${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY}.git" \
-            "$RELEASE_REF:refs/heads/main" "refs/tags/$RELEASE_TAG"
+          refs=("refs/tags/$RELEASE_TAG")
+          if [[ -n "$MAIN_REF" ]]; then refs+=("$MAIN_REF:refs/heads/main"); fi
+          gh auth setup-git
+          git push --atomic origin "${refs[@]}"
 
   build-linux:
+    if: needs.preflight.outputs.version
     name: build linux (x86_64 packages)
     needs: [preflight]
     # Build on Ubuntu 24.04 (glibc 2.39, libmpv2) so binaries run across
@@ -259,6 +206,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: build release binary
+        env:
+          LUMEN_OFFICIAL_BUILD: "1"
         run: cargo build -p lumen --release --locked
 
       - name: validate desktop and AppStream metadata
@@ -283,6 +232,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    if: needs.preflight.outputs.version
     name: build windows (x86_64)
     needs: [preflight]
     runs-on: windows-latest
@@ -310,6 +260,8 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: build release binary
+        env:
+          LUMEN_OFFICIAL_BUILD: "1"
         shell: pwsh
         run: cargo build -p lumen --release --locked
 
@@ -345,6 +297,7 @@ jobs:
           if-no-files-found: error
 
   build-macos:
+    if: needs.preflight.outputs.version
     name: build macos (aarch64)
     needs: [preflight]
     runs-on: macos-latest
@@ -556,7 +509,7 @@ jobs:
           printf '%s' "$RELEASE_MINISIGN_KEY_BASE64" | base64 --decode > "$key"
           unset RELEASE_MINISIGN_KEY_BASE64
           minisign -S -s "$key" -m SHA256SUMS.txt -t "Lumen $RELEASE_TAG"
-          minisign -V -m SHA256SUMS.txt -P RWShFubYbHVOiCBrFBIUoKY9RS4xvZ2hDRXpTDL3k3yiyEm5AMRJSYIV
+          minisign -V -m SHA256SUMS.txt -P "$RELEASE_PUBLIC_KEY"
 
       # Ask GitHub directly instead of action-gh-release's generate_release_notes,
       # which prepends old notes before new ones on a re-run.
@@ -564,9 +517,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          PREVIOUS_STABLE: ${{ needs.preflight.outputs.previous_stable }}
+          CHANNEL: ${{ needs.preflight.outputs.channel }}
         run: |
+          args=(-f tag_name="$RELEASE_TAG")
+          if [[ "$CHANNEL" == stable && -n "$PREVIOUS_STABLE" ]]; then
+            args+=(-f previous_tag_name="$PREVIOUS_STABLE")
+          fi
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$RELEASE_TAG" --jq .body > release-notes.md
+            "${args[@]}" --jq .body > release-notes.md
 
           cat >> release-notes.md <<EOF
 
@@ -592,5 +551,87 @@ jobs:
           name: ${{ needs.preflight.outputs.tag }}
           body_path: release-notes.md
           files: dist/*
-          prerelease: ${{ contains(needs.preflight.outputs.version, '-rc.') }}
-          make_latest: ${{ !contains(needs.preflight.outputs.version, '-rc.') }}
+          prerelease: ${{ needs.preflight.outputs.channel != 'stable' }}
+          make_latest: ${{ needs.preflight.outputs.channel == 'stable' }}
+
+  feed:
+    name: verify published installers and update signed feed
+    needs: [preflight, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+      RELEASE_REF: ${{ needs.preflight.outputs.ref }}
+      CHANNEL: ${{ needs.preflight.outputs.channel }}
+    steps:
+      - name: checkout workflow scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: install Minisign
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+
+      - name: prepare feed branch and verify release against signed checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Never check out the feed branch or follow links from it in a signing job.
+          mkdir -m 700 "$RUNNER_TEMP/feed"
+          branch=$(git ls-remote --heads origin refs/heads/update-feeds)
+          if [[ -n "$branch" ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/update-feeds
+            parent=$(git rev-parse FETCH_HEAD)
+            echo "FEED_PARENT=$parent" >> "$GITHUB_ENV"
+            if [[ -n "$(git ls-tree "$parent" -- "$CHANNEL.json")" ]]; then
+              git cat-file blob "$parent:$CHANNEL.json" > "$RUNNER_TEMP/feed/$CHANNEL.json"
+            fi
+          fi
+          git fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$RELEASE_REF"
+          cd "$RUNNER_TEMP/feed"
+          gh release download "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" -p 'SHA256SUMS.txt*'
+          test "$(minisign -V -Q -m SHA256SUMS.txt -P "$RELEASE_PUBLIC_KEY")" = "Lumen $RELEASE_TAG"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" |
+            python3 "$GITHUB_WORKSPACE/scripts/release_feed.py" "${RELEASE_TAG#v}" "$RELEASE_REF"
+
+      - name: sign feed and verify with the embedded public key
+        env:
+          RELEASE_MINISIGN_KEY_BASE64: ${{ secrets.RELEASE_MINISIGN_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/feed"
+          key=$(mktemp "$RUNNER_TEMP/lumen-key.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${RELEASE_MINISIGN_KEY_BASE64:?Missing release signing key}" | base64 --decode > "$key"
+          unset RELEASE_MINISIGN_KEY_BASE64
+          minisign -S -s "$key" -m "$CHANNEL.json" -t "Lumen $RELEASE_TAG"
+          minisign -V -m "$CHANNEL.json" -P "$RELEASE_PUBLIC_KEY"
+
+      - name: publish manifest and signature together
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/feed-index"
+          parents=()
+          if [[ -n "${FEED_PARENT:-}" ]]; then
+            git read-tree "$FEED_PARENT"
+            parents=(-p "$FEED_PARENT")
+          fi
+          for name in "$CHANNEL.json" "$CHANNEL.json.minisig"; do
+            blob=$(git hash-object -w "$RUNNER_TEMP/feed/$name")
+            git update-index --add --cacheinfo "100644,$blob,$name"
+          done
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "Update $CHANNEL to $RELEASE_TAG")
+          git push origin "$commit:refs/heads/update-feeds"
+
+      - name: expire older nightly prereleases after the replacement feed is live
+        if: needs.preflight.outputs.channel == 'nightly'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_retention.py "${RELEASE_TAG#v}"

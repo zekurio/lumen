@@ -48,7 +48,17 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let sides = [sidebar, sheet];
         kit::overlay::toast::banner(&t, &s.toasts, cx, sides)
     } else {
-        kit::overlay::toast::layer(&t, &s.toasts, |s: &mut State| &mut s.toasts, |_, _, _| {})
+        kit::overlay::toast::layer(
+            &t,
+            &s.toasts,
+            |s: &mut State| &mut s.toasts,
+            |s, action, _| {
+                use crate::app::{Route, SettingsPane};
+                if action == "updates" && !matches!(s.route, Route::Player(_)) {
+                    shell::navigate(s, Route::Settings(SettingsPane::About));
+                }
+            },
+        )
     };
     col()
         .w_full()

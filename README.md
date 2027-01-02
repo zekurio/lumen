@@ -27,6 +27,8 @@
 
 Requires a [Silo](https://siloserver.org) server supporting the native v2 API and playback protocol v3.
 
+Choose a [release](https://github.com/zekurio/lumen/releases) for your platform. Stable builds have a plain version such as `v0.0.1`. Nightlies include `-nightly.` and follow development on `main`. An installer with `-rc.` follows candidates for that version, then switches to Stable. Change channels in [Settings → About & updates](docs/usage.md#updates). If your build predates the updater, install a newer build manually once.
+
 ### Linux
 
 Download a package from [GitHub Releases](https://github.com/zekurio/lumen/releases) and [verify its checksum](docs/releasing.md#verify-a-download):

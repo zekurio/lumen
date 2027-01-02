@@ -34,6 +34,15 @@ def check_app(app, version):
     }.items():
         require(strings.get(key) == value, f"Incorrect {key!r} in lumen.exe")
 
+    core, _, pre = version.partition("-")
+    major, minor, patch = map(int, core.split("."))
+    build = min(int(pre.rsplit(".", 1)[-1]), 65535) if pre else 0
+    fixed = app.VS_FIXEDFILEINFO[0]
+    for field in ("FileVersion", "ProductVersion"):
+        require(getattr(fixed, field + "MS") == (major << 16 | minor), f"Incorrect {field}MS")
+        require(getattr(fixed, field + "LS") == (patch << 16 | build), f"Incorrect {field}LS")
+    require(bool(fixed.FileFlags & 2) == bool(pre), "Incorrect prerelease flag")
+
     group = resource(app, 14, 1)  # RT_GROUP_ICON used by Rune
     require(struct.unpack_from("<HHH", group) == (0, 1, 7), "Invalid icon group")
     sizes = set()

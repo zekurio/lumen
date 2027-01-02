@@ -325,7 +325,7 @@ fn cache_root_windows(
         .map(|dir| dir.join("lumen").join("cache"))
 }
 
-fn cache_root() -> Option<PathBuf> {
+pub(crate) fn cache_root() -> Option<PathBuf> {
     if rune::is_headless() {
         return None;
     }

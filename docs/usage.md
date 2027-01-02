@@ -1,6 +1,6 @@
 # Using Lumen
 
-[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Request](#request-films-and-series) · [TV mode](#tv-mode) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Local files](#local-files)
+[Install](../README.md#install) · [Sign in](#sign-in) · [Browse](#browse-your-library) · [Request](#request-films-and-series) · [TV mode](#tv-mode) · [Watch](#watch) · [Shortcuts](#keyboard-shortcuts) · [Updates](#updates) · [Local files](#local-files)
 
 ## Sign in
 
@@ -96,7 +96,17 @@ On the seek bar, left and right move the marker and show where it is. Hold the a
 - **Appearance** applies changes immediately. Click a card to set both palettes or a circle to change only its light or dark palette. Neither changes the mode. **System** follows your desktop using the selected light and dark variants. Editing a preset creates a numbered copy and changes only the current variant. Use the duplicate button to copy any card and the pencil to rename a local theme. **New theme** lets you enter your own details. **Import** adds a TOML file. **Language** switches between English and German, or follows your desktop with **System**.
 - **Playback** lets you set the default resolution and bitrate tier, or leave quality on Auto. Silo chooses the stream for each title. The skip buttons and skip shortcuts share the same intervals. Set each direction independently from 5 to 60 seconds.
 - **Server** shows film, series, file and storage totals, a 24-hour breakdown of playback methods, and up to five playing or paused titles with the total session count. Silo controls which sections the primary profile can see. They refresh every 30 seconds while the pane is open.
-- **About** shows the Lumen version, platform, player engine and connected server. **Copy info** copies the local version, platform and player details without the server address or profile name.
+- **About & updates** shows the Lumen version, platform, player engine and connected server. **Copy info** copies the local version, platform and player details without the server address or profile name.
+
+## Updates
+
+Open **Settings → About & updates** on desktop or TV. The installer selects the initial channel. **Stable** follows published releases. **Nightly** follows daily builds when there are changes on `main`. Switching checks the selected channel immediately. If it offers an older version, Lumen waits for you to confirm the downgrade.
+
+On Stable, **Try release candidates** appears when a newer candidate is available. You’ll get fixes for that version and its final release, then return to Stable. Installing a candidate directly has the same effect. Turn the option off to leave testing early.
+
+Packaged builds check GitHub shortly after launch and every six hours. **Check for updates** runs a check now. The Windows per-user installer, a writable Lumen AppImage and a writable standalone macOS app support automatic downloads. Lumen verifies the signed release information and the download before offering **Restart and install**. It won’t restart during playback. Turn off **Download updates automatically** to choose when to download.
+
+For Nix, distribution packages, tarballs and read-only installs, **View release** opens the downloads. Update with your usual installation method. Choosing a channel in Lumen doesn’t change your package manager’s configuration. Local Cargo builds don’t check for updates.
 
 ## Watch
 
@@ -171,6 +181,7 @@ Lumen keeps its settings and themes in one folder.
 | --- | --- |
 | `connection.toml` | Server type, server address, stable device ID, sign-out flag, playback preferences, shortcut bindings, language, and locally dismissed notification IDs per server and profile. |
 | `appearance.toml` | Selected theme, preferred light and dark variants, colour mode and any adjustments made in **Settings → Appearance**. |
+| `updates.toml` | Update channel, candidate target, download preference and last verified versions. |
 | `themes/*.toml` | Your own themes. Lumen reloads them while it runs. See [Themes](themes.md). |
 
 Passwords, profile PINs, and refresh tokens are never written to these files. Refresh tokens live in your desktop keyring under `dev.zekurio.Lumen.silo`, scoped to the exact server URL.
@@ -183,6 +194,6 @@ The artwork cache holds up to 512 MiB of posters and backdrops in the system's c
 | macOS | `~/Library/Caches/dev.zekurio.Lumen/artwork` |
 | Windows | `%LOCALAPPDATA%\lumen\cache\artwork`, or under `%USERPROFILE%\AppData\Local` when `LOCALAPPDATA` is missing |
 
-On Linux and macOS, `XDG_CACHE_HOME` moves the cache to `$XDG_CACHE_HOME/lumen/artwork`.
+On Linux and macOS, `XDG_CACHE_HOME` moves the cache to `$XDG_CACHE_HOME/lumen/artwork`. Verified update downloads live in `updates/` beside `artwork/`.
 
 On macOS, the first start copies settings and themes from `~/.config/lumen` if the Application Support folder does not exist yet. For this folder, macOS ignores `XDG_CONFIG_HOME`, because an app opened from the Dock would not see it.

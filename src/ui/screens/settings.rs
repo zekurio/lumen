@@ -21,6 +21,7 @@ mod appearance;
 mod other;
 mod overview;
 mod television;
+mod updates;
 
 /// What the page keeps between frames.
 #[derive(Default)]
@@ -362,7 +363,9 @@ fn all_settings_panes_fit_narrow_and_wide_windows() {
     use crate::ui;
     use rune::{Env, Runtime};
     for size in [crate::MIN_SIZE, (960., 540.), (1920., 1080.)] {
-        let mut rt = Runtime::new(State::default(), ui::view, size, Env::default());
+        let mut s = State::default();
+        s.updates.enable_for_test();
+        let mut rt = Runtime::new(s, ui::view, size, Env::default());
         for &face in ui::font::FILES {
             rt.add_font(face);
         }
@@ -659,6 +662,26 @@ mod tests {
         wait_for_themes(&mut rt);
         assert_eq!(rt.state.active_choice().theme.name, "Follow");
         assert_eq!(file::load_dir(&folder).themes.len(), 4);
+    }
+
+    #[test]
+    fn update_controls_follow_the_installation() {
+        use lumen_updater::Channel;
+
+        let mut rt = page();
+        rt.update(|s, _| open_pane(s, SettingsPane::About));
+        settle(&mut rt);
+        assert!(rt.find("settings-updates-check").is_none());
+        rt.update(|s, _| s.updates.enable_for_test());
+        settle(&mut rt);
+        assert!(rt.find("settings-updates-check").is_some());
+        assert!(rt.find("settings-updates-rc").is_none());
+        rt.click("settings-updates-channel-1");
+        settle(&mut rt);
+        assert_eq!(rt.state.updates.channel(), Channel::Nightly);
+        rt.click("settings-updates-channel-0");
+        settle(&mut rt);
+        assert_eq!(rt.state.updates.channel(), Channel::Stable);
     }
 
     #[test]

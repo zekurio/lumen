@@ -10,6 +10,7 @@ pub mod menu;
 pub mod online;
 pub mod requests;
 mod themes;
+pub mod updates;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -137,6 +138,7 @@ pub struct State {
     /// Where the Appearance settings are saved, what was saved last, and when.
     pub saved_appearance: Option<(PathBuf, Appearance, f64)>,
     pub connection: connection::Connection,
+    pub updates: updates::Updates,
     pub tv: crate::ui::tv::Television,
     pub jobs: jobs::Jobs,
     pub online: online::Online,
@@ -175,6 +177,7 @@ pub struct State {
 pub struct Boot {
     engine: Result<String, String>,
     connection: connection::Connection,
+    updates: updates::Updates,
     branding: crate::artwork::Branding,
     loaded_themes: Option<(Watch, Loaded)>,
     appearance_path: Option<PathBuf>,
@@ -190,6 +193,7 @@ impl Boot {
             return Self {
                 engine,
                 connection: connection::Connection::default(),
+                updates: Default::default(),
                 branding: Default::default(),
                 loaded_themes: None,
                 appearance_path: None,
@@ -217,6 +221,7 @@ impl Boot {
         Self {
             engine,
             connection,
+            updates: updates::Updates::load(),
             branding,
             loaded_themes,
             appearance_path,
@@ -231,6 +236,7 @@ impl Boot {
             return state;
         }
         state.connection = self.connection;
+        state.updates = self.updates;
         state.screens.signin.branding = self.branding;
         if let Some((watch, loaded)) = self.loaded_themes {
             state.set_theme_files(loaded);
@@ -267,6 +273,7 @@ impl State {
             themes_watch: None,
             saved_appearance: None,
             connection: connection::Connection::default(),
+            updates: Default::default(),
             tv: Default::default(),
             jobs: jobs::Jobs::default(),
             online: online::Online::default(),
@@ -587,6 +594,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             tx.wake_at(*at + 1.0);
         }
     }
+    changed |= updates::poll(s, now, tx);
     changed |= online::poll(s, now, tx);
     changed |= s.toasts.poll(now, tx);
     changed |= crate::ui::screens::party::poll(s, tx);
