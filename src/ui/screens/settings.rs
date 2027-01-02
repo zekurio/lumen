@@ -28,8 +28,7 @@ pub struct Screen {
     /// The text of the accent's hex field.
     hex: TextEdit,
     theme_draft: appearance::ThemeDraft,
-    creating: bool,
-    saving: bool,
+    editing_theme: bool,
 
     /// The shortcut waiting for its new key.
     recording: Option<Act>,
@@ -91,7 +90,7 @@ fn open_pane(s: &mut State, pane: SettingsPane) {
     s.menus.close();
     s.screens.settings.picker = false;
     s.screens.settings.recording = None;
-    s.screens.settings.creating = false;
+    s.screens.settings.editing_theme = false;
     s.route = Route::Settings(pane);
     s.screens.settings.outputs = None;
 }
@@ -271,8 +270,8 @@ pub fn on_key(s: &mut State, key: &KeyEvent) -> bool {
     if s.tv_mode() {
         return false;
     }
-    if s.screens.settings.creating && key.key == rune::Key::Escape {
-        s.screens.settings.creating = false;
+    if s.screens.settings.editing_theme && key.key == rune::Key::Escape {
+        s.screens.settings.editing_theme = false;
         return true;
     }
     false
@@ -439,27 +438,49 @@ mod tests {
         keys.map_or_else(String::new, |keys| keys.to_string())
     }
 
+    fn wait_for_themes(rt: &mut Runtime<State>) {
+        use std::time::{Duration, Instant};
+
+        let start = Instant::now();
+        while rt.state.theme_edits.busy() {
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+            rt.frame(0.05);
+        }
+        settle(rt);
+    }
+
+    fn appearance_page(dir: &crate::config::tests::TempDir) -> Runtime<State> {
+        let mut rt = page();
+        rt.update(|s, _| {
+            open_pane(s, SettingsPane::Appearance);
+            s.saved_appearance = Some((dir.0.join("appearance.toml"), s.appearance.clone(), 0.));
+            s.set_theme_files(crate::theme::file::load_dir(&dir.0.join("themes")));
+        });
+        settle(&mut rt);
+        rt
+    }
+
+    fn swatch(rt: &Runtime<State>, name: &str, action: &str) -> String {
+        let i = rt.state.themes.iter().position(|t| t.name == name).unwrap();
+        format!("settings-swatch-{i}-{action}")
+    }
+
     #[test]
     fn new_theme_saves_its_own_details_alongside_the_original() {
         use crate::theme::file;
-        use std::time::{Duration, Instant};
 
         let dir = crate::config::tests::TempDir::new("new-theme");
         let folder = dir.0.join("themes");
         let original = file::parse("name = 'Dusk'\nauthor = 'Lou'").unwrap();
         file::install(&folder, &original).unwrap();
-        let mut rt = page();
-        rt.update(|s, _| {
-            open_pane(s, SettingsPane::Appearance);
-            s.saved_appearance = Some((dir.0.join("appearance.toml"), s.appearance.clone(), 0.));
-            s.set_theme_files(file::load_dir(&folder));
-            assert!(s.use_theme("Dusk"));
-        });
+        let mut rt = appearance_page(&dir);
+        rt.update(|s, _| assert!(s.use_theme("Dusk")));
         settle(&mut rt);
         rt.click("settings-theme-create");
         settle(&mut rt);
+        rt.key(Key::Text("Dawn".into()).into());
         for (field, value) in [
-            ("name", "Dawn"),
             ("author", "Mira"),
             ("version", "1.0"),
             ("description", "Early light"),
@@ -469,26 +490,175 @@ mod tests {
             settle(&mut rt);
         }
         rt.click("settings-theme-save");
-        let start = Instant::now();
-        while rt.state.screens.settings.saving {
-            assert!(start.elapsed() < Duration::from_secs(8));
-            std::thread::sleep(Duration::from_millis(5));
-            rt.frame(0.05);
-        }
-        settle(&mut rt);
+        wait_for_themes(&mut rt);
         let active = &rt.state.active_choice().theme;
         assert_eq!(active.name, "Dawn");
         assert_eq!(file::load_dir(&folder).themes, [active.clone(), original]);
-        let words: Vec<_> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-        for text in ["By Lou", "By Mira · Version 1.0", "Early light"] {
-            assert!(words.iter().any(|w| w == text), "{words:?}");
+        let elements = rt.elements();
+        for (name, details) in [
+            ("Dawn", "By Mira · Version 1.0\nEarly light"),
+            ("Dusk", "By Lou"),
+        ] {
+            let key = swatch(&rt, name, "info");
+            let info = elements
+                .iter()
+                .find(|e| e.key.as_ref() == Some(&key))
+                .unwrap();
+            assert_eq!(info.help.as_deref(), Some(details));
+            for line in details.lines() {
+                assert!(!elements.iter().any(|e| e.text.as_deref() == Some(line)));
+            }
         }
+        assert!(rt.find("settings-swatch-0-info").is_none());
         let palettes = appearance::palettes(&rt.state);
         let selected = palettes.iter().find(|p| p.on).unwrap();
         assert_eq!(
             selected.detail.as_deref(),
             Some("By Mira · Version 1.0 · Early light")
         );
+    }
+
+    #[test]
+    fn editing_a_preset_keeps_both_cards_and_only_changes_the_displayed_variant() {
+        use crate::theme::{Mode, file};
+        let dir = crate::config::tests::TempDir::new("edit-preset");
+        let mut rt = appearance_page(&dir);
+        rt.update(|s, _| {
+            s.appearance.mode = Mode::Dark;
+            assert!(s.use_theme("Catppuccin Mocha"));
+        });
+        settle(&mut rt);
+        rt.click(&swatch(&rt, "Tokyo Night", "variant-0"));
+        settle(&mut rt);
+        let source = rt.state.active_choice().theme.clone();
+        let other = rt.state.appearance.choice(false).clone();
+        assert_eq!(source.name, "Catppuccin");
+        assert_eq!(other.theme.name, "Tokyo Night");
+        rt.click("settings-tint");
+        settle(&mut rt);
+        rt.key(Key::End.into());
+        wait_for_themes(&mut rt);
+        let copy = &rt.state.active_choice().theme;
+        assert_eq!(copy.name, "Copy 1 of Catppuccin");
+        assert_eq!(&copy.variants[..3], &source.variants[..3]);
+        assert_eq!(rt.state.appearance.variant(true).name, "Mocha");
+        assert_eq!(
+            rt.state.appearance.variant(true).seeds.tint,
+            crate::theme::TINT_MAX
+        );
+        assert_eq!(rt.state.appearance.choice(false), &other);
+        assert!(rt.state.themes.contains(&source));
+        assert_eq!(
+            file::load_dir(&dir.0.join("themes")).themes,
+            std::slice::from_ref(copy)
+        );
+        rt.click("settings-depth");
+        wait_for_themes(&mut rt);
+        let loaded = file::load_dir(&dir.0.join("themes"));
+        assert_eq!(loaded.themes, [rt.state.active_choice().theme.clone()]);
+        let path = dir.0.join("appearance.toml");
+        file::save_appearance(&path, &rt.state.appearance).unwrap();
+        rt.update(|s, _| {
+            s.set_theme_files(loaded.clone());
+            s.appearance = file::load_appearance(&path, &s.themes).unwrap();
+        });
+        settle(&mut rt);
+        assert_eq!(rt.state.active_choice().card(), "Copy 1 of Catppuccin");
+        assert_eq!(rt.state.appearance.variant(true).name, "Mocha");
+        assert_eq!(rt.state.appearance.choice(false), &other);
+        rt.click("settings-reset");
+        settle(&mut rt);
+        assert_eq!(rt.state.active_choice().theme, source);
+        assert!(rt.state.themes.contains(&loaded.themes[0]));
+    }
+
+    #[test]
+    fn a_generated_theme_keeps_its_file_and_the_copy_keeps_later_edits() {
+        use crate::theme::file;
+
+        let dir = crate::config::tests::TempDir::new("generated-theme");
+        let folder = dir.0.join("themes");
+        std::fs::create_dir(&folder).unwrap();
+        let original = "# Generated\nname = 'Sky'\naccent = '#345'\n";
+        let path = folder.join("sky.toml");
+        std::fs::write(&path, original).unwrap();
+        std::fs::write(folder.join("other.toml"), "name = 'COPY 1 of sky'").unwrap();
+        let mut rt = appearance_page(&dir);
+        rt.update(|s, _| {
+            s.appearance.mode = crate::theme::Mode::Dark;
+            assert!(s.use_theme("Sky"));
+        });
+        settle(&mut rt);
+        rt.click("settings-tint");
+        rt.frame(0.01);
+        rt.key(Key::End.into());
+        rt.frame(0.01);
+        rt.key(Key::Home.into());
+        rt.frame(0.01);
+        rt.update(|s, _| {
+            assert_eq!(s.active_choice().theme.name, "Copy 2 of Sky");
+            assert_eq!(s.appearance.variant(true).seeds.tint, 0.);
+            assert!(s.use_theme("Server"));
+            open_pane(s, SettingsPane::Shortcuts);
+        });
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Server");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+        let loaded = file::load_dir(&folder);
+        assert_eq!(loaded.themes.len(), 3);
+        assert!(loaded.files["Copy 2 of Sky"].editable);
+        let copy = loaded
+            .themes
+            .iter()
+            .find(|t| t.name == "Copy 2 of Sky")
+            .unwrap();
+        assert_eq!(copy.variants[1].seeds.tint, 0.);
+    }
+
+    #[test]
+    fn duplicate_and_rename_a_different_card_without_losing_metadata_or_variants() {
+        use crate::theme::file;
+        let dir = crate::config::tests::TempDir::new("copy-card");
+        let folder = dir.0.join("themes");
+        let original =
+            file::parse("name = 'Dusk'\nauthor = 'Lou'\n[roles]\ndanger = '#f00'").unwrap();
+        file::install(&folder, &original).unwrap();
+        let mut rt = appearance_page(&dir);
+        assert!(rt.find("settings-swatch-0-rename").is_none());
+        rt.click(&swatch(&rt, "Dusk", "copy"));
+        wait_for_themes(&mut rt);
+        let mut copy = original.clone();
+        copy.name = "Copy 1 of Dusk".into();
+        assert_eq!(rt.state.active_choice().theme, copy);
+        rt.click(&swatch(&rt, "Dusk", "copy"));
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Copy 2 of Dusk");
+        rt.click(&swatch(&rt, "Copy 1 of Dusk", "rename"));
+        settle(&mut rt);
+        rt.key(Key::Text("Sundown".into()).into());
+        settle(&mut rt);
+        rt.click("settings-theme-save");
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Copy 2 of Dusk");
+        copy.name = "Sundown".into();
+        let loaded = file::load_dir(&folder);
+        assert_eq!(loaded.themes.len(), 3);
+        assert!(loaded.themes.contains(&copy));
+        assert!(loaded.themes.contains(&original));
+
+        rt.click("settings-swatch-0-copy");
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Copy 1 of Server");
+        rt.click(&swatch(&rt, "Copy 1 of Server", "rename"));
+        settle(&mut rt);
+        rt.key(Key::Text("Follow".into()).into());
+        rt.key(Key::Enter.into());
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Follow");
+        rt.click("settings-tint");
+        wait_for_themes(&mut rt);
+        assert_eq!(rt.state.active_choice().theme.name, "Follow");
+        assert_eq!(file::load_dir(&folder).themes.len(), 4);
     }
 
     #[test]

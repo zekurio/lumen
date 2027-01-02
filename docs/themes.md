@@ -11,7 +11,11 @@ In **Settings → Appearance**, choose a card to apply the theme to both modes. 
 
 The sun and moon mark your light and dark choices. You can pair variants from different cards, such as Tokyo Night’s **Day** and Catppuccin’s **Mocha**. Picking a variant leaves the mode unchanged. **System** follows the desktop and uses the matching palette. **Light** and **Dark** keep that mode until you switch it.
 
-The sliders edit only the variant shown under **Colours**. **Reset** restores the displayed theme. **New theme** copies all variants and lets you enter a new name, author, version and description. **Import** saves a TOML file in your themes folder. The copy button on any card puts that theme’s TOML, including its metadata, on the clipboard without switching themes.
+The first time you change a built-in theme under **Colours**, Lumen makes a copy such as **Copy 1 of Weizen** and selects it. Only the displayed variant changes. Further edits go to the same copy. **Reset** switches back to the original without deleting the copy.
+
+Click **Duplicate theme** on any card to copy all its variants and metadata. Use the pencil on a local card to rename it. Hover over the info icon next to the name for the author, version and description.
+
+**New theme** starts with the current colours and lets you enter your own name and details. **Import** saves a TOML file in your themes folder. To put the selected theme on the clipboard, use **Copy theme TOML** under **Theme files**.
 
 ## Built-in themes
 
@@ -42,7 +46,7 @@ Lumen derives the interface colours from four values in each variant.
 - **Tint.** How much chroma the greys carry (`0` for neutral grey up to `0.03`).
 - **Depth.** Background lightness in dark mode (`0` for pure black up to `0.25`). Light mode ignores it.
 
-Adjusting any slider in Settings saves your customisation as `"My theme"` in `appearance.toml` so it survives restarts.
+Lumen saves copies as separate TOML files in the themes folder. The colour controls update files in Lumen's own format. For hand-written files in other formats and symbolic links, Lumen makes a copy first so it won't overwrite your work.
 
 ## Write your own theme
 
@@ -56,9 +60,9 @@ Click **Open themes folder** in **Settings → Appearance** and put a `.toml` fi
 
 Keep as many themes as you like in this folder, one per `.toml` file. For example, `heide.toml` and `matugen.toml` appear as separate cards in **Settings → Appearance**. Lumen skips files whose names start with a dot.
 
-The required `name` identifies the theme. Choose a name distinct from your other themes, the built-in presets and `My theme`. You can rename the file without changing your selection.
+The required `name` identifies the theme. Choose a name distinct from your other themes and the built-in presets. Lumen reserves `My theme` for older settings. Renaming a theme in Settings changes only `name`, not the file name. You can rename the file without changing your selection.
 
-The optional `author`, `version` and `description` appear on the card and in the TV theme picker. Write each as a non-empty quoted string, including the version. Put them above the first `[[variants]]` so they apply to the whole theme.
+The optional `author`, `version` and `description` appear in the card's info tooltip and in the TV theme picker. Write each as a non-empty quoted string, including the version. Put them above the first `[[variants]]` so they apply to the whole theme.
 
 ```toml
 name = "Heide"
@@ -132,8 +136,8 @@ Lumen checks the themes folder twice a second while it runs. When a file changes
 - A theme that changed while Lumen was closed has its new colours at the next start.
 - Links work, including links into the Nix store. Lumen reloads when a link points to another file.
 - If you break the theme in use, or delete its file, the window keeps the last colours that worked.
-- Keep the `name` the same. Lumen treats a new name as a new theme and does not switch to it.
-- Moving a slider in **Your colours** makes your own copy, which stops following the file. **Reset** goes back to the file.
+- If you change `name` in a text editor, Lumen treats it as a new theme. Use the pencil in Settings to keep your selection.
+- A copy no longer follows changes to its source. Select the original card to follow its file again.
 
 ## Colours from your wallpaper with matugen
 

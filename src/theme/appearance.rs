@@ -12,7 +12,11 @@ impl ThemeChoice {
     }
 
     pub fn card(&self) -> &str {
-        self.base.as_deref().unwrap_or(&self.theme.name)
+        // Legacy edits shared one name and used their base to distinguish the two modes.
+        if self.theme.name == theme::OWN_THEME {
+            return self.base.as_deref().unwrap_or(&self.theme.name);
+        }
+        &self.theme.name
     }
 }
 
