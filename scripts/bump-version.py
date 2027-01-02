@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import sys
 
-SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$")
+from release_version import Version
 
 
 def update_cargo_toml(path: Path, version: str) -> None:
@@ -38,12 +38,14 @@ def update_cargo_lock(path: Path, version: str) -> None:
 
 def main() -> int:
     if len(sys.argv) != 2:
-        print("usage: scripts/bump-version.py <X.Y.Z|X.Y.Z-rc.N>", file=sys.stderr)
+        print("usage: scripts/bump-version.py <X.Y.Z|X.Y.Z-rc.N|X.Y.Z-nightly.YYYYMMDD.RUN>", file=sys.stderr)
         return 2
 
     version = sys.argv[1].strip()
-    if not SEMVER_RE.fullmatch(version):
-        print(f"invalid version {version!r}; expected X.Y.Z or X.Y.Z-rc.N", file=sys.stderr)
+    try:
+        Version.parse(version)
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
 
     update_cargo_toml(Path("Cargo.toml"), version)

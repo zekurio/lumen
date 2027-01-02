@@ -44,6 +44,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci-jobs.py >> "$GITHUB_OUTPUT"
+      - name: test release planning and signed feed inputs
+        run: python3 -m unittest discover -s scripts -p 'test_release*.py'
 
   nix:
     needs: changes

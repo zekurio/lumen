@@ -1,14 +1,41 @@
 # Releasing
 
-Lumen uses a single long-lived branch (`main`) for stable releases and release candidates. Releases are cut on demand by the **release** workflow (`.github/workflows/release.yml`), tagged `vX.Y.Z` or `vX.Y.Z-rc.N`, and named after the tag.
+The [release workflow](../.github/workflows/release.yml) runs on `main` in
+`zekurio/lumen`. All channels share checks, builders and a signing key.
+Nightlies and release candidates are GitHub prereleases. Only stable versions
+become GitHub's latest release.
 
 ## Cutting a release
 
-Dispatch the **release** workflow from the Actions tab on `main`. Choose a `bump` (`patch`, `minor`, or `major`) or pass an exact `version` override such as `0.2.0` or `0.2.0-rc.1`.
+Use **Actions → release → Run workflow** on `main`. Choose a `channel`:
 
-The workflow runs five steps:
+| Channel | Source | Version |
+| --- | --- | --- |
+| `nightly` | Current `main` | Next patch with `-nightly.YYYYMMDD.RUN` |
+| `rc` | Current `main`, or a full commit SHA from its history in `source` | Next RC number for the target, or an exact `version` such as `0.0.1-rc.5` |
+| `stable` | Published RC tag in `source`, for example `v0.0.1-rc.5`. Blank approves the highest published RC. | Same target without the RC suffix |
+| `direct` | Current `main`, without RC testing | Next patch by default |
 
-1. **Preflight and tag.** Computes or recovers the version from `Cargo.toml`, updates `Cargo.toml` and `Cargo.lock` with `scripts/bump-version.py`, and creates a local `chore: release vX.Y.Z` commit when the version changed. It runs `nix flake check --all-systems` on that exact commit (covering Rune pins, `fmt`, `clippy --all-targets`, `cargo-nextest`, Linux metadata validation, and the release package build). Only after all checks pass does it push the commit and tag `vX.Y.Z` atomically with `git push --atomic`. If `main` moved during verification, the push fails cleanly and the next run tests the new head.
+For the first release with updates, cut a new RC, test it, then promote that
+specific tag. The workflow rejects sources without the updater, including
+`v0.0.1-rc.4`. People using older builds will need one manual upgrade.
+
+The nightly schedule runs at 03:17 UTC. The date is UTC and `RUN` is the
+GitHub Actions run number. Scheduled and manual runs skip a source already
+published for the same target. New commits can ship the same day. Nightlies
+continue while an RC is in testing.
+
+The default target before the first stable is `0.0.1`, taken from the checked-in
+RC. After that, `0.0.1` stable gives `0.0.2` as the next target. Use `bump` to
+choose a minor or major bump, or set `version` to an exact `X.Y.Z`. For a series
+of nightlies targeting a larger release, set the Actions repository variable
+`NIGHTLY_TARGET` to that version and clear it when stable ships. A manual
+`version` overrides the variable. Promotion ignores `bump` and only considers
+RCs for the specified `version` if one is given.
+
+## What runs
+
+1. **Preflight and tag.** [The planner](../scripts/release_version.py) checks published releases and local tags. It creates a version-only commit, then runs `nix flake check --all-systems` on the exact release tree. This covers Rune pins, formatting, Clippy, nextest, Linux metadata and the release build. It pushes the tag only after verification. See [version policy](#version-policy) for how stable updates `main`.
 2. **Build Linux (`x86_64`).** Compiles the release binary on `ubuntu-24.04` (glibc 2.39 and `libmpv2` so binaries run across Ubuntu 24.04+, Debian 13+, Fedora 40+, Arch, and openSUSE Tumbleweed) and produces five release artifacts:
    - `lumen_<ver>_amd64.deb` (Debian, Ubuntu, Mint, Pop!_OS) via `nfpm` ([packaging/linux/nfpm.yaml](../packaging/linux/nfpm.yaml))
    - `lumen-<ver>-1.x86_64.rpm` (Fedora and openSUSE via soname dependencies such as `libmpv.so.2()(64bit)`)
@@ -19,14 +46,39 @@ The workflow runs five steps:
 3. **Build Windows (`x86_64`).** Fetch the pinned libmpv and LunarG Vulkan runtime archives, verify their SHA-256 digests and build the MSVC import library. Package Lumen, both DLLs and notices in a per-user NSIS installer (`-setup.exe`). Signing applies to the app and setup EXE when configured.
 4. **Build macOS (`aarch64`).** Builds the standalone `Lumen.app` bundle via Nix (`nix build .#macos-app`, with `Info.plist`, `Lumen.icns`, `cacert.pem`, and relocated `Contents/Frameworks/` dylibs including MoltenVK), signs it, and packages `lumen-vX.Y.Z-aarch64-macos.dmg` and `.zip`.
 5. **Publish GitHub Release.** Generates `SHA256SUMS.txt`, signs it with Minisign, verifies the signature against the pinned public key, asks GitHub for categorized release notes via `gh api repos/<owner>/<repo>/releases/generate-notes`, and publishes the release with every archive attached.
+6. **Publish the signed feed.** The final job verifies the published tag, the signature on the downloaded checksums and the GitHub asset digests. It signs [the manifest](../scripts/release_feed.py) for the Windows installer, Linux AppImage and macOS ZIP, then verifies that signature before pushing.
 
-## Release candidates
+## Update feeds
 
-Pass an exact version such as `0.2.0-rc.1`. The workflow marks the GitHub Release as a prerelease (`make_latest: false`). After a published release candidate, pass the next version explicitly (for example `0.2.0-rc.2` or `0.2.0`).
+The first push creates an orphan `update-feeds` branch. Each push adds one
+commit containing the selected channel's `.json` and `.json.minisig` together.
+The job uses a temporary Git index and never checks out code from that branch.
+The feeds are available at
+`https://raw.githubusercontent.com/zekurio/lumen/update-feeds/{stable,nightly,rc}.json`.
+Each file appears on the first successful publication for that channel.
+
+A stable release leaves `rc.json` in place. Clients ignore candidates for
+targets that have shipped. After a successful nightly feed push, the workflow
+removes older nightly prereleases and their tags once they are over 30 days old.
+It never prunes the active nightly, RCs or stable releases.
+
+The Linux and Windows build steps and the Nix package set
+`LUMEN_OFFICIAL_BUILD=1` at compile time. Plain Cargo builds, debug builds
+and headless runs never check the feeds. The [updater](../crates/lumen-updater/src/feed.rs)
+verifies the manifest before choosing an artifact and checks its length and
+SHA-256 before handing it to the installer. Nix and distribution packages
+only show the release link.
+
+For the first rollout, install the new RC manually on each platform. Publish
+a second RC and check that **Settings → About & updates** offers it, that a
+restart installs the expected version, and that your login survives. Check
+that switching to Nightly offers only nightlies and returning to an older
+Stable requires confirmation. After promotion, verify that RC users receive
+the final release without joining the next RC cycle.
 
 ## Changelog policy
 
-Release notes are generated from pull requests merged since the previous release using the categories in [.github/release.yml](../.github/release.yml). Add one `changelog:*` label to each pull request:
+Stable notes compare against the previous stable tag when one exists. GitHub generates notes from merged pull requests using the categories in [.github/release.yml](../.github/release.yml). Add one `changelog:*` label to each pull request:
 
 | Label | Section |
 | --- | --- |
@@ -43,7 +95,19 @@ Unlabelled pull requests fall into **Other changes** through the `"*"` catch-all
 
 ## Version policy
 
-`Cargo.toml` (`[package].version`) is the single source of truth. `flake.nix` reads it directly, `scripts/bump-version.py` keeps `Cargo.lock` in sync, and the release workflow is the only thing that bumps it.
+Every builder checks out the same tagged commit. Its `Cargo.toml` supplies the
+version to Rust, Nix and the installers. [The version script](../scripts/bump-version.py)
+updates `Cargo.lock` with it. Nightlies and RCs use detached version commits,
+so neither bumps `main`.
+
+A direct stable release pushes its verified commit to `main` and tags it. For
+promotion, the tag points to a version-only commit on top of the approved RC.
+The workflow updates the version on current `main` separately. The atomic push
+fails if `main` moves during checks. No changes made after RC testing enter
+the promoted build.
+
+Windows keeps the complete version string and puts the RC or run number in
+the last numeric version field, capped at 65535.
 
 ## Build cache
 
@@ -55,11 +119,10 @@ The app links against `mpv.out`. CI also caches `mpv.dev` for the development sh
 
 ## Recovery
 
-The workflow converges on finishing an incomplete release instead of cutting a duplicate version:
-
-- **Preflight checks fail:** the remote branch and tags are untouched. Fix `main` and dispatch again.
-- **A build or publish job fails after tagging:** dispatch again without an override. Preflight detects that `vX.Y.Z` has no published GitHub Release and checks out the exact tagged commit to finish building and publishing it.
-- **Bad notes on a published release:** delete the GitHub Release (keeping the tag) and dispatch again.
+- If preflight fails, no new tag was pushed. Fix the issue and dispatch again.
+- If a build fails after tagging, rerun failed jobs or select the same channel and exact version. Preflight reuses the pending tag and rechecks it, even if `main` has moved. Supply the original RC tag for promotion. An unpublished nightly on the same source or the latest pending RC for the target is retried automatically.
+- If feed publication fails after GitHub has published the release, use **Re-run failed jobs**. The feed job checks the published files without rebuilding or replacing them. It refuses to roll a channel back. Edit bad release notes in place.
+- To test planning, recovery, feeds and retention offline, run `nix develop -c python3 -m unittest discover -s scripts -p 'test_release*.py'`.
 
 ## Verify a download
 
@@ -95,8 +158,9 @@ printf '%s' "${key:?Missing signing key}" | gh secret set RELEASE_MINISIGN_KEY_B
 unset key
 ```
 
-When rotating the key, update the public key here and in the publish job together.
-Keep the previous public key available for older releases.
+The same key signs the channel feeds. Before rotating it, ship a client that
+trusts the new key, then update the workflow and these instructions. Keep the
+previous public key available for older releases.
 
 ## Platform status and signing secrets
 

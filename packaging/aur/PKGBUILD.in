@@ -1,7 +1,12 @@
 # Template AUR PKGBUILD for prebuilt x86_64 GitHub Release tarballs.
 # Replace @VERSION@ and @SHA256@ with values from the release's SHA256SUMS.txt.
 pkgname=lumen-bin
-pkgver=@VERSION@
+_version=@VERSION@
+pkgver=${_version%%-*}
+if [[ $_version == *-* ]]; then
+  _pre=${_version#*-}
+  pkgver+=${_pre/./}
+fi
 pkgrel=1
 pkgdesc="Browse and play films and series from your media server"
 arch=('x86_64')
@@ -22,11 +27,11 @@ depends=(
 optdepends=('mesa: 4K and HDR video, and hardware decoding')
 provides=('lumen')
 conflicts=('lumen')
-source=("lumen-v${pkgver}-x86_64-linux.tar.gz::https://github.com/zekurio/lumen/releases/download/v${pkgver}/lumen-v${pkgver}-x86_64-linux.tar.gz")
+source=("https://github.com/zekurio/lumen/releases/download/v${_version}/lumen-v${_version}-x86_64-linux.tar.gz")
 sha256sums=('@SHA256@')
 
 package() {
-  cd "${srcdir}/lumen-v${pkgver}-x86_64-linux"
+  cd "${srcdir}/lumen-v${_version}-x86_64-linux"
   install -Dm755 bin/lumen "${pkgdir}/usr/bin/lumen"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 share/applications/dev.zekurio.Lumen.desktop \

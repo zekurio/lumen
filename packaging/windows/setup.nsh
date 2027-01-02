@@ -71,7 +71,7 @@ Function ShowSetup
     SetCtlColors $Page "" ${NAVY}
 
     !insertmacro StaticControl $Heading ${SS_LEFT}
-    !insertmacro Place $Heading 20 89 166 22
+    !insertmacro Place $Heading 20 83 240 20
     CreateFont $2 "Segoe UI" 18 600
     SendMessage $Heading ${WM_SETFONT} $2 0
     SetCtlColors $Heading F8F9FC ${NAVY}
@@ -82,8 +82,8 @@ Function ShowSetup
     ${EndIf}
 
     CreateFont $2 "Segoe UI" 10
-    !insertmacro StaticControl $VersionLabel ${SS_RIGHT}
-    !insertmacro Place $VersionLabel 186 95 74 14
+    !insertmacro StaticControl $VersionLabel ${SS_LEFT}
+    !insertmacro Place $VersionLabel 20 102 240 13
     SendMessage $VersionLabel ${WM_SETFONT} $2 0
     SetCtlColors $VersionLabel B1BDCF ${NAVY}
     ${NSD_SetText} $VersionLabel "v${VERSION}"

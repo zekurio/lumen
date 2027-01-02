@@ -48,7 +48,8 @@ arch_version="$version"
 if [[ "$version" == *-* ]]; then
     base="${version%%-*}"
     pre="${version#*-}"
-    arch_version="${base}${pre//./}"
+    # Keep date and run separate so e.g. nightly20270103.10 sorts after .9.
+    arch_version="${base}${pre/./}"
 fi
 
 for packager in deb rpm archlinux; do
