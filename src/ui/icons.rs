@@ -320,6 +320,11 @@ pub static MOON: Icon = Icon {
     view: 24.,
     body: r##"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>"##,
 };
+pub static PENCIL: Icon = Icon {
+    name: "pencil",
+    view: 24.0,
+    body: r##"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m4 15 11.5-11.5a2.1 2.1 0 0 1 3 0l2 2a2.1 2.1 0 0 1 0 3L9 20l-6 1zM14 5l5 5"/></g>"##,
+};
 pub static COPY: Icon = Icon {
     name: "copy",
     view: 24.0,

@@ -9,6 +9,7 @@ pub mod keys;
 pub mod menu;
 pub mod online;
 pub mod requests;
+mod themes;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -130,6 +131,7 @@ pub struct State {
     pub themes: Vec<ThemeDef>,
     /// Theme files that could not be read, for Settings to show.
     pub theme_problems: Vec<Problem>,
+    pub theme_edits: themes::Edits,
     /// Notices theme files that change while Lumen runs.
     pub themes_watch: Option<Watch>,
     /// Where the Appearance settings are saved, what was saved last, and when.
@@ -261,6 +263,7 @@ impl State {
             system_dark: Cell::new(true),
             themes: theme::presets(),
             theme_problems: Vec::new(),
+            theme_edits: Default::default(),
             themes_watch: None,
             saved_appearance: None,
             connection: connection::Connection::default(),
@@ -300,25 +303,6 @@ impl State {
     #[allow(dead_code)]
     pub fn from_disk() -> State {
         Boot::prewarm().into_state()
-    }
-
-    /// Takes a fresh read of the themes folder. When the file of the theme in use changed, the
-    /// window follows it.
-    pub fn set_theme_files(&mut self, loaded: Loaded) {
-        let mut themes = theme::presets();
-        themes.extend(loaded.themes);
-        for choice in
-            std::iter::once(&mut self.appearance.primary).chain(&mut self.appearance.light_override)
-        {
-            let matches = |def: &&ThemeDef| def.name.eq_ignore_ascii_case(&choice.theme.name);
-            if let Some(after) = themes.iter().find(matches)
-                && self.themes.iter().find(matches) != Some(after)
-            {
-                choice.theme = after.clone();
-            }
-        }
-        self.themes = themes;
-        self.theme_problems = loaded.problems;
     }
 
     pub fn active_choice(&self) -> &ThemeChoice {
@@ -464,6 +448,7 @@ impl State {
         self.profile_generation = self.profile_generation.wrapping_add(1);
         self.tv.clear_profile();
         self.jobs.reset();
+        self.theme_edits.saving = false;
         self.online = online::Online::default();
         self.requests = Default::default();
         self.screens.subtitles = Default::default();
@@ -588,6 +573,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.set_theme_files(loaded);
         changed = true;
     }
+    s.save_theme_edits(now, tx);
     if let Some((path, saved, at)) = s.saved_appearance.as_mut()
         && *saved != s.appearance
     {

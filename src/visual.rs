@@ -448,6 +448,40 @@ fn change_server_is_a_link_back_to_the_address() {
 }
 
 #[test]
+fn local_theme_details_fit_on_one_caption_line() {
+    use crate::theme::file;
+
+    let dir = crate::config::tests::TempDir::new("theme-caption");
+    let def = file::parse(
+        "name = 'Dusk'\nauthor = 'Lou'\nversion = '2.1'\ndescription = 'Evening light'",
+    )
+    .unwrap();
+    file::install(&dir.0, &def).unwrap();
+    let mut win = Window::new((1440., 1080.), Mode::Dark, "en", |s| {
+        s.route = Route::Settings(SettingsPane::Appearance);
+        s.set_theme_files(file::load_dir(&dir.0));
+        s.use_theme("Dusk");
+    });
+    let key = format!("settings-swatch-{}", crate::theme::presets().len());
+    let card = win.bounds(&key);
+    assert_eq!(card[3], win.bounds("settings-swatch-0")[3]);
+    let info = win.bounds(&format!("{key}-info"));
+    let rename = win.bounds(&format!("{key}-rename"));
+    let duplicate = win.bounds(&format!("{key}-copy"));
+    assert!(info[0] + info[2] <= rename[0] && rename[0] + rename[2] <= duplicate[0]);
+    win.rt.pointer_move(
+        (info[0] + info[2] / 2) as f32,
+        (info[1] + info[3] / 2) as f32,
+    );
+    win.settle();
+    win.settle();
+    win.shot("theme-info");
+    win.click(&format!("{key}-rename"));
+    win.bounds("settings-theme-name-input");
+    win.shot("theme-rename");
+}
+
+#[test]
 fn a_pale_accent_has_a_visible_checkmark() {
     let mut win = Window::new((1440., 1080.), Mode::Light, "en", |s| {
         s.route = Route::Settings(SettingsPane::Appearance);

@@ -24,9 +24,8 @@
 //! Missing seed values fall back to [`Seeds::default`]. A key Lumen does
 //! not know is an error, so a typo never silently does nothing.
 //!
-//! The Appearance settings live next to the themes folder in `appearance.toml`. That file keeps
-//! a copy of the chosen theme, so a theme edited with the sliders survives a restart. A theme
-//! that was not edited follows its file.
+//! The Appearance settings live next to the themes folder in `appearance.toml`. They keep a
+//! fallback copy of each chosen theme in case its file goes missing.
 
 use std::fmt;
 use std::io;
@@ -448,6 +447,17 @@ pub struct Loaded {
     pub themes: Vec<ThemeDef>,
     /// The files that did not, and why.
     pub problems: Vec<Problem>,
+    /// Originals for safe in-place edits, keyed by theme name. Never replace a symlink.
+    pub files: std::collections::HashMap<String, Original>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Original {
+    path: PathBuf,
+    source: Arc<str>,
+    /// Only rewrite colours in Lumen's own format. A hand-written or generated file
+    /// may contain comments, higher-precision values or a single shared palette.
+    pub editable: bool,
 }
 
 /// A theme file Lumen could not use.
@@ -469,9 +479,9 @@ pub fn load_dir(dir: &Path) -> Loaded {
             .and_then(|bytes| {
                 String::from_utf8(bytes).map_err(|_| Error::new(tr("themes.not_utf8")))
             })
-            .and_then(|source| parse(&source));
-        let def = match def {
-            Ok(def) => def,
+            .and_then(|source| parse(&source).map(|def| (def, source)));
+        let (def, source) = match def {
+            Ok(pair) => pair,
             Err(error) => {
                 loaded.problems.push(Problem {
                     path,
@@ -502,6 +512,16 @@ pub fn load_dir(dir: &Path) -> Loaded {
         match clash {
             Some(message) => loaded.problems.push(Problem { path, message }),
             None => {
+                if !path.is_symlink() {
+                    loaded.files.insert(
+                        def.name.clone(),
+                        Original {
+                            path: path.clone(),
+                            editable: source == to_toml(&def),
+                            source: source.into(),
+                        },
+                    );
+                }
                 owners.push((def.name.clone(), path));
                 loaded.themes.push(def);
             }
@@ -667,11 +687,8 @@ pub fn appearance_path() -> Option<PathBuf> {
     app_dir().map(|dir| dir.join("appearance.toml"))
 }
 
-/// The saved Appearance settings. `themes` are the themes Lumen knows. A theme the user did not
-/// edit is read from there, because its file may have changed while Lumen was closed. Edits made
-/// with the sliders have a name of their own and come from the copy in the file, as does a theme
-/// whose file is missing or broken. None when the file is missing or is not TOML. A key with a
-/// bad value keeps its default.
+/// The saved Appearance settings. Prefer the latest theme files over the fallback copies.
+/// None when the file is missing or is not TOML. A key with a bad value keeps its default.
 pub fn load_appearance(path: &Path, themes: &[ThemeDef]) -> Option<Appearance> {
     let source = std::fs::read_to_string(path).ok()?;
     let table = source.parse::<Table>().ok()?;
@@ -781,29 +798,85 @@ pub fn save_appearance(path: &Path, appearance: &Appearance) -> io::Result<()> {
     if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(format!(".{}.tmp", std::process::id()));
-    let temp = PathBuf::from(temp);
-    std::fs::write(&temp, out)
-        .and_then(|()| std::fs::rename(&temp, path))
+    replace(path, &out)
+}
+
+fn replace(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_file_name(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let mut file = std::fs::File::create_new(&temp)?;
+    file.write_all(text.as_bytes())
+        .and_then(|()| {
+            drop(file);
+            std::fs::rename(&temp, path)
+        })
         .inspect_err(|_| {
             let _ = std::fs::remove_file(&temp);
         })
 }
 
-/// Install a validated palette without replacing any file. Keep the display
-/// name out of the path, including when it comes from an imported file.
-pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
-    use std::io::Write;
-    let used = |other: &ThemeDef| other.name.eq_ignore_ascii_case(&def.name);
-    if def.name.trim().is_empty()
-        || def.name.eq_ignore_ascii_case(super::OWN_THEME)
+fn check_name(dir: &Path, name: &str, previous: Option<&str>) -> Result<(), Error> {
+    let used = |def: &ThemeDef| def.name.eq_ignore_ascii_case(name);
+    if name.trim().is_empty()
+        || name.eq_ignore_ascii_case(super::OWN_THEME)
         || super::presets().iter().any(used)
-        || load_dir(dir).themes.iter().any(used)
+        || load_dir(dir)
+            .themes
+            .iter()
+            .any(|def| used(def) && Some(def.name.as_str()) != previous)
     {
         return Err(Error::new(tr("themes.name_taken")));
     }
-    let save = || -> io::Result<()> {
+    Ok(())
+}
+
+impl Original {
+    fn write(&self, text: &str) -> Result<(), Error> {
+        if self.path.is_symlink()
+            || std::fs::read(&self.path).as_deref().ok() != Some(self.source.as_bytes())
+        {
+            return Err(Error::new(tr("themes.changed")));
+        }
+        replace(&self.path, text).map_err(|error| Error::new(trf!("themes.save_failed", error)))
+    }
+
+    pub fn save_colours(&self, def: &ThemeDef) -> Result<Self, Error> {
+        if !self.editable {
+            return Err(Error::new(tr("themes.changed")));
+        }
+        let source = to_toml(def);
+        self.write(&source)?;
+        Ok(Self {
+            source: source.into(),
+            ..self.clone()
+        })
+    }
+
+    /// Change just the top-level name, preserving comments and the original file format.
+    pub fn rename(&self, name: &str) -> Result<(), Error> {
+        #[derive(serde::Deserialize)]
+        struct Header {
+            name: toml::Spanned<String>,
+        }
+        let header: Header =
+            toml::from_str(&self.source).map_err(|_| Error::new(tr("themes.changed")))?;
+        check_name(
+            self.path.parent().unwrap(),
+            name,
+            Some(header.name.get_ref().trim()),
+        )?;
+        let mut text = self.source.to_string();
+        text.replace_range(header.name.span(), &quote(name));
+        self.write(&text)
+    }
+}
+
+/// Install a validated palette without replacing any file. Keep the display
+/// name out of the path, including when it comes from an imported file.
+pub fn install(dir: &Path, def: &ThemeDef) -> Result<Original, Error> {
+    use std::io::Write;
+    check_name(dir, &def.name, None)?;
+    let save = || -> io::Result<Original> {
         std::fs::create_dir_all(dir)?;
         let slug: String = def
             .name
@@ -826,8 +899,13 @@ pub fn install(dir: &Path, def: &ThemeDef) -> Result<(), Error> {
             });
             match std::fs::File::create_new(&path) {
                 Ok(mut file) => {
-                    return file.write_all(data.as_bytes()).inspect_err(|_| {
+                    file.write_all(data.as_bytes()).inspect_err(|_| {
                         let _ = std::fs::remove_file(&path);
+                    })?;
+                    return Ok(Original {
+                        path,
+                        source: data.into(),
+                        editable: true,
                     });
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -1432,6 +1510,29 @@ description = "Lilac at dusk.\nSlate at night."
         assert!(install(&dir.0, &def).is_err());
         assert_eq!(std::fs::read_to_string(existing).unwrap(), "name = 'Other'");
         assert_eq!(load_dir(&dir.0).themes.len(), 2);
+    }
+
+    #[test]
+    fn renaming_preserves_hand_written_files_and_checks_for_conflicts() {
+        let dir = TempDir::new("rename");
+        let path = dir.0.join("hand.toml");
+        let source = "# name = 'Sky'\nname = 'Sky' # blue\nauthor = 'Sky'\naccent = '#345'\n";
+        std::fs::write(&path, source).unwrap();
+        std::fs::write(dir.0.join("b.toml"), "name = 'Sea'").unwrap();
+        let loaded = load_dir(&dir.0);
+        let sky = &loaded.files["Sky"];
+        assert!(!sky.editable);
+        for name in [" ", "sEa", "weizen", "My theme"] {
+            assert!(sky.rename(name).is_err());
+        }
+        sky.rename("Cloud").unwrap();
+        let renamed = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            renamed,
+            source.replace("name = 'Sky' #", "name = \"Cloud\" #")
+        );
+        assert!(sky.rename("Wind").is_err(), "stale snapshot");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), renamed);
     }
 
     #[test]
